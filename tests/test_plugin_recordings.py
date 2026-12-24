@@ -149,10 +149,15 @@ class ReaderTest(Folder):
                  lambda: with_meta(lambda m: m["global"].update({"core:datatype": "ri16_le"}))),
                 ("^this I/Q recording's metadata gives no sample rate$",
                  lambda: with_meta(lambda m: m["global"].pop("core:sample_rate"))),
+                ("^this I/Q recording's metadata gives no sample rate$",
+                 lambda: with_meta(lambda m: m["global"].update({"core:sample_rate": 10 ** 400}))),
                 ("^this I/Q recording's metadata gives no format or no captures$",
                  lambda: with_meta(lambda m: m.update({"captures": []}))),
                 ("^each capture of this I/Q recording needs its first sample and frequency$",
                  lambda: with_meta(lambda m: m["captures"][0].pop("core:frequency"))),
+                ("^each capture of this I/Q recording needs its first sample and frequency$",
+                 lambda: with_meta(lambda m: m["captures"].append(
+                     {"core:sample_start": 10 ** 400, "core:frequency": 1.0}))),
                 ("^this I/Q recording's captures are out of order$",
                  lambda: with_meta(lambda m: m["captures"].extend(
                      [{"core:sample_start": 10, "core:frequency": 1.0}, {"core:sample_start": 10,

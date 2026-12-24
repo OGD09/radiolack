@@ -1567,7 +1567,9 @@ the bookmarks of 2 m while the owner listens to shortwave on the HackRF.
 - **One socket pair per child**, messages framed by their length, a JSON
   header and binary data: nothing on the network, no port.
 - **A command answers its error later**, to the interface that sent it,
-  where one radio answers at once: the child checks it.
+  where one radio answers at once: the child checks it. One that fails
+  otherwise is answered "the command failed" and logged, as the first
+  radio's: it never ends the child.
 - **A receiver belongs to one radio**: a child refuses a receiver that the
   copies say another radio reads. Two children opening the same receiver
   at the same moment are not told apart: the second waits, as for a
@@ -1575,7 +1577,8 @@ the bookmarks of 2 m while the owner listens to shortwave on the HackRF.
 - **Logs**: a child's records go to Radiolack's logger, with its radio's
   number, so that the error output and problem reports keep them; each
   says whether the reports leave it out, as they do a satellite's pass's
-  ([`plugins.md`](plugins.md), Scheduling).
+  ([`plugins.md`](plugins.md), Scheduling). The child's event loop alone
+  writes them, whatever thread logs, as it alone writes to the socket.
 - **Ending**: Radiolack asks the child to close; it releases its receiver
   as a radio does, the antenna power off and rtl_tcp stopped, then exits.
   A child whose socket closes, or that receives SIGTERM, as the service's

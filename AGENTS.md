@@ -177,7 +177,9 @@ the history under the tag `v0.1.0`.
   process runs the unchanged `Radio` against copies of what the radios
   share, sent again when they change, and sends back its states, frames,
   refusals, settings, kept scan, observations and log records, each with
-  whether the problem reports leave it out; framed
+  whether the problem reports leave it out, written by its event loop
+  alone, whatever thread logs; a call that fails is answered and logged,
+  never ending it; framed
   JSON headers with binary data, the frames dropped for a parent behind,
   a message beyond the bounds left out and logged by its sender;
   closed, it releases its receiver, killed after 10 s; its socket closed,
@@ -437,7 +439,11 @@ the history under the tag `v0.1.0`.
   radio logs of a pass taken or given back: a pass that rose given to the
   radio that reads its receiver, once, `Radio.take_pass`, through a radio's
   process too, taken back at its set, skipped, unticked or moved
-  (`end_pass`), a receiver not there or a radio's refusal skipping it, the
+  (`end_pass`), a receiver not there or a radio's refusal skipping it, one
+  in its process refusing a moment later (`refused`), a SoapySDR device
+  given without its serial number, which it tells once open, found by its
+  driver when alone (`Radio.may_read`), the satellites ticked following
+  the receiver that a radio learns (`receiver_learnt`), the
   clients told as the minute's notice, `NOTICE_S`, begins and ends; the
   schedule message and the `schedule` command, any client's; the radio's
   side: once the receiver is known to tune to the pass (the sources'
@@ -451,7 +457,8 @@ the history under the tag `v0.1.0`.
   of its satellites taken and, at its rise, of one skipped and why, on its
   receiver's radio or else every radio where it runs (`Scheduler._skip`,
   `Radio.pass_skipped`, through a radio's process too, and
-  `PluginHost.note`); `tests/test_schedule.py` on its own clock with
+  `PluginHost.note`), and the log and that journal, at the set, of one
+  that brought nothing, its receiver giving no sample; `tests/test_schedule.py` on its own clock with
   stand-in radios, `tests/test_scheduled_pass.py` on the fake rtl_tcp),
   `tiles` (the
   maps' backgrounds, plugins.md, Where the online backgrounds

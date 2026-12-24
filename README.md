@@ -3280,12 +3280,17 @@ started runs on, holding
 no receiver. Any pass may be skipped, or one below the minimum
 scheduled, from any interface, remote devices included. Of two passes
 that overlap on one receiver, the first to rise keeps it, and the
-other is skipped, its end included; a pass whose receiver is not there
-at its rise, or does not tune to it, is skipped too and stops nothing.
-Radiolack's output says each pass skipped so. The satellites
+other is skipped, its end included; a pass whose receiver was removed
+by its rise, or does not tune to it, is skipped too and stops nothing.
+Radiolack's output says each pass skipped so. A receiver unplugged at
+the rise keeps its pass, as it may come back: if it gave nothing until
+the set, Radiolack's output and Meteor-M's journal say so. The satellites
 ticked are saved with the settings, each with its receiver, and need
 the satellites' orbital elements and the antenna's position, which
-CelesTrak's option fetches while one is ticked too.
+CelesTrak's option fetches while one is ticked too. An RTL-SDR chosen by
+its serial number in the Receivers menu needs that number in the command
+that starts Radiolack too, as the service's (`--rtl-sdr 00000001`):
+`--rtl-sdr` alone opens the first receiver, which is not the one ticked.
 
 In the satellites' tab, **Auto** on a satellite's row receives it
 automatically on the receiver shown; unticked, it is no longer. The

@@ -34,12 +34,12 @@ with the frequency.
 from __future__ import annotations
 
 import dataclasses
-import math
 from collections.abc import Iterable, Mapping
 from typing import Any
 
 from .elements import Elements, from_saved
 from .orbits import Observer, Pass, PredictionError, Propagator, doppler_hz, propagator
+from .rtltcp import finite_number
 from .satellites import Frequency, Satellite, checked_satellite
 
 # The uses in the order that Follow's default takes them (plugins.md, Follow's downlink).
@@ -200,11 +200,10 @@ class Followed:
 
 def checked_offset(value: object) -> float:
     """An offset that the user adds during Follow; raises ValueError."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-        raise ValueError("Follow's offset is a number of Hz")
-    if abs(value) > MAX_OFFSET_HZ:
+    offset_hz = finite_number(value, "Follow's offset")
+    if abs(offset_hz) > MAX_OFFSET_HZ:
         raise ValueError(f"Follow's offset lies within ±{MAX_OFFSET_HZ / 1e3:g} kHz")
-    return float(round(value))
+    return float(round(offset_hz))
 
 
 def default_downlink(found: tuple[Frequency, ...]) -> Frequency:

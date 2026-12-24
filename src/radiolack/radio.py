@@ -184,7 +184,7 @@ from .recordings import (JOURNAL_SUFFIX, JSON_LINES_SUFFIX, NMEA_SUFFIX, WAV_HEA
                          IQReader, IQRecording, JournalRecording, Recording, meta_name, save_image)
 from .report import Report, check_page, receiver_line, unreported
 from .rtldevices import RtlDevice, reads_as_index
-from .soapy import SoapySource, rtl_serial
+from .soapy import SoapySource, parse_args, rtl_serial
 from .soapysearch import Device, device as soapy_device
 from .scanners import (DC_GAP_HZ, DEFAULT_LISTEN_S, DEFAULT_RESUME_S, DEFAULT_SWEEP_HZ, DEFAULT_THRESHOLD_DB,
                        DEFAULT_WINDOW_S, DETECTION_BLOCKS, MAX_IGNORED, SCAN_NAMES, SCANS, USABLE_FRACTION, Channel,
@@ -527,6 +527,8 @@ class Radio:
                     # From one source to the next, by the clock, one sample at least.
                     lost_s = max(now - latest[1] - length_s, 1 / source.sample_rate_hz)
                 latest = (source, now)
+                if self._pass is not None:
+                    self._pass["heard"] = True
                 # The centre asked tells the setting the samples come from;
                 # the one in use labels them.
                 capture = (source.centre_hz, source.sample_rate_hz)
@@ -1080,7 +1082,7 @@ class Radio:
     # A satellite's pass (schedule.py): what its beginning and its end log stays out of the problem reports.
 
     @unreported()
-    def take_pass(self, described: Mapping[str, object]) -> None:
+    def take_pass(self, described: Mapping[str, object], *, again: bool = False) -> None:
         """The scheduler gives this radio a satellite's pass, from now to
         its set: whatever holds the receiver gives way, a scan stopping, the
         recordings stopping and kept, Follow by hand ending and a plugin
@@ -1093,7 +1095,8 @@ class Radio:
         naming the pass. A pass that holds the receiver already, Meteor-M
         reserved by a client among them, goes on as it is. Raises
         ValueError, saying why, when the radio cannot take it: before
-        anything gives way, where the receiver does not tune there."""
+        anything gives way, where the receiver does not tune there. Taken
+        ``again`` once its receiver is known, the journal has said it."""
         taken = _checked_pass(described)
         name = taken["name"]
         if self._closed:
@@ -1143,7 +1146,7 @@ class Radio:
             self._plugins.suspend(until)        # its reservation's home stays the one to come back to
         else:
             self._reserved_home = (*self._span(), self._demod)
-        self._pass = {**taken, "by_hand": False, "vfo": self._demod}
+        self._pass = {**taken, "by_hand": False, "vfo": self._demod, "heard": False}
         starts = not taken["imaging"] and SATELLITES not in self._plugins.running_ids()
         try:
             if taken["imaging"]:
@@ -1169,7 +1172,7 @@ class Radio:
                 log.warning("%s's pass is not recorded: %s", name, error)
         self._hold_pass(self._pass)
         log.info("%s", until)
-        if taken["imaging"]:
+        if taken["imaging"] and not again:
             self._plugins.note(METEOR, {"says": f"{until}, as scheduled", "satellite": name})
 
     def _check_tunes(self, centre_hz: float, rates_hz: Sequence[float]) -> None:
@@ -1204,10 +1207,12 @@ class Radio:
         or once skipped: its audio recording stops and is kept, Follow ends,
         the receiver and the VFO come back where the pass found them, and a
         plugin that held the receiver takes it again. A plugin that the pass
-        started runs on, holding no receiver."""
+        started runs on, holding no receiver. The log says when nothing came
+        until its set, and Meteor-M's journal of its own."""
         taken = self._pass
         if taken is None:
             return
+        nothing = self._nothing_came(taken)
         self._drop_pass()
         holder = self._plugins.holder
         if holder is not None and holder.id == METEOR and taken["imaging"]:
@@ -1216,11 +1221,25 @@ class Radio:
             self._release_receiver()
         self._plugins.resume()
         log.info("%s's pass gave the receiver back", taken["name"])
+        if nothing is not None:
+            log.warning("%s", nothing)
+            if taken["imaging"]:
+                self._plugins.note(METEOR, {"says": nothing, "satellite": taken["name"]})
         self._pass_changed()
+
+    def _nothing_came(self, taken: Mapping[str, Any]) -> str | None:
+        """What to say at the set of ``taken`` when the receiver gave no
+        sample since its rise, as one unplugged, to Meteor-M or the audio
+        recording that waited for them; None otherwise."""
+        if taken["heard"] or time.time() < taken["set_s"] or not (taken["imaging"] or taken["record_audio"]):
+            return None
+        why = self.source.describe()["detail"]
+        return f"{taken['name']}'s pass brought nothing: its receiver gave no samples" + (f" ({why})" if why else "")
 
     def _hold_pass(self, taken: dict[str, Any]) -> None:
         """Hold the receiver for ``taken`` until its set, an imaging pass's
-        channel following its Doppler."""
+        channel following its Doppler. A receiver that is not there may
+        come meanwhile."""
         self._pass = taken
         self._time_pass(taken)
         if taken["imaging"]:
@@ -1320,7 +1339,7 @@ class Radio:
                 return {"number": satellite.number, "name": satellite.name,
                         "rise_s": now_s if found.rise_s is None else found.rise_s, "set_s": found.set_s,
                         "imaging": True, "frequency_hz": None, "record_audio": False,
-                        "downlink_hz": round(frequency_hz), "by_hand": True}
+                        "downlink_hz": round(frequency_hz), "by_hand": True, "heard": False}
         raise ValueError(f"{refused}: none of its satellites is up on {frequency_hz / 1e6:.3f} MHz")
 
     def _taken(self) -> str:
@@ -1608,6 +1627,10 @@ class Radio:
                             "in_use": True, "radio": self.id, "found": False})
         return {"type": "rtl_devices", "listing": "unavailable" if listed is None else "sysfs", "devices": devices}
 
+    def may_read(self, receiver: str) -> bool:
+        """Whether the source may read ``receiver`` (``may_read``)."""
+        return may_read(self.source.reopen, receiver)
+
     def configure_rtl_devices(self, changes: Mapping[str, object], subscription: Subscription) -> None:
         """List the RTL-SDR receivers plugged in (``list``: true), or read
         one of them by its serial number (``choose``) in place of the source
@@ -1617,7 +1640,7 @@ class Radio:
         would not read as this receiver's alone (rtldevices.py). The first time a
         receiver is chosen by its serial number, alone plugged in, it starts
         from the settings saved for the first receiver, opened by its index,
-        if any: they were its own."""
+        if any: they were its own, as are the satellites ticked on it."""
         if self._engine.rtl_listing is None:
             raise ValueError("this Radiolack does not list RTL-SDR receivers")
         if len(changes) != 1:
@@ -1652,16 +1675,18 @@ class Radio:
         except ValueError:
             new.close()         # it never read: nothing to release
             raise
-        receivers = self._engine.receivers
-        if new.settings_key not in receivers and listed is not None and len(listed) == 1:
+        receivers, first_key = self._engine.receivers, None
+        if listed is not None and len(listed) == 1:
             first = sources.open({"kind": "rtl_sdr", "device": "0"})
             first.close()       # it never read: nothing to release
-            saved = receivers.get(first.settings_key)
-            if saved is not None:
-                receivers[new.settings_key] = copy.deepcopy(saved)
+            first_key = first.settings_key
+            if new.settings_key not in receivers and first_key in receivers:
+                receivers[new.settings_key] = copy.deepcopy(receivers[first_key])
         self._end_driver_check(STOPPED)
         self._end_calibration("source")
         self._replace(new)
+        if first_key is not None:
+            self._engine.scheduler.receiver_learnt(self, first_key)
         self._source_changed()
 
     def recording_state(self, remote: bool = False) -> dict[str, Any]:
@@ -3044,15 +3069,22 @@ class Radio:
         """The source in use has learnt which receiver it reads (``Source``):
         what was kept under its former key, which named no receiver, goes;
         the settings saved for that receiver, if any, apply, as at a switch,
-        and the receiver opens by its new ``reopen`` from now on."""
+        and the receiver opens by its new ``reopen`` from now on. The
+        satellites ticked under the former key follow it, and a scheduled
+        pass goes on, for which it may have opened."""
         former, self._settings_key = self._settings_key, self.source.settings_key
         self._engine.receivers.pop(former, None)
         self._engine.reopen[self.source.kind] = self.source.reopen
         saved = self._engine.receivers.get(self._settings_key)
         log.info("the %s source reads %s", self.source.kind, self._settings_key)
         self._forget_calibration()
+        self._engine.scheduler.receiver_learnt(self, former)
         if not isinstance(saved, dict):
             return
+        # A scheduled pass is given back, then taken again with the settings restored, which its set brings back.
+        taken = None if self._pass is None or self._pass["by_hand"] else self._pass
+        if taken is not None:
+            self.end_pass()
         # A scan started before, such as --scan's, which the receiver's
         # first opening follows at once, starts again from these settings;
         # so does a reservation, such as --decode's, whose home they become.
@@ -3081,6 +3113,12 @@ class Radio:
             self._kept_resumed = False
         if self._sweep is None and KeptScans.end(self._kept, time.time(), "stopped"):
             self._engine.scans_changed(soon=True)
+        if taken is not None:
+            given = {name: taken[name] for name in PASS_FIELDS}
+            try:
+                self.take_pass(given, again=True)
+            except ValueError as error:
+                self._engine.scheduler.refused(self, given, str(error))
 
     @property
     def settings_key(self) -> str:
@@ -3439,6 +3477,16 @@ def _conversion(described: Mapping[str, Any]) -> Conversion:
 def _until(time_s: float) -> str:
     """A pass's set as the refusals and the log say it."""
     return time.strftime("%H:%M UTC", time.gmtime(time_s))
+
+
+def may_read(reopen: Mapping[str, Any], receiver: str) -> bool:
+    """Whether the source that ``reopen`` opens, a SoapySDR device given
+    without its serial number, which it tells once open, may read
+    ``receiver``, the settings' key of a device of its driver."""
+    if reopen.get("kind") != "soapy":
+        return False
+    args = parse_args(reopen["args"])
+    return not args.get("serial") and receiver.startswith(f"soapy {args['driver']} ")
 
 
 def _checked_pass(described: Mapping[str, object]) -> dict[str, Any]:

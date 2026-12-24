@@ -22,7 +22,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from .plugins.lorakeys import from_joined_copy
-from .radio import source_summary
+from .radio import may_read, source_summary
 from .radioproc import CALLS, CLOSE_S, Channel
 from .report import Report, check_page, receiver_line, unreported
 from .scanners import Signal
@@ -121,6 +121,9 @@ class RadioProcess:
     def settings_key(self) -> str:
         return self.source.settings_key     # the process's radio's, sent with its summary
 
+    def may_read(self, receiver: str) -> bool:
+        return may_read(self.source.reopen, receiver)
+
     def receiver_settings(self) -> dict[str, Any]:
         return dict(self._receiver)
 
@@ -189,8 +192,8 @@ class RadioProcess:
         self._call("configure_follow", "follow", changes)
 
     def take_pass(self, described: Mapping[str, object]) -> None:
-        """The scheduler's pass, for the radio's process, which logs a
-        refusal (schedule.py)."""
+        """The scheduler's pass, for the radio's process, whose refusal
+        comes later (``Scheduler.refused``)."""
         self._call("take_pass", "schedule", dict(described))
 
     def end_pass(self) -> None:
@@ -347,6 +350,11 @@ class RadioProcess:
             if subscription is not None:
                 subscription.reply(header["message"] if op == "reply" else
                                    {"type": "error", "command": header.get("command"), "message": header["message"]})
+        elif op == "pass_refused":
+            self._engine.scheduler.refused(self, header["pass"], str(header["why"]))
+        elif op == "receiver_learnt":
+            self.source = _SourceMirror(header["kind"], header["reopen"], header["settings_key"])
+            self._engine.scheduler.receiver_learnt(self, header["former"])
         elif op == "summary":
             self._summary = {**header["summary"], "id": self.id}
             self.source = _SourceMirror(header["kind"], header["reopen"], header["settings_key"])

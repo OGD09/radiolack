@@ -243,7 +243,7 @@ class SkyTest(unittest.TestCase):
 
     def test_an_offset_is_bounded(self):
         self.assertEqual(sky_module.checked_offset(-300.4), -300.0)
-        for value in (True, "1", float("nan"), 60_000):
+        for value in (True, "1", float("nan"), 60_000, 10 ** 400):
             with self.assertRaises(ValueError):
                 sky_module.checked_offset(value)
 

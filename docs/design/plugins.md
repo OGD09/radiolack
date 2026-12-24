@@ -387,9 +387,21 @@ satellites plugin's passes
   other is skipped and logged, whole: once the first has set, what is
   left of it is not received either, unless a client schedules it (the
   owner, 2026-12-24, over taking its end without being asked).
-- **A receiver that is not there** at the rise, its radio removed or its
-  device gone, skips the pass, which the log and Meteor-M's journal
-  say; the scheduler opens no receiver by itself. A pass skipped at its
+- **A receiver that is not there** at the rise: its radio removed, the
+  pass is skipped, which the log and Meteor-M's journal say; the
+  scheduler opens no receiver by itself. Its device gone, its radio
+  still there, the pass is taken and waits for it, as it may come back
+  meanwhile; when it gave nothing until the set to Meteor-M, or to the
+  audio recording asked for, the log says so, and Meteor-M's journal of
+  its own pass, with why the receiver waits. A SoapySDR device given
+  without its serial number, as in the service's command, tells it once
+  open, which nothing does before the rise when no interface shows it:
+  until then the one radio of that driver counts as reading the
+  satellite's receiver. Once it told, the pass goes on with the settings
+  saved for that receiver, or, for another one, is given back. The
+  satellites ticked before it told follow the receiver, as those ticked
+  on the first RTL-SDR follow the one chosen by its serial number, alone
+  plugged in. A pass skipped at its
   rise stays so, though its receiver comes back, unless a client
   schedules it.
 - **The problem reports**, which the user may make public, leave out what
@@ -6326,7 +6338,8 @@ the engine alone, its interface left to 7b:
   it gives a pass that rose to the radio that reads its receiver, once,
   takes it back at its set, once skipped, unticked or moved to another
   receiver, skips a pass whose receiver is not there, or whose radio
-  refuses it, saying why, its receiver then free for the next one, and
+  refuses it, saying why, its receiver then free for the next one, a
+  radio in its process refusing a moment later (`refused`), and
   tells the clients as the minute's notice begins and ends.
 - **The engine**: the scheduler from start to close, whether or not an
   interface is open; the schedule message and the `schedule` command,

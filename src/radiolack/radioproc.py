@@ -60,7 +60,8 @@ from .sky import Sky
 from .soapy import same_rtl_receiver
 from .soapysearch import Device, DeviceSearch
 
-log = logging.getLogger(__name__)
+# By its name: run as a program, this module is __main__, whose records reach neither Radiolack's log nor a report.
+log = logging.getLogger("radiolack.radioproc")
 
 FRAME = struct.Struct(">II")        # the header's length, then the data's
 MAX_HEADER = 16 * 1024 * 1024       # bytes: the largest state, a band plan's bookmarks, is far smaller
@@ -76,6 +77,8 @@ CALLS = {"configure": False, "configure_demod": True, "configure_scanner": False
          "configure_devices": False, "configure_rtl_devices": True, "end_kept_scan": False,
          "configure_plugin": True, "configure_follow": False, "configure_drm": True, "take_pass": False,
          "end_pass": False, "pass_skipped": False}
+# Those about a satellite's pass: what goes wrong there stays out of the problem reports.
+ABOUT_A_PASS = ("take_pass", "end_pass", "pass_skipped", "configure_follow")
 # The states whose message differs for a remote client.
 REMOTE_VARIANTS = ("source", "recording", "devices")
 
@@ -317,6 +320,21 @@ class FollowedObservations:
         return True
 
 
+class FollowedScheduler:
+    """The scheduler, which Radiolack's process runs (schedule.py): what a
+    radio tells it of its passes and its receiver goes there."""
+
+    def __init__(self, channel: Channel) -> None:
+        self._channel = channel
+
+    def refused(self, radio: Any, given: Mapping[str, Any], why: str) -> None:
+        self._channel.post({"op": "pass_refused", "pass": dict(given), "why": why})
+
+    def receiver_learnt(self, radio: Any, former: str) -> None:
+        self._channel.post({"op": "receiver_learnt", "former": former, "kind": radio.source.kind,
+                            "reopen": radio.source.reopen, "settings_key": radio.settings_key})
+
+
 class TickedBookmarks:
     """The bookmarks that the memory scan goes through, under the ids that
     Radiolack's process gives them: what a radio reads of the bookmarks."""
@@ -351,6 +369,7 @@ class ChildEngine:
         self.unfinished: set[Any] = set()
         self.kept = KeptScans()     # this radio's scan alone: Radiolack's process keeps them all
         self.observations = FollowedObservations(channel)
+        self.scheduler = FollowedScheduler(channel)
         self.bookmarks = TickedBookmarks([])
         self.plan = load_plan(str(start.get("band_plan")))
         self.sky = Sky()
@@ -490,19 +509,28 @@ class _Deadline:
 
 class _Forward(logging.Handler):
     """Sends the radio's process's log records to Radiolack's process, each
-    with whether the problem reports leave it out (report.unreported)."""
+    with whether the problem reports leave it out (report.unreported).
+    Made on the event loop, which alone writes to the channel: a record of
+    another thread, a plugin's or a recording's, is made there and handed
+    to the loop, as written at once it could fall within a frame."""
 
     def __init__(self, channel: Channel) -> None:
         super().__init__()
         self._channel = channel
+        self._loop = asyncio.get_running_loop()
+        self._thread = threading.get_ident()
 
     def emit(self, record: logging.LogRecord) -> None:
         try:
             text = record.getMessage()
             if record.exc_info:
                 text += "\n" + logging.Formatter().formatException(record.exc_info)
-            self._channel.post({"op": "log", "level": record.levelno, "name": record.name, "message": text,
-                                "unreported": is_unreported()})
+            header = {"op": "log", "level": record.levelno, "name": record.name, "message": text,
+                      "unreported": is_unreported()}
+            if threading.get_ident() == self._thread:
+                self._channel.post(header)
+            elif not self._loop.is_closed():        # closed, the process ends
+                self._loop.call_soon_threadsafe(self._channel.post, header)
         except Exception:      # a log record must never stop the radio
             self.handleError(record)
 
@@ -630,7 +658,8 @@ async def _run(fd: int) -> int:
 def _call(radio: Any, engine: ChildEngine, clients: Mapping[int, ClientProxy], header: Mapping[str, Any],
           channel: Channel) -> None:
     """Call the radio's method that ``header`` names; a refusal goes to the
-    interface that asked."""
+    interface that asked, and a pass's to the scheduler. A call that fails
+    stops nothing else, as in Radiolack's process (server.py)."""
     method, args, client_id = header.get("method"), header.get("args", []), header.get("client")
     client = clients.get(client_id) if isinstance(client_id, int) else None
     if method not in CALLS or not isinstance(args, list):
@@ -641,11 +670,17 @@ def _call(radio: Any, engine: ChildEngine, clients: Mapping[int, ClientProxy], h
     try:
         if getattr(radio, method)(*args) and method == "end_kept_scan":
             engine.scans_changed(soon=True)     # Radiolack's process keeps the scans
+        return
     except ValueError as error:
-        if method == "take_pass":       # the scheduler's, which no interface waits for
-            with unreported():
-                log.warning("a satellite's pass did not take the receiver: %s", error)
-        channel.post({"op": "error", "client": client_id, "command": header.get("command"), "message": str(error)})
+        refusal = str(error)
+    except Exception:
+        with unreported(method in ABOUT_A_PASS):
+            log.exception("a command from the interface failed")
+        refusal = "the command failed"
+    if method == "take_pass":
+        engine.scheduler.refused(radio, args[0], refusal)
+    else:
+        channel.post({"op": "error", "client": client_id, "command": header.get("command"), "message": refusal})
 
 
 def main(argv: Sequence[str] | None = None) -> int:

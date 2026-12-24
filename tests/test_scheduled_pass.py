@@ -22,14 +22,15 @@ from unittest import mock
 import numpy as np
 
 from radiolack import recordings, schedule
-from radiolack.engine import Engine
+from radiolack.engine import Engine, Source, Subscription
 from radiolack.plugins import PLUGINS, core, meteor
 from radiolack.rtltcp import RtlTcpSource
 from radiolack.schedule import Auto, plan
 from radiolack.sky import Tracker
+from radiolack.soapy import SoapySource
 from radiolack.store import SETTINGS_FILE, Store
 from tests import probe_plugins, satellite_sky
-from tests.fakes import LOOPBACK, FakeRtlTcp, captured_log, watch_report
+from tests.fakes import LOOPBACK, FakeRtlTcp, captured_log, stand_in_soapysdr, watch_report
 from tests.test_engine import eventually
 from tests.test_satellites_plugin import needs_sgp4
 
@@ -63,7 +64,7 @@ class PassCase(unittest.IsolatedAsyncioTestCase):
         self.store = Store(self.folder / "config")
         self.engine = self.started(self.store)
         self.radio = self.engine.radios[0]
-        self.subscription = self.engine.subscribe()
+        self.subscription = self.client()
         self.engine.edit_satellites({"action": "add", **(satellite_sky.weather_entry() if self.WEATHER
                                                          else satellite_sky.satellite_entry())})
         self.set_elements(time.time() + self.HIGHEST_IN_S)
@@ -71,9 +72,16 @@ class PassCase(unittest.IsolatedAsyncioTestCase):
                                                 "longitude": satellite_sky.POSITION[1]})
         self.radio.configure_demod({"frequency_hz": VFO_HZ, "mode": "AM"})
 
+    def client(self) -> Subscription:
+        """The interface that gives the engine the satellite's elements:
+        open, it has the receiver read."""
+        return self.engine.subscribe()
+
+    def source(self) -> Source:
+        return RtlTcpSource(LOOPBACK, self.fake.port, centre_hz=CENTRE_HZ, sample_rate_hz=RATE_HZ, settle_s=0.1)
+
     def started(self, store: Store) -> Engine:
-        source = RtlTcpSource(LOOPBACK, self.fake.port, centre_hz=CENTRE_HZ, sample_rate_hz=RATE_HZ, settle_s=0.1)
-        engine = Engine(source, queue_size=64, recordings=self.folder / "recordings", store=store,
+        engine = Engine(self.source(), queue_size=64, recordings=self.folder / "recordings", store=store,
                         plugins=(*PLUGINS, "tests.probe_plugins:RESERVING"))
         task = asyncio.ensure_future(engine.run())
 
@@ -93,6 +101,12 @@ class PassCase(unittest.IsolatedAsyncioTestCase):
 
     async def elements_in(self) -> None:
         await eventually(lambda: satellite_sky.NUMBER in self.engine.sky.elements)
+
+    async def receiver_gone(self) -> None:
+        """The receiver answers no more, as one unplugged."""
+        await self.receiver_known()
+        await self.fake.__aexit__()
+        await eventually(lambda: self.radio.state()["detail"] == "connection refused")
 
     async def receiver_known(self) -> None:
         """The receiver answered: the radio knows what it tunes to."""
@@ -215,6 +229,15 @@ class FollowedPassTest(PassCase):
         self.engine.close()
         await self.engine.wait_closed()
         self.assertEqual(vfo(self.store.load(SETTINGS_FILE)["receivers"][self.radio.settings_key]), home)
+
+    async def test_a_recorded_pass_whose_receiver_gives_nothing_says_so_at_its_set(self):
+        await self.receiver_gone()
+        with captured_log() as log:
+            for record_audio in (False, True):      # nothing waits for the samples of the first
+                self.radio.take_pass(await self.taken(set_s=time.time() + 0.3, record_audio=record_audio))
+                await eventually(lambda: self.radio.summary()["pass"] is None)
+        self.assertEqual(log.left_out, [f"{satellite_sky.NAME}'s pass brought nothing: its receiver gave no samples "
+                                        "(connection refused)"])
 
     async def test_a_scan_and_a_recording_stop_and_the_recording_is_kept(self):
         self.radio.configure_scanner({"scan": "signals"})
@@ -436,6 +459,21 @@ class ImagingPassTest(PassCase):
         with self.assertRaisesRegex(ValueError, "names its satellite"):
             self.radio.pass_skipped({"name": 3, "rise_s": 0.0, "why": ""})
 
+    async def test_a_pass_whose_receiver_gives_nothing_says_so_at_its_set(self):
+        nothing = (f"{satellite_sky.WEATHER_NAME}'s pass brought nothing: its receiver gave no samples "
+                   "(connection refused)")
+        with captured_log() as log:
+            self.radio.take_pass(await self.taken(set_s=time.time() + 0.5))     # its receiver there
+            await eventually(lambda: self.radio.summary()["pass"] is None)
+            await self.receiver_gone()
+            self.radio.take_pass(await self.taken())
+            self.radio.end_pass()                                               # skipped before its set
+            self.assertNotIn(nothing, self.says("meteor"))
+            self.radio.take_pass(await self.taken(set_s=time.time() + 0.3))
+            await eventually(lambda: self.radio.summary()["pass"] is None)
+        self.assertEqual(self.says("meteor").count(nothing), 1)
+        self.assertEqual(log.left_out, [nothing])
+
     async def test_meteor_m_stopped_during_its_pass_gives_the_receiver_back(self):
         self.radio.take_pass(await self.taken())
         self.radio.configure_demod({"mode": "USB"})     # within the pass's span
@@ -636,6 +674,94 @@ class SetPassTest(PassCase):
                                         "an image of meteor was not saved: "
                                         "less than 2 GiB would stay free on its disk"])
         self.assertEqual(self.files("*"), [])
+
+
+class UnnamedReceiverCase(PassCase):
+    """A SoapySDR device that Radiolack was given by its driver alone, as
+    the service's command gives it, no interface open: it opens for the
+    pass of the satellite ticked on it, and tells its serial number then."""
+
+    KEY = "soapy test 0001"
+    SERIAL = "0001"             # of the device plugged in
+
+    async def asyncSetUp(self):
+        self.soapy = self.enterContext(stand_in_soapysdr())
+        self.soapy.add("test", serial=self.SERIAL, rates_hz=(RATE_HZ, 2_400_000.0), formats=("CS8", "CF32"))
+        await super().asyncSetUp()
+        await self.elements_in()
+        await self.engine.scheduler.planned_now()
+
+    def client(self) -> Subscription:
+        return Subscription({}, 1)      # which no radio serves
+
+    def source(self) -> Source:
+        # What Radiolack saved while an interface was open, before it started again.
+        self.store.save(SETTINGS_FILE, {
+            "receivers": {self.KEY: {
+                "source": {"centre_hz": CENTRE_HZ, "sample_rate_hz": RATE_HZ, "ppm": 2.5},
+                "demod": {"frequency_hz": VFO_HZ, "mode": "AM"}}},
+            "schedule": {"auto": [Auto(satellite_sky.NUMBER, self.KEY, 0.0, record_audio=not self.WEATHER).stored()]}})
+        return SoapySource("driver=test", settle_s=0.0, retry_s=(0.01, 0.05))
+
+    async def opened(self) -> None:
+        """The scheduler gives the radio the pass, for which it opens the
+        device, which tells its serial number."""
+        self.assertEqual(self.radio.source.settings_key, "soapy driver=test")
+        self.assertEqual(self.engine.scheduler.state()["auto"][0]["radio"], self.radio.id)
+        self.engine.scheduler.tick()
+        self.assertEqual(self.radio.summary()["pass"]["number"], satellite_sky.NUMBER)
+        await eventually(lambda: self.radio.settings_key == f"soapy test {self.SERIAL}")
+
+
+class UnnamedReceiverTest(UnnamedReceiverCase):
+    async def test_the_pass_that_opens_it_goes_on_with_its_own_settings(self):
+        await self.opened()
+        await eventually(lambda: self.radio._pass["heard"])
+        self.assertEqual(self.radio.state()["ppm"], 2.5)
+        for _ in range(2):
+            held = self.radio.summary()["pass"]
+            self.assertEqual((held["number"], held["by_hand"]), (satellite_sky.NUMBER, False))
+            self.assertEqual(self.radio.follow_state()["number"], satellite_sky.NUMBER)
+            self.assertEqual(self.span(), (satellite_sky.DOWNLINK_HZ - RATE_HZ / 4, RATE_HZ))
+            self.engine.scheduler.tick()        # which leaves it the pass
+        # One recording, of the audio that came once it was known.
+        await eventually(lambda: self.radio.recording_state()["audio"]["seconds"] > 0)
+        self.radio.end_pass()
+        self.assert_home()
+        await eventually(lambda: [each.suffix for each in (self.folder / "recordings").glob("*")] == [".wav"])
+
+
+class UnnamedReceiverImagesTest(UnnamedReceiverCase):
+    WEATHER = True
+
+    async def test_the_imaging_pass_that_opens_it_goes_on_with_its_own_settings(self):
+        await self.opened()
+        await eventually(lambda: self.radio._pass["heard"])
+        self.assertEqual(self.radio.state()["ppm"], 2.5)
+        self.engine.scheduler.tick()
+        summary = self.radio.summary()
+        self.assertEqual((summary["reserved"], summary["pass"]["by_hand"]), ("meteor", False))
+        self.assertEqual(self.span(), (satellite_sky.WEATHER_DOWNLINK_HZ + 256_000, RATE_HZ))
+        await eventually(lambda: any("rose: recording" in each for each in self.says("meteor")))
+        said = self.says("meteor")
+        self.assertEqual([len([each for each in said if words in each])
+                          for words in ("takes the receiver until", "rose: recording")], [1, 1])
+        self.radio.end_pass()
+        self.assert_home()
+
+
+class AnotherReceiverTest(UnnamedReceiverCase):
+    SERIAL = "0002"
+
+    async def test_one_that_is_not_the_satellite_s_gives_the_pass_back(self):
+        with captured_log() as log:
+            await self.opened()
+            self.engine.scheduler.tick()
+        self.assertIsNone(self.radio.summary()["pass"])
+        first = self.engine.scheduler.state()["passes"][0]
+        self.assertEqual((first["state"], first["why"], first["radio"]), ("skipped", "receiver", None))
+        self.assertEqual(len(log.left_out), 1)
+        self.assertRegex(log.left_out[0], "is skipped: its receiver is not there$")
 
 
 if __name__ == "__main__":
