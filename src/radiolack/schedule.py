@@ -710,7 +710,7 @@ class Scheduler:
         key = (given["number"], given["rise_s"])
         each = next((each for each in self.planned if each.state == "scheduled" and _same(each.key, key)), None)
         outcome = None if each is None else self._outcome(each)
-        if each is None or outcome is None or outcome.why is not None or self._radio_of(each.receiver) is not radio:
+        if each is None or outcome is None or self._radio_of(each.receiver) is not radio:
             return
         self._skip(each, "refused", why[:200])
         self._settle()      # its receiver is free for the next

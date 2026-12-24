@@ -24,6 +24,7 @@ import numpy as np
 from radiolack import recordings, schedule
 from radiolack.engine import Engine, Source, Subscription
 from radiolack.plugins import PLUGINS, core, meteor
+from radiolack.radio import may_read
 from radiolack.rtltcp import RtlTcpSource
 from radiolack.schedule import Auto, plan
 from radiolack.sky import Tracker
@@ -514,11 +515,11 @@ class ImagingPassTest(PassCase):
         self.assertEqual(self.plugin("meteor")["why"], "RuntimeError: a test")
 
     async def test_what_goes_wrong_with_meteor_m_during_its_pass_stays_out_of_the_problem_reports(self):
-        # Its channel's recording fails, then the receiver, known at last, refuses its reservation.
-        self.radio.configure_plugin({"id": "meteor", "run": True, "settings": {"keep_iq": True}})
+        # Its channel's recording fails, then the receiver, known at last, refuses a client's reservation.
+        await self.elements_in()
         with captured_log() as log:
             with mock.patch.object(recordings.ChannelRecording, "_consume", side_effect=RuntimeError("a test")):
-                self.radio.take_pass(await self.taken())
+                self.radio.configure_plugin({"id": "meteor", "reserve": True, "settings": {"keep_iq": True}})
                 await eventually(lambda: self.plugin("meteor")["channel_iq_stopped"] is not None)
             self.engine.receivers[self.radio.source.settings_key] = self.radio.receiver_settings()
             self.radio._settings_key = "unknown"        # as before a receiver tells which it is
@@ -676,6 +677,23 @@ class SetPassTest(PassCase):
         self.assertEqual(self.files("*"), [])
 
 
+class MayReadTest(unittest.TestCase):
+    """The receivers that a source may read until it tells which it does."""
+
+    def test_a_device_given_without_its_serial_number_may_be_any_of_its_driver(self):
+        for args, receiver, may in (("driver=test", "soapy test 0001", True),
+                                    ("driver=test,index=1", "soapy test 0001", True),
+                                    ("driver=test", "soapy tests 0001", False),
+                                    ("driver=test,serial=0002", "soapy test 0001", False),
+                                    ("driver=rtlsdr", "rtl_sdr 0001", False)):
+            with self.subTest(args=args, receiver=receiver):
+                self.assertIs(may_read({"kind": "soapy", "args": args}, receiver), may)
+
+    def test_the_other_sources_tell_theirs(self):
+        self.assertFalse(may_read({"kind": "rtl_sdr", "device": "0"}, "rtl_sdr 0001"))
+        self.assertFalse(may_read({"kind": "synthetic"}, "soapy test 0001"))
+
+
 class UnnamedReceiverCase(PassCase):
     """A SoapySDR device that Radiolack was given by its driver alone, as
     the service's command gives it, no interface open: it opens for the
@@ -748,6 +766,21 @@ class UnnamedReceiverImagesTest(UnnamedReceiverCase):
                           for words in ("takes the receiver until", "rose: recording")], [1, 1])
         self.radio.end_pass()
         self.assert_home()
+
+    async def test_the_imaging_pass_that_opens_it_is_skipped_where_its_own_settings_refuse_it(self):
+        # As behind a converter that they name, out of the pass's reach.
+        why = "Meteor-M cannot reserve the receiver: a test"
+        with captured_log() as log, mock.patch.object(self.radio, "_check_tunes",
+                                                      side_effect=[None, ValueError("a test")]):
+            await self.opened()
+            self.engine.scheduler.tick()
+        self.assertIsNone(self.radio.summary()["pass"])
+        self.assert_home()
+        first = self.engine.scheduler.state()["passes"][0]
+        self.assertEqual((first["state"], first["why"], first["refused"]), ("skipped", "refused", why))
+        self.assertEqual((len(log.left_out), log.reported), (1, []))
+        self.assertRegex(log.left_out[0], f"is skipped: {why}$")
+        self.assertRegex(self.says("meteor")[-1], f"is skipped: {why}$")
 
 
 class AnotherReceiverTest(UnnamedReceiverCase):

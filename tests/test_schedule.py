@@ -407,6 +407,8 @@ class SchedulerTest(unittest.IsolatedAsyncioTestCase):
             await self.configure({"pass": {"number": satellite_sky.NUMBER, "rise_s": first["rise_s"], "on": on}})
             await self.at(first["rise_s"] + second)
             self.assertEqual(self.described(satellite_sky.NUMBER)["state"], state)
+        self.radios[0].settings_key = ANOTHER       # whichever receiver its radio turns out to read
+        self.scheduler.receiver_learnt(self.radios[0], "soapy driver=hackrf")
         self.assertEqual(self.radios[0].ended, 0)
 
     async def test_a_pass_skipped_for_an_overlap_stays_skipped_once_the_other_has_set(self):
