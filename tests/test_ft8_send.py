@@ -184,12 +184,87 @@ class QsoTest(unittest.TestCase):
         qso.sent(6)
         self.assertEqual((qso.armed, qso.stopped), (False, ft8send.ENDED))
 
+    def test_a_report_at_once_answers_a_cq(self):
+        # The station leaves its locator out: R and the report go next, then 73.
+        qso = ft8send.Qso()
+        qso.call_cq(EVEN_T0 - 1)
+        qso.heard(heard("Q9ST Q1FT -05"), -11.4, "Q9ST", ODD_T0 + 14)
+        self.assertEqual((qso.them, qso.report_db, qso.heard_db, qso.next), ("Q1FT", -11, -5, 4))
+        qso.heard(heard("Q9ST Q1FT RR73"), -12.0, "Q9ST", ODD_T0 + 44)
+        self.assertEqual(qso.next, 6)
+
+    def test_a_73_ends_the_qso_wherever_it_stands(self):
+        for answered in ((), ("Q9ST Q1FT -05",), ("Q9ST Q1FT -05", "Q9ST Q1FT RR73")):
+            with self.subTest(answered=answered):
+                qso = ft8send.Qso()
+                qso.reply(heard("CQ Q1FT BE14"), -5.0, ODD_T0, ODD_T0)
+                for text in answered:
+                    qso.heard(heard(text), -5.0, "Q9ST", ODD_T0 + 30)
+                qso.heard(heard("Q9ST Q2WX 73"), -5.0, "Q9ST", ODD_T0 + 45)      # another station's: nothing
+                self.assertEqual(qso.next, (2, 4, 6)[len(answered)])
+                qso.heard(heard("Q9ST Q1FT 73"), -5.0, "Q9ST", ODD_T0 + 45)
+                self.assertEqual((qso.armed, qso.stopped), (False, ft8send.ENDED))
+
+    def test_the_other_messages_go_again_until_their_answer_comes(self):
+        replying, calling = ft8send.Qso(), ft8send.Qso()
+        replying.reply(heard("CQ Q1FT BE14"), -5.0, ODD_T0, EVEN_T0)
+        calling.call_cq(EVEN_T0)
+        # Each message, what the other station sends that does not answer it, and its answer.
+        for qso, steps in ((replying, ((2, ("RR73", "R-05"), "-05"), (4, ("-06", "R-05"), "RRR"))),
+                           (calling, ((1, ("RR73",), "BE14"), (3, ("RR73", "-05", "BE14"), "R-05")))):
+            now_s = EVEN_T0
+            for number, others, answer in steps:
+                with self.subTest(number=number):
+                    for _ in range(2):
+                        self.assertEqual(qso.due(now_s, now_s), number)
+                        qso.sent(number)
+                        for extra in others:
+                            qso.heard(heard(f"Q9ST Q1FT {extra}"), -5.0, "Q9ST", now_s + 29)
+                        now_s += 30
+                    qso.heard(heard(f"Q9ST Q1FT {answer}"), -5.0, "Q9ST", now_s - 1)
+        self.assertEqual((replying.next, calling.next), (6, 5))
+
+    def test_rr73_goes_once_and_again_only_when_the_report_comes_again(self):
+        qso = ft8send.Qso()
+        qso.call_cq(EVEN_T0)
+        qso.heard(heard("Q9ST Q1FT BE14"), -5.0, "Q9ST", EVEN_T0 + 29)
+        qso.heard(heard("Q9ST Q1FT R-01"), -5.0, "Q9ST", EVEN_T0 + 59)
+        self.assertEqual(qso.due(EVEN_T0 + 60, EVEN_T0 + 60), 5)
+        self.assertEqual(qso.due(EVEN_T0 + 90, EVEN_T0 + 90), 5)        # not sent yet: still due
+        qso.sent(5)
+        self.assertEqual((qso.due(EVEN_T0 + 120, EVEN_T0 + 120), qso.armed), (None, True))
+        # The other station did not hear it: its report again, then RR73 again, once.
+        qso.heard(heard("Q9ST Q1FT R-02"), -5.0, "Q9ST", EVEN_T0 + 149)
+        self.assertEqual((qso.due(EVEN_T0 + 150, EVEN_T0 + 150), qso.heard_db), (5, -2))
+        qso.sent(5)
+        self.assertIsNone(qso.due(EVEN_T0 + 180, EVEN_T0 + 180))
+        # Silent until Stop after: the QSO ended with its RR73. Call CQ starts another.
+        later = EVEN_T0 + ft8send.STOP_AFTER_S + 30
+        self.assertIsNone(qso.due(later, later))
+        self.assertEqual((qso.armed, qso.stopped), (False, ft8send.ENDED))
+        qso.call_cq(later)
+        self.assertEqual(qso.due(later + 30, later + 30), 1)
+
+    def test_a_call_cq_or_a_reply_after_rr73_is_due(self):
+        for start, number in ((lambda qso: qso.call_cq(EVEN_T0 + 90), 1),
+                              (lambda qso: qso.reply(heard("CQ Q2WX BE14"), -5.0, ODD_T0, EVEN_T0 + 90), 2)):
+            with self.subTest(number=number):
+                qso = ft8send.Qso()
+                qso.call_cq(EVEN_T0)
+                qso.heard(heard("Q9ST Q1FT BE14"), -5.0, "Q9ST", EVEN_T0 + 29)
+                qso.heard(heard("Q9ST Q1FT R-01"), -5.0, "Q9ST", EVEN_T0 + 59)
+                qso.sent(5)
+                start(qso)
+                self.assertEqual(qso.due(EVEN_T0 + 120, EVEN_T0 + 120), number)
+
     def test_auto_seq_never_arms_it_and_reads_only_its_own_qso(self):
         qso = ft8send.Qso()
         qso.heard(heard("Q9ST Q1FT BE14"), -5.0, "Q9ST", EVEN_T0)     # an answer while it calls nothing
         self.assertEqual((qso.next, qso.armed), (None, False))
         qso.call_cq(EVEN_T0)
-        for text in ("Q8XX Q1FT BE14", "CQ Q1FT BE14", "Q9ST Q1FT -05"):    # another's, a CQ, a report too soon
+        # Another's, a CQ, and what answers no CQ.
+        for text in ("Q8XX Q1FT BE14", "Q8XX Q1FT -05", "CQ Q1FT BE14", "Q9ST Q1FT R-05", "Q9ST Q1FT RR73",
+                     "Q9ST Q1FT 73"):
             qso.heard(heard(text), -5.0, "Q9ST", EVEN_T0 + 20)
         self.assertEqual((qso.them, qso.next), (None, 1))
         qso.heard(heard("Q9ST Q1FT BE14"), -5.0, "Q9ST", EVEN_T0 + 20)
