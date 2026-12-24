@@ -3863,7 +3863,9 @@ frequency; whether each map's background and the satellites' orbital
 elements reach the network, without a tile server's address or the
 satellites; how long
 Radiolack has run; and its latest 50 warnings and errors, in UTC, with your
-home folder written `~`. Radiolack sends nothing by itself. Read the report
+home folder written `~`. It leaves out those of the satellites' passes, of
+Meteor-M's decoder and of the satellites' one, and then says so: Radiolack's
+output has them. Radiolack sends nothing by itself. Read the report
 first, as its warnings may name files, folders, frequencies or addresses.
 Open a GitHub issue then shows GitHub's page for a new issue in your web
 browser, with the report as its description, where you say what happened

@@ -313,6 +313,10 @@ satellites plugin's passes
 - **A receiver that is not there** at the rise, its radio removed or its
   device gone, skips the pass, which the log and Meteor-M's journal
   say; the scheduler opens no receiver by itself.
+- **The problem reports**, which the user may make public, leave out what
+  is logged of the passes (one taken, skipped or given back, and its
+  recordings), of Meteor-M's decoder and of the satellites' one, and say
+  so; Radiolack's output has it all.
 - **Interface** (chosen on clickable mock-ups on 2026-12-19): an Auto
   column in the satellites' table; on the timeline, a scheduled pass
   filled in cream, one skipped struck through, the others outlined, and
@@ -6203,6 +6207,17 @@ the engine alone, its interface left to 7b:
   meteor` starts it holding none, and a client's reservation holds the
   receiver for a pass under way of one of its satellites alone, given
   back at its set, refused otherwise.
+- **Out of the problem reports** (`report.unreported`, since 2026-12-24):
+  what a thread logs within it stays on Radiolack's output alone, and a
+  report says that such lines are left out. Within it run the scheduler's
+  tick, a pass that a radio takes and gives back, a plugin whose
+  `Plugin.unreported` says that it works at the passes, Meteor-M and the
+  satellites', with its saved journal, its channel's recording and its
+  images, and a recording that a pass started or stopped, to its end
+  (`Recording.unreported`). A radio's process sends each log record with
+  whether it is left out. What is logged at any other time stays
+  reported: the saved schedule and elements that do not read, the passes
+  that could not be planned.
 - **The tests**: `tests/test_schedule.py`, the plan and the scheduler on
   its own clock with stand-in radios: the minute's notice, a pass taken
   and given back, Skip, untick, a pass below the minimum scheduled by
@@ -6213,7 +6228,11 @@ the engine alone, its interface left to 7b:
   imaging pass on its Doppler, two that give their images after their
   sets with the receiver back home, Meteor-M by hand and from
   `--decode`, the engine's scheduler and the saved settings;
-  `tests/test_radioproc.py`, a pass given to a radio in its process.
+  `tests/test_radioproc.py`, a pass given to a radio in its process;
+  the three, what they log of a pass, out of the problem reports, and
+  `tests/test_report.py`, every warning and error of the package on the
+  passes, read in its source: within `unreported`, or listed there with
+  why a report may give it.
 
 Pull request 7b, the scheduler's interface, as the mock-ups of
 [Scheduling](#scheduling) showed it:
@@ -7866,8 +7885,9 @@ Then one pull request per step, as APRS's were
 3. **The plugin**, `src/radiolack/plugins/ID.py`, whose `PLUGIN` (the
    `core.Plugin` declaration: input, rates, settings, some of them
    `planned` by the band plan, `entity_names`, `track_s`, `journal`,
-   `suggested`, local outputs and, for one that reserves its receiver,
-   where it tunes it) is named in
+   `suggested`, local outputs, for one that reserves its receiver,
+   where it tunes it, and, for one that works at the satellites' passes,
+   `unreported`) is named in
    `PLUGINS` (`plugins/__init__.py`); `--decode ID` in `cli.py`, the
    manual page (`packaging/radiolack.1`) and `tests/test_cli.py`;
    `tests/test_ID.py` end to end on the modulator's samples, and

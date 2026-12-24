@@ -45,6 +45,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
 
 from .orbits import Pass, PredictionError
+from .report import unreported
 from .satellites import Frequency, Satellite
 from .sky import Sky, Tracker, default_downlink, downlinks, followable
 
@@ -535,12 +536,15 @@ class Scheduler:
         try:
             self.tick()
         except Exception:
-            log.exception("the scheduler's tick failed")
+            with unreported():
+                log.exception("the scheduler's tick failed")
 
+    @unreported()
     def tick(self) -> None:
         """Give each pass that rose to its radio, take back those that set,
         were skipped or whose satellite was unticked, and tell the clients
-        when the minute's notice begins or ends; plan again when due."""
+        when the minute's notice begins or ends; plan again when due. What
+        it logs stays out of the problem reports."""
         now_s = self.clock()
         if now_s - self._planned_s >= PLAN_EVERY_S:
             forgotten = {number: auto.forgotten(now_s) for number, auto in self._autos.items()}

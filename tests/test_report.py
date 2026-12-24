@@ -1,9 +1,12 @@
-"""Tests for the problem reports: what they give, what they leave out, and
-GitHub's page for a new issue that carries them."""
+"""Tests for the problem reports: what they give, what they leave out, the
+satellites' passes among it, wherever they are logged, and GitHub's page for
+a new issue that carries them."""
 
+import ast
 import io
 import logging
 import re
+import threading
 import unittest
 from contextlib import redirect_stderr
 from pathlib import Path
@@ -11,8 +14,30 @@ from unittest import mock
 from urllib.parse import parse_qs, urlsplit
 
 from radiolack import __version__, report
+from tests.fakes import ABOUT_A_PASS, captured_log
 
 LINE = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\dZ (WARNING|ERROR) radiolack\.tests: .+$")
+PACKAGE = Path(report.__file__).parent
+# The modules that know the satellites, their passes or the antenna's position.
+KNOWING = ("celestrak.py", "elements.py", "orbits.py", "position.py", "satellites.py", "schedule.py", "sky.py",
+           "plugins/meteor.py", "plugins/satellites.py", "plugins/swath.py")
+# Their lines that a report gives, and those of any other module that speak of them: logged as a file, the settings
+# or new elements are read or planned from, whatever passes, naming no satellite, no pass and no position. Add one
+# only where that holds; any other goes within report.unreported.
+REPORTED = {
+    "celestrak.py": {"orbital elements: %s; the fetch stopped there",
+                     "orbital elements: CelesTrak gave none for %d of the listed satellites"},
+    "elements.py": {"the saved orbital elements are not a list: none is used",
+                    "saved orbital elements are left out: %s"},
+    "engine.py": {"the saved satellites' settings are not used"},
+    "position.py": {"the saved antenna position is not used: %s"},
+    "radioproc.py": {"the satellites' sky could not be read: %s"},
+    "satellites.py": {"the satellites' file %s cannot be read: %s",
+                      "the saved satellites are not a list: none is used",
+                      "a saved satellite is left out: %s"},
+    "schedule.py": {"a satellite received automatically was left out of the settings: %s",
+                    "the satellites' passes could not be planned: %s"},
+}
 
 
 class RecentMessagesTest(unittest.TestCase):
@@ -58,6 +83,133 @@ class RecentMessagesTest(unittest.TestCase):
         self.assertTrue(line.endswith("x..."))
 
 
+class UnreportedTest(unittest.TestCase):
+    """What is logged within ``unreported``: on the error output alone."""
+
+    def setUp(self):
+        self.logger = logging.getLogger("radiolack.tests")
+
+    def test_the_error_output_has_what_the_reports_leave_out(self):
+        with captured_log() as log:
+            self.logger.warning("before")
+            with report.unreported():
+                self.logger.warning("within")
+                with report.unreported(False):
+                    self.logger.error("still within")
+                self.logger.error("within again")
+            with report.unreported(False):
+                self.logger.warning("after")
+        self.assertEqual(log.output, ["before", "within", "still within", "within again", "after"])
+        self.assertEqual(log.left_out, ["within", "still within", "within again"])
+        self.assertEqual(log.reported, ["before", "after"])
+
+    def test_it_ends_with_the_function_it_decorates_whatever_ends_it(self):
+        @report.unreported()
+        def failing(what: str) -> None:
+            """What it does."""
+            self.logger.warning("%s, within", what)
+            raise ValueError(what)
+
+        self.assertEqual((failing.__name__, failing.__doc__), ("failing", "What it does."))
+        with captured_log() as log:
+            for what in ("first", "second"):
+                with self.assertRaisesRegex(ValueError, what):
+                    failing(what)
+                self.assertFalse(report.is_unreported())
+                self.logger.warning("%s, after", what)
+        self.assertEqual(log.output, ["first, within", "first, after", "second, within", "second, after"])
+        self.assertEqual(log.reported, ["first, after", "second, after"])
+
+    def test_it_covers_its_own_thread_alone(self):
+        with captured_log() as log, report.unreported():
+            thread = threading.Thread(target=self.logger.warning, args=("another thread",))
+            thread.start()
+            thread.join()
+            self.logger.warning("this thread")
+        self.assertEqual(log.output, ["another thread", "this thread"])
+        self.assertEqual(log.reported, ["another thread"])
+
+
+class PassesStayOutTest(unittest.TestCase):
+    """Every line of the package on the satellites' passes, read in its
+    syntax tree: within ``unreported``, or listed in ``REPORTED``."""
+
+    def test_the_package_logs_the_passes_within_unreported_alone(self):
+        for name in KNOWING:
+            self.assertTrue((PACKAGE / name).is_file(), name)
+        for path in sorted(PACKAGE.rglob("*.py")):
+            name = path.relative_to(PACKAGE).as_posix()
+            with self.subTest(module=name):
+                lines, waiting = lines_logged(path.read_text(encoding="utf-8"))
+                self.assertEqual({text for text, within in lines
+                                  if not within and (name in KNOWING or ABOUT_A_PASS.search(text))},
+                                 REPORTED.get(name, set()))
+                # The event loop runs others meanwhile, whose lines would stay out too.
+                self.assertEqual(waiting, [], "waits within unreported")
+
+    def test_the_reader_tells_what_lies_within(self):
+        lines, waiting = lines_logged("""
+@unreported()
+def take():
+    log.warning("in its function")
+    def later():
+        self._log.error("in another, called later")
+@unreported()
+async def asked():
+    log.exception("in a coroutine, which runs later")
+def end(plugin):
+    with unreported(), other:
+        log.warning("in a block")
+        call(lambda: log.warning("in a lambda, called later"))
+    with unreported(plugin.unreported):
+        log.critical("in a block that may not be")
+    log.info("no warning")
+    log.warning("%s" % text)
+async def wait():
+    with unreported():
+        await other()
+""")
+        self.assertEqual(lines, [("in its function", True), ("in another, called later", False),
+                                 ("in a coroutine, which runs later", False), ("in a block", True),
+                                 ("in a lambda, called later", False), ("in a block that may not be", False),
+                                 ("'%s' % text", False)])
+        self.assertEqual(waiting, [20])
+
+
+def lines_logged(source: str) -> tuple[list[tuple[str, bool]], list[int]]:
+    """The warnings and errors that a module logs, each with its text as
+    written and whether it always lies within ``unreported``, and the
+    lines where a coroutine waits within it."""
+    lines: list[tuple[str, bool]] = []
+    waiting: list[int] = []
+
+    def always(node: ast.expr) -> bool:
+        return (isinstance(node, ast.Call) and ast.unparse(node.func).split(".")[-1] == "unreported"
+                and not node.args and not node.keywords)
+
+    def within_it(node: ast.AST, within: bool) -> bool:
+        if isinstance(node, ast.FunctionDef):
+            return any(always(each) for each in node.decorator_list)
+        if isinstance(node, (ast.AsyncFunctionDef, ast.Lambda)):
+            return False        # called later, a coroutine's decorator over before it runs
+        return within or (isinstance(node, ast.With) and any(always(item.context_expr) for item in node.items))
+
+    def visit(node: ast.AST, within: bool) -> None:
+        within = within_it(node, within)
+        if within and isinstance(node, (ast.Await, ast.AsyncFor, ast.AsyncWith, ast.Yield, ast.YieldFrom)):
+            waiting.append(node.lineno)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.args \
+                and node.func.attr in ("warning", "error", "exception", "critical") \
+                and ast.unparse(node.func.value) in ("log", "self._log"):
+            text = node.args[0]
+            lines.append((text.value if isinstance(text, ast.Constant) else ast.unparse(text), within))
+        for child in ast.iter_child_nodes(node):
+            visit(child, within)
+
+    visit(ast.parse(source), False)
+    return lines, waiting
+
+
 class KeepRecentMessagesTest(unittest.TestCase):
     def setUp(self):
         # As at a start: no handler yet, which a run of cli.main() in another test may have added.
@@ -73,7 +225,10 @@ class KeepRecentMessagesTest(unittest.TestCase):
         with redirect_stderr(output):
             logging.getLogger("radiolack.engine").warning("the disk is full")
             logging.getLogger("radiolack.engine").info("tuned")
-        self.assertEqual(output.getvalue(), "the disk is full\n")       # as Python writes it without a handler
+            with report.unreported():
+                logging.getLogger("radiolack.schedule").warning("a pass is skipped")
+        # As Python writes them without a handler.
+        self.assertEqual(output.getvalue(), "the disk is full\na pass is skipped\n")
         self.assertTrue(recent.lines()[-1].endswith(" WARNING radiolack.engine: the disk is full"))
 
 
@@ -120,6 +275,19 @@ class ReportTest(unittest.TestCase):
         self.assertTrue(text.endswith("\n\nNo warnings or errors since Radiolack started."), text)
         with mock.patch.object(report, "_recent", None):
             self.assertTrue(report.Report.now(self.RECEIVER).text().endswith("\n\nWarnings and errors: not kept."))
+
+    def test_says_that_it_leaves_the_satellites_passes_out(self):
+        with report.unreported():
+            self.warn("a pass is skipped")
+        text = report.Report.now(self.RECEIVER).text()
+        self.assertTrue(text.endswith("\n\nNo warnings or errors since Radiolack started, "
+                                      "those of the satellites' passes left out."), text)
+        self.warn("the recording stopped: the disk is full")
+        text = report.Report.now(self.RECEIVER).text()
+        self.assertTrue(text.endswith("\n\nLatest warnings and errors (UTC), "
+                                      "those of the satellites' passes left out:\n"
+                                      "1970-01-01 00:00:00Z WARNING radiolack.store: "
+                                      "the recording stopped: the disk is full"), text)
 
     def test_opens_github_with_the_report_under_a_heading_for_the_problem(self):
         self.warn("the recording stopped: the disk is full")

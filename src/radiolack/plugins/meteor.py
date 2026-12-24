@@ -80,6 +80,7 @@ import numpy as np
 from .. import orbits, pngfile, recordings
 from ..elements import Elements
 from ..orbits import PredictionError
+from ..report import unreported
 from ..sky import Sky, Tracker
 from . import lrpt, msumr, swath
 from .core import Block, ChannelInput, Live, Output, Picture, Plugin, Reservation, Setting, Value, Waiting
@@ -297,7 +298,8 @@ def decode_pass(spool: Spool, rate: str, tell: Any = None,
         try:
             drawn = swath.map_lines()
         except (OSError, ValueError) as error:
-            log.warning("Meteor-M's coastlines and borders are not drawn: %s", error)
+            with unreported():
+                log.warning("Meteor-M's coastlines and borders are not drawn: %s", error)
         else:
             overlay = placed.lines_mask(drawn.latitude, drawn.longitude, drawn.starts)
         if placed.northward():
@@ -711,4 +713,4 @@ PLUGIN = Plugin(
     rates=(CHANNEL_RATE_HZ * (1 - RATE_TOLERANCE), CHANNEL_RATE_HZ * (1 + RATE_TOLERANCE)),
     make=MeteorDecoder, settings=(DOWNLINK, RATE, SAVE_ALL, KEEP_IQ, LINES), views=("images", "map", "journal"),
     channel=_channel, reserve=_reservation, entity_names=("pass", "passes"), images=IMAGES,
-    save_images=SAVE_ALL.key)
+    save_images=SAVE_ALL.key, unreported=True)

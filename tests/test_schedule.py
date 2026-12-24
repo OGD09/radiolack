@@ -2,8 +2,8 @@
 automatically, their saved form, the passes planned, skipped, added and
 overlapping, and the scheduler on its own clock with stand-in radios: the
 minute's notice, a pass taken and given back, Skip, a receiver missing and
-a radio that refuses. The radio's part, a pass taking a real receiver, is
-tests/test_scheduled_pass.py's."""
+a radio that refuses, which no problem report says. The radio's part, a pass
+taking a real receiver, is tests/test_scheduled_pass.py's."""
 
 from __future__ import annotations
 
@@ -12,12 +12,14 @@ import dataclasses
 import time
 import unittest
 from typing import Any
+from unittest import mock
 
 from radiolack import schedule
 from radiolack.satellites import checked_satellite
 from radiolack.schedule import Auto, Scheduler, plan, restored
 from radiolack.sky import Sky, Tracker
 from tests import satellite_sky
+from tests.fakes import captured_log
 from tests.test_satellites_plugin import needs_sgp4
 
 RECEIVER = "rtl_sdr:00000001"
@@ -295,9 +297,11 @@ class SchedulerTest(unittest.IsolatedAsyncioTestCase):
         self.radios.clear()
         self.assertIsNone(self.scheduler.state()["passes"][0]["radio"])
         self.now = first["rise_s"] + 1
-        with self.assertLogs("radiolack.schedule", "WARNING") as logged:
+        with captured_log() as log:
             self.scheduler.tick()
-        self.assertIn("its receiver is not there", logged.output[0])
+        self.assertRegex(log.output[0], rf"^{satellite_sky.NAME}'s pass at \d\d:\d\d UTC is skipped: "
+                                        "its receiver is not there$")
+        self.assertEqual((len(log.output), log.reported), (1, []))
         self.assertEqual((self.scheduler.state()["passes"][0]["state"], self.scheduler.state()["passes"][0]["why"]),
                          ("skipped", "receiver"))
 
@@ -305,17 +309,25 @@ class SchedulerTest(unittest.IsolatedAsyncioTestCase):
         first = await self.ticked()
         self.radios[0].refusal = "this receiver does not tune"
         self.now = first["rise_s"] + 1
-        with self.assertLogs("radiolack.schedule", "WARNING"):
+        with captured_log() as log:
             self.scheduler.tick()
+        self.assertRegex(log.output[0], "is skipped: this receiver does not tune$")
+        self.assertEqual((len(log.output), log.reported), (1, []))
         described = self.scheduler.state()["passes"][0]
         self.assertEqual((described["state"], described["why"], described["refused"]),
                          ("skipped", "refused", "this receiver does not tune"))
 
+    async def test_a_tick_that_fails_is_logged_alone_and_the_next_one_comes(self):
+        with mock.patch.object(self.scheduler, "tick", side_effect=RuntimeError("a test")), captured_log() as log:
+            self.scheduler._tick()
+        self.assertEqual((log.output, log.reported), (["the scheduler's tick failed"], []))
+        self.assertIsNotNone(self.scheduler._timer)
+
     async def test_the_second_of_two_passes_that_overlap_is_skipped_and_logged(self):
         await self.ticked()
-        with self.assertLogs("radiolack.schedule", "INFO") as logged:
+        with self.assertLogs("radiolack.schedule", "INFO") as logs:
             await self.configure({"auto": {"number": OTHER, "radio": 1}})
-        self.assertIn("another pass holds its receiver", logged.output[0])
+        self.assertIn("another pass holds its receiver", logs.output[0])
         first, other = self.scheduler.state()["passes"][:2]
         self.assertEqual([(first["number"], first["state"]), (other["number"], other["state"], other["why"])],
                          [(satellite_sky.NUMBER, "scheduled"), (OTHER, "skipped", "overlap")])

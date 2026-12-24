@@ -54,6 +54,7 @@ from .keptscans import KeptScans
 from .plugins.core import load_plugins
 from .plugins.lorakeys import Keys, joined_copy
 from .plugins.lorawan import Joiner
+from .report import is_unreported, unreported
 from .scanners import Signal
 from .sky import Sky
 from .soapy import same_rtl_receiver
@@ -488,7 +489,8 @@ class _Deadline:
 
 
 class _Forward(logging.Handler):
-    """Sends the radio's process's log records to Radiolack's process."""
+    """Sends the radio's process's log records to Radiolack's process, each
+    with whether the problem reports leave it out (report.unreported)."""
 
     def __init__(self, channel: Channel) -> None:
         super().__init__()
@@ -499,7 +501,8 @@ class _Forward(logging.Handler):
             text = record.getMessage()
             if record.exc_info:
                 text += "\n" + logging.Formatter().formatException(record.exc_info)
-            self._channel.post({"op": "log", "level": record.levelno, "name": record.name, "message": text})
+            self._channel.post({"op": "log", "level": record.levelno, "name": record.name, "message": text,
+                                "unreported": is_unreported()})
         except Exception:      # a log record must never stop the radio
             self.handleError(record)
 
@@ -640,7 +643,8 @@ def _call(radio: Any, engine: ChildEngine, clients: Mapping[int, ClientProxy], h
             engine.scans_changed(soon=True)     # Radiolack's process keeps the scans
     except ValueError as error:
         if method == "take_pass":       # the scheduler's, which no interface waits for
-            log.warning("a satellite's pass did not take the receiver: %s", error)
+            with unreported():
+                log.warning("a satellite's pass did not take the receiver: %s", error)
         channel.post({"op": "error", "client": client_id, "command": header.get("command"), "message": str(error)})
 
 

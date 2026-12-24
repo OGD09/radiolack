@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any
 from .plugins.lorakeys import from_joined_copy
 from .radio import source_summary
 from .radioproc import CALLS, CLOSE_S, Channel
-from .report import Report, check_page, receiver_line
+from .report import Report, check_page, receiver_line, unreported
 from .scanners import Signal
 from .soapysearch import Device, device as soapy_device
 
@@ -378,8 +378,9 @@ class RadioProcess:
                 if subscription is not None:
                     subscription.reply({"type": "error", "command": "recording", "message": str(error)})
         elif op == "log":
-            logging.getLogger(str(header.get("name", "radiolack"))).log(
-                int(header.get("level", logging.WARNING)), "radio %d: %s", self.id, header.get("message"))
+            with unreported(bool(header.get("unreported"))):
+                logging.getLogger(str(header.get("name", "radiolack"))).log(
+                    int(header.get("level", logging.WARNING)), "radio %d: %s", self.id, header.get("message"))
         elif op == "failed":
             self.failure = str(header.get("message"))
         elif op not in ("ready", "closed"):

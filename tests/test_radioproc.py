@@ -36,7 +36,8 @@ from tests import (afsk_modulator, ais_modulator, fake_rtl_tcp, flex_modulator, 
                    pocsag_modulator, probe_plugins, satellite_sky, test_aivdm)
 from tests.test_adsb import beast_frames
 from tests.test_satellites_plugin import needs_sgp4
-from tests.fakes import FAKE_RTL_TCP, STAND_IN_SOAPYSDR, FakeRtlTcpRuns, FakeSource, stand_in_soapysdr
+from tests.fakes import (FAKE_RTL_TCP, STAND_IN_SOAPYSDR, FakeRtlTcpRuns, FakeSource, captured_log,
+                         stand_in_soapysdr, watch_report)
 
 WAIT_S = 20.0       # for a radio's process to start and answer, on a busy computer
 
@@ -134,6 +135,7 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
     radios run in processes of their own."""
 
     async def asyncSetUp(self):
+        watch_report(self)
         self.runs = FakeRtlTcpRuns(self)    # also where a radio's process imports from
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.store = Store(self.root / "config")
@@ -598,10 +600,16 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         def held(where: Callable[[object], bool]) -> Callable[[object], bool]:
             return state("radios", lambda message: any(each["id"] == radio.id and where(each["pass"])
                                                         for each in message["radios"]))
-        # Its rise passed: the radio's process takes it, Follow tuning the receiver.
-        self.engine.scheduler.tick()
-        await message_where(subscription, held(lambda taken: taken is not None
-                                               and taken["number"] == satellite_sky.NUMBER))
+        # Its rise passed: the radio's process takes it, Follow tuning the receiver, a recording stopped, which its
+        # process logs, out of the problem reports of Radiolack's.
+        radio.configure_recording({"audio": True}, subscription)
+        await message_where(subscription, state("recording", lambda message: message["audio"] is not None))
+        with captured_log() as log:
+            self.engine.scheduler.tick()
+            await message_where(subscription, held(lambda taken: taken is not None
+                                                   and taken["number"] == satellite_sky.NUMBER))
+            await until(lambda: log.left_out)
+        self.assertEqual(log.left_out, ["radio 2: the audio recording stopped: a satellite's pass took the receiver"])
         await message_where(subscription, state("follow", lambda message: message["number"] == satellite_sky.NUMBER))
         await until(lambda: radio.state()["centre_hz"]
                     == satellite_sky.DOWNLINK_HZ - radio.state()["sample_rate_hz"] / 4)
@@ -641,9 +649,10 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([each["radio"] for each in self.engine.scheduler.state()["passes"][:2]], [None, None])
         # Its next rise finds no receiver: skipped, saying so.
         self.engine.scheduler.clock = lambda: following["rise_s"] + 1
-        with self.assertLogs("radiolack.schedule", "WARNING") as logged:
+        with captured_log() as log:
             self.engine.scheduler.tick()
-        self.assertIn("its receiver is not there", logged.output[0])
+        self.assertRegex(log.left_out[0], "is skipped: its receiver is not there$")
+        self.assertEqual(len(log.left_out), 1)
         later = next(each for each in self.engine.scheduler.state()["passes"]
                      if abs(each["rise_s"] - following["rise_s"]) < 600)
         self.assertEqual((later["state"], later["why"]), ("skipped", "receiver"))
@@ -1082,8 +1091,11 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         radio.configure_recording({"audio": True}, subscription)
         await message_where(subscription, state("recording", lambda message: (message["audio"] or {}).get("file")))
         # DRM without a station gives no block at its rate: the change of mode stops it all the same.
-        radio.configure_demod({"mode": "DRM"}, subscription, 1)
-        stopped = await message_where(subscription, state("recording", lambda message: message["audio"] is None))
+        said = "radio 2: the audio recording stopped: the audio rate changed, into or out of WFM or DRM"
+        with captured_log() as log:
+            radio.configure_demod({"mode": "DRM"}, subscription, 1)
+            stopped = await message_where(subscription, state("recording", lambda message: message["audio"] is None))
+            await until(lambda: said in log.reported)       # no satellite's pass stopped it
         self.assertEqual(stopped["stopped"], {"kind": "audio", "reason": "rate", "detail": ""})
 
     async def test_a_drm_page_is_asked_of_its_process(self):

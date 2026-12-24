@@ -199,6 +199,7 @@ import numpy as np
 
 from .. import pngfile
 from ..dsp import FftFilter, FilterBank, lowpass, rate_ratio
+from ..report import unreported
 from ..rtltcp import Losses, finite_number
 
 log = logging.getLogger(__name__)
@@ -830,11 +831,13 @@ class Plugin:
     table or its journal under its map: Messages | Addresses.
     ``private_errors``, for a plugin of the open family that also hears
     private correspondence, LoRa's, logs and shows an error of its own by
-    its type and code lines alone, as the private family's. ``keys``, for
-    one that decrypts with the keys that the user types, LoRa's
-    (lorakeys.py): its blocks carry them, and its settings show their list.
-    ``no_channels`` is why a "channels" plugin waits while its settings
-    and the band plan give it none."""
+    its type and code lines alone, as the private family's.
+    ``unreported``, for one that works at the satellites' passes, theirs
+    and Meteor-M's, keeps what is logged of it out of the problem reports
+    (report.py). ``keys``, for one that decrypts with the keys that the
+    user types, LoRa's (lorakeys.py): its blocks carry them, and its
+    settings show their list. ``no_channels`` is why a "channels" plugin
+    waits while its settings and the band plan give it none."""
 
     id: str
     name: str
@@ -872,6 +875,7 @@ class Plugin:
     journal_name: str = "Journal"
     several_rates: bool = False
     private_errors: bool = False
+    unreported: bool = False
     keys: bool = False
     no_channels: str = "the band plan names none of its channels"
 
@@ -1499,7 +1503,8 @@ class PluginRun:
         self.journal_behind = False     # its journal's writer let go, as it could not take more
         self._sinks: dict[str, OutputSink] = {}     # by output's name
         self._deliver: Callable[[OutputSink, Any], None] | None = None
-        self._thread = threading.Thread(target=self._run, name=f"plugin {plugin.id}", daemon=True)
+        self._thread = threading.Thread(target=unreported(plugin.unreported)(self._run), name=f"plugin {plugin.id}",
+                                        daemon=True)
         self._thread.start()
 
     @property
@@ -1551,7 +1556,8 @@ class PluginRun:
                 self.lost_s += len(dropped.samples) / dropped.rate_hz
                 self._gap = True
             self._condition.notify()
-        self.losses.check()
+        with unreported(self.plugin.unreported):
+            self.losses.check()
 
     def save(self, journal: JournalWriter | None) -> None:
         """Hand the frames that come from now on to ``journal``, or to none."""

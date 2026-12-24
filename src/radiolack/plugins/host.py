@@ -99,6 +99,7 @@ from .. import transmit
 from .core import (OUTPUTS_KEY, OVERLAY_VIEW, UDP, Output, Plugin, PluginRun, RecordingSource, Reservation, Value,
                    channel_waits, channels_wait, frequency_waits, held_first, mhz_text)
 from ..recordings import meta_name
+from ..report import unreported
 from .outputs import DatagramSender, OutputListener
 
 log = logging.getLogger(__name__)
@@ -248,6 +249,7 @@ class PluginHost:
             self.holder = None
             self._on_state()
 
+    @unreported()
     def resume(self) -> None:
         """The pass gave the receiver back: the plugin that held it takes it
         again, unless it stopped or was released meanwhile; where the
@@ -744,10 +746,12 @@ class PluginHost:
                 self._check_covers(plugin, settings, recording)
             if opens_journal:
                 assert plugin.journal is not None and self._open_journal is not None
-                journal = self._open_journal(plugin.id, plugin.journal, plugin.journal_parts)
+                with unreported(plugin.unreported):
+                    journal = self._open_journal(plugin.id, plugin.journal, plugin.journal_parts)
             if channel_iq_where is not None:
                 assert self._open_channel_iq is not None
-                channel_iq = self._open_channel_iq(plugin.id, *channel_iq_where)
+                with unreported(plugin.unreported):
+                    channel_iq = self._open_channel_iq(plugin.id, *channel_iq_where)
             self._apply(plugin, changes, settings, from_plan, recording)
         except BaseException:
             for opened in (journal, channel_iq):
@@ -913,7 +917,7 @@ class PluginHost:
             except (ValueError, OSError) as error:
                 why = str(error) if isinstance(error, ValueError) else (error.strerror or str(error))
                 self._image_problem[plugin.id] = why[:200]
-                log.warning("an image of %s was not saved: %s", plugin.id, why)
+                self._warn(plugin.id, "an image of %s was not saved: %s", plugin.id, why)
                 if subscription is not None:
                     subscription.reply({"type": "error", "command": "plugin", "message": f"not saved: {why}"})
             else:
@@ -1015,9 +1019,9 @@ class PluginHost:
             (self._stop_channel_iq if channel else self._stop_journal)(journal.plugin_id, reason or "disk", detail)
             self._on_state()
         elif reason is not None:                # while closing its file, once stopped
-            log.warning("%s's %s may be incomplete: %s%s", journal.plugin_id,
-                        "channel's recording" if channel else "saved journal", JOURNAL_STOPS.get(reason, reason),
-                        f" ({detail})" if detail else "")
+            self._warn(journal.plugin_id, "%s's %s may be incomplete: %s%s", journal.plugin_id,
+                       "channel's recording" if channel else "saved journal", JOURNAL_STOPS.get(reason, reason),
+                       f" ({detail})" if detail else "")
 
     def detach(self, subscription: Any) -> None:
         """An interface no longer shows the radio: it follows nothing."""
@@ -1122,6 +1126,12 @@ class PluginHost:
                 watched[plugin_id] = (None, 0, None, 0)
                 subscription.reply({"type": "plugin_live", "id": plugin_id, "fields": {}, "image": None})
 
+    def _warn(self, plugin_id: str, message: str, *values: object) -> None:
+        """Log what goes wrong with a plugin, out of the problem reports for
+        one that works at the satellites' passes (``Plugin.unreported``)."""
+        with unreported(self._catalogue[plugin_id].unreported):
+            log.warning(message, *values, stacklevel=2)
+
     def _run_changed(self, plugin_id: str) -> None:
         """A run's state changed, in its thread: the interfaces learn it, and
         one stopped by an error sends its latest results."""
@@ -1158,7 +1168,7 @@ class PluginHost:
                 self.configure({"id": plugin_id, "channel_iq": True}, None)
             except ValueError as error:
                 self._channel_iq_stopped[plugin_id] = {"reason": "refused", "detail": str(error)[:200]}
-                log.warning("%s's channel was not recorded: %s", plugin_id, error)
+                self._warn(plugin_id, "%s's channel was not recorded: %s", plugin_id, error)
 
     def _stop_journal(self, plugin_id: str, reason: str | None, detail: str = "") -> None:
         """Stop the journal saved for a plugin, if any, for ``reason``, or
@@ -1176,8 +1186,8 @@ class PluginHost:
         journal.stop()
         if reason is not None:
             self._journal_stopped[plugin_id] = {"reason": reason, "detail": detail}
-            log.warning("%s's saved journal stopped: %s%s", plugin_id, JOURNAL_STOPS.get(reason, reason),
-                        f" ({detail})" if detail else "")
+            self._warn(plugin_id, "%s's saved journal stopped: %s%s", plugin_id, JOURNAL_STOPS.get(reason, reason),
+                       f" ({detail})" if detail else "")
 
     def _stop_channel_iq(self, plugin_id: str, reason: str | None, detail: str = "") -> None:
         """Stop the recording of a plugin's channel, if any, for ``reason``,
@@ -1193,8 +1203,8 @@ class PluginHost:
         recording.stop()
         if reason is not None:
             self._channel_iq_stopped[plugin_id] = {"reason": reason, "detail": detail}
-            log.warning("%s's channel's recording stopped: %s%s", plugin_id, JOURNAL_STOPS.get(reason, reason),
-                        f" ({detail})" if detail else "")
+            self._warn(plugin_id, "%s's channel's recording stopped: %s%s", plugin_id,
+                       JOURNAL_STOPS.get(reason, reason), f" ({detail})" if detail else "")
 
     def _listen(self, plugin_id: str) -> None:
         """Bring a plugin's listeners in line with its outputs and its run:
@@ -1284,7 +1294,7 @@ class PluginHost:
             except ValueError as error:
                 if self._image_problem.get(plugin_id) != str(error):
                     self._image_problem[plugin_id] = str(error)[:200]
-                    log.warning("an image of %s was not saved: %s", plugin_id, error)
+                    self._warn(plugin_id, "an image of %s was not saved: %s", plugin_id, error)
                     self._on_state()
                 return
 

@@ -474,7 +474,8 @@ async def _download(request: web.Request, engine: Engine) -> web.StreamResponse:
     except FileNotFoundError:
         raise web.HTTPNotFound() from None
     except OSError as error:
-        log.warning("the recording %s cannot be read: %s", name, error.strerror or error)
+        # Never by its name, as recordings.py's lines: a problem report repeats the output.
+        log.warning("a recording cannot be read: %s", error.strerror or error)
         raise web.HTTPForbidden(text="This recording cannot be read.\n") from None
     try:
         response = web.StreamResponse(headers={

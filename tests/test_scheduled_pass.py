@@ -5,7 +5,8 @@ stopped, a reserving plugin's wait, LoRa's too, the refusals that
 name the pass, an imaging pass for Meteor-M with its Doppler, decoded
 after its set with the receiver back home, Meteor-M reserved by hand for a
 pass under way alone, and the engine's scheduler taking the pass and
-giving it back, saved with the settings. No real receiver, no network."""
+giving it back, saved with the settings; no problem report says anything
+of a pass. No real receiver, no network."""
 
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ from unittest import mock
 
 import numpy as np
 
+from radiolack import recordings
 from radiolack.engine import Engine
 from radiolack.plugins import PLUGINS, core, meteor
 from radiolack.rtltcp import RtlTcpSource
@@ -25,13 +27,14 @@ from radiolack.schedule import Auto, plan
 from radiolack.sky import Tracker
 from radiolack.store import SETTINGS_FILE, Store
 from tests import probe_plugins, satellite_sky
-from tests.fakes import LOOPBACK, FakeRtlTcp
+from tests.fakes import LOOPBACK, FakeRtlTcp, captured_log, watch_report
 from tests.test_engine import eventually
 from tests.test_satellites_plugin import needs_sgp4
 
 CENTRE_HZ = 144_000_000
 VFO_HZ = 144_200_000
 RATE_HZ = 1_024_000
+NO_SPACE = "less than 2 GiB is free on its disk"
 
 
 @needs_sgp4
@@ -44,6 +47,7 @@ class PassCase(unittest.IsolatedAsyncioTestCase):
     HIGHEST_IN_S = 60.0
 
     async def asyncSetUp(self):
+        watch_report(self)
         self.enterContext(mock.patch("radiolack.plugins.host.RESULTS_INTERVAL_S", 0.05))
         self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.fake = FakeRtlTcp(carriers={}, chunk_bytes=16_384, interval_s=0.004)
@@ -146,7 +150,17 @@ class FollowedPassTest(PassCase):
         self.radio.configure_recording({"audio": True})
         self.assertIsNotNone(self.radio.recording_state(self.subscription)["audio"])
         await eventually(lambda: list((self.folder / "recordings").glob("*.wav")))     # its file made
-        self.radio.take_pass(await self.taken())
+        close = recordings.AudioRecording._close
+
+        def closed(recording: recordings.AudioRecording) -> str:
+            close(recording)
+            return "a test"
+
+        with mock.patch.object(recordings.AudioRecording, "_close", closed), captured_log() as log:
+            self.radio.take_pass(await self.taken())
+            await eventually(lambda: len(log.left_out) > 1)
+        self.assertEqual(log.left_out, ["the audio recording stopped: a satellite's pass took the receiver",
+                                        "the audio recording may be incomplete: a disk error (a test)"])
         self.assertEqual((self.radio.scanner_state()["scan"], self.radio.scanner_state()["stopped"]), (None, "pass"))
         recording = self.radio.recording_state(self.subscription)
         self.assertEqual((recording["audio"], recording["stopped"]["reason"]), (None, "pass"))
@@ -159,6 +173,27 @@ class FollowedPassTest(PassCase):
         self.radio.end_pass()
         self.assertIsNone(self.radio.recording_state(self.subscription)["audio"])
         await eventually(lambda: list((self.folder / "recordings").glob("*.wav")))
+
+    async def test_what_the_pass_s_audio_logs_stays_out_of_the_problem_reports(self):
+        stopped = f"the audio recording stopped: {NO_SPACE}"
+        with mock.patch.object(recordings, "MIN_FREE_BYTES", 2 ** 62), captured_log() as log:
+            self.radio.take_pass(await self.taken(record_audio=True))
+            await eventually(lambda: stopped in log.output)
+            self.radio.end_pass()
+            with mock.patch.object(self.radio, "_start_audio", side_effect=ValueError("a test")):
+                self.radio.take_pass(await self.taken(record_audio=True))
+            self.radio.end_pass()
+            self.assertEqual(log.left_out, [stopped, f"{satellite_sky.NAME}'s pass is not recorded: a test"])
+            # A recording that the user starts, no pass under way, is reported.
+            self.radio.configure_recording({"audio": True})
+            await eventually(lambda: stopped in log.reported)
+
+    async def test_a_receiver_that_does_not_come_back_from_a_pass_stays_out_of_the_problem_reports(self):
+        self.radio.take_pass(await self.taken())
+        with mock.patch.object(self.radio, "_configure", side_effect=ValueError("a test")), captured_log() as log:
+            self.radio.end_pass()
+        self.assertEqual(log.left_out, ["the receiver did not come back after its reservation: a test"])
+        self.assertIsNone(self.radio.summary()["pass"])
 
     async def test_a_plugin_that_held_the_receiver_waits_and_takes_it_back(self):
         self.radio.configure_plugin({"id": "probe_reserving", "reserve": True, "settings": {"centre_hz": 433e6}})
@@ -248,9 +283,10 @@ class FollowedPassTest(PassCase):
         self.radio.configure_plugin({"id": "lora", "settings": {"band": "440"}})
         self.radio.take_pass(await self.taken())
         self.engine.configure_band_plan({"plan": "americas"})
-        with self.assertLogs("radiolack.plugins.host", "WARNING") as logs:
+        with captured_log() as log:
             self.radio.end_pass()
-        self.assertIn("LoRa did not take its receiver back after the pass", logs.output[0])
+        self.assertRegex(log.left_out[0], "^LoRa did not take its receiver back after the pass: ")
+        self.assertEqual(len(log.left_out), 1)
         self.assertIsNone(self.radio.summary()["reserved"])
         self.assertIn("lora", self.radio.summary()["plugins"])      # it runs on, waiting for its channels
         self.assert_home()
@@ -324,6 +360,41 @@ class ImagingPassTest(PassCase):
         self.radio.configure_plugin({"id": "meteor", "run": False})
         self.assertIsNone(self.radio.summary()["pass"])
         self.assertEqual(self.span(), (CENTRE_HZ, RATE_HZ))
+
+    async def test_meteor_m_s_end_during_its_pass_stays_out_of_the_problem_reports(self):
+        # Stopped by the user, its receiver refusing to come back, for the plugin that held it too, then by an
+        # error of its own.
+        self.radio.configure_plugin({"id": "probe_reserving", "reserve": True, "settings": {"centre_hz": 433e6}})
+        with captured_log() as log:
+            self.radio.take_pass(await self.taken())
+            with mock.patch.object(self.radio, "_configure", side_effect=ValueError("a test")):
+                self.radio.configure_plugin({"id": "meteor", "run": False})
+            self.assertIsNone(self.radio.summary()["pass"])
+            with mock.patch.object(meteor.MeteorDecoder, "process", side_effect=RuntimeError("a test")):
+                self.radio.take_pass(await self.taken())
+                await eventually(lambda: self.radio.summary()["pass"] is None)
+        self.assertEqual(log.left_out, ["the receiver did not come back after its reservation: a test",
+                                        "Reserving probe did not take its receiver back after the pass: "
+                                        "Reserving probe cannot reserve the receiver: a test",
+                                        "plugin meteor stopped"])
+        self.assertEqual(self.plugin("meteor")["why"], "RuntimeError: a test")
+
+    async def test_what_goes_wrong_with_meteor_m_during_its_pass_stays_out_of_the_problem_reports(self):
+        # Its channel's recording fails, then the receiver, known at last, refuses its reservation.
+        self.radio.configure_plugin({"id": "meteor", "run": True, "settings": {"keep_iq": True}})
+        with captured_log() as log:
+            with mock.patch.object(recordings.ChannelRecording, "_consume", side_effect=RuntimeError("a test")):
+                self.radio.take_pass(await self.taken())
+                await eventually(lambda: self.plugin("meteor")["channel_iq_stopped"] is not None)
+            self.engine.receivers[self.radio.source.settings_key] = self.radio.receiver_settings()
+            self.radio._settings_key = "unknown"        # as before a receiver tells which it is
+            with mock.patch.object(self.radio, "_reserve_receiver", side_effect=ValueError("a test")):
+                self.radio._identified()
+        self.assertEqual(log.left_out, ["the recording stopped on an error",
+                                        "meteor's channel's recording stopped: a disk error "
+                                        "(an unexpected error, which Radiolack's error output gives)",
+                                        "the receiver is no longer reserved: a test"])
+        self.assertIsNone(self.radio.summary()["pass"])
 
     async def test_meteor_m_reserves_the_receiver_by_hand_for_a_pass_under_way_alone(self):
         await self.elements_in()
@@ -422,6 +493,20 @@ class SetPassTest(PassCase):
         self.assertEqual(first_s, image["started_s"])
         self.assertLess(first_s, first["set_s"])
         self.assertTrue(first["set_s"] < second_s < second["set_s"])
+
+    async def test_a_pass_that_the_disk_has_no_room_for_stays_out_of_the_problem_reports(self):
+        self.engine.configure_schedule({"auto": {"number": satellite_sky.NUMBER, "radio": self.radio.id,
+                                                 "min_elevation_deg": 0}})
+        self.radio.configure_plugin({"id": "meteor", "settings": {"keep_iq": True}})
+        with mock.patch.object(recordings, "MIN_FREE_BYTES", 2 ** 62), captured_log() as log:
+            await self.pass_begins()
+            await eventually(lambda: self.plugin("meteor")["channel_iq_stopped"] is not None)
+            await eventually(lambda: self.radio.summary()["pass"] is None)
+            await eventually(lambda: self.plugin("meteor")["image_problem"] is not None)
+        self.assertEqual(log.left_out, [f"meteor's channel's recording stopped: {NO_SPACE}",
+                                        "an image of meteor was not saved: "
+                                        "less than 2 GiB would stay free on its disk"])
+        self.assertEqual(self.files("*"), [])
 
 
 if __name__ == "__main__":

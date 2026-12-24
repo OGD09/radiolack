@@ -14,10 +14,11 @@ from unittest import mock
 import numpy as np
 
 from radiolack import pngfile
-from radiolack.plugins import adsb, aprs, core, ism
+from radiolack.plugins import PLUGINS, adsb, aprs, core, ism
 from radiolack.plugins.core import (ChannelInput, Live, Mesh, Output, Picture, Plugin, PluginRun, Reservation, Results,
                                     Setting, TransmitFunction, channel_waits, load_plugins)
 from tests import probe_plugins
+from tests.fakes import captured_log
 from tests.test_sstv import png_pixels
 
 RATE_HZ = 245_760.0
@@ -1109,6 +1110,30 @@ class RunTest(unittest.TestCase):
         self.assertIn("plugin probe_held: 24576 samples dropped (0.1 s), the plugin behind", logged.output[0])
         probe_plugins.RELEASE.set()
         eventually(lambda: len(run.results.since(0)[1]) == 11)     # the one held, then the second that waited
+
+    def test_what_is_logged_of_a_plugin_at_the_satellites_passes_stays_out_of_the_problem_reports(self) -> None:
+        self.assertEqual({plugin.id for plugin in load_plugins(PLUGINS).values() if plugin.unreported},
+                         {"meteor", "satellites"})
+        block = np.zeros(int(RATE_HZ / 10), np.complex64)       # 0.1 s
+        for unreported in (False, True):
+            with self.subTest(unreported=unreported), captured_log() as log:
+                failing = dataclasses.replace(probe_plugins.PLUGIN, unreported=unreported)
+                run, _ = self.start(failing, {"every": 1, "label": "one", "fail": True})
+                run.feed(block, RATE_HZ, CENTRE_HZ, 1.0)
+                eventually(lambda: run.state == "stopped")
+                self.assertTrue(run.join(5.0))
+                # Its losses too, logged by the radio that feeds it, then by its thread as it stops.
+                probe_plugins.RELEASE.clear()
+                run, _ = self.start(dataclasses.replace(probe_plugins.HELD, unreported=unreported), clock=lambda: 0.0)
+                for _ in range(16):     # 1.6 s, more than its queue holds whatever it took
+                    run.feed(block, RATE_HZ, CENTRE_HZ, 1.0)
+                probe_plugins.RELEASE.set()
+                run.stop()
+                self.assertTrue(run.join(5.0))
+                self.assertEqual(log.output[0], "plugin probe stopped")
+                self.assertGreater(len(log.output), 1)
+                self.assertTrue(all("the plugin behind" in line for line in log.output[1:]), log.output)
+                self.assertEqual(log.left_out, log.output if unreported else [])
 
     def test_takes_new_settings_with_a_new_decoder(self) -> None:
         probe_plugins.RELEASE.set()

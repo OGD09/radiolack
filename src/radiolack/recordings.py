@@ -122,6 +122,7 @@ import numpy as np
 
 from . import __version__
 from .demod import MODES
+from .report import is_unreported, unreported
 from .store import shown_path, sync_directory
 
 FOLDER_NAME = "recordings"
@@ -512,7 +513,9 @@ class Recording:
     once made, and that it stopped, with the reason when it stopped by
     itself. ``file`` is for the engine, which sets it once told.
     ``description`` names it in the output, never by its file, whose name
-    holds the frequency, as a problem report repeats the output."""
+    holds the frequency, as a problem report repeats the output; what is
+    logged of one started or stopped for a satellite's pass stays out of
+    the reports from then on (``unreported``, report.py)."""
 
     kind = ""
     description = "the recording"
@@ -523,6 +526,7 @@ class Recording:
         self.started = started
         self.frequency_hz = frequency_hz
         self.file: str | None = None
+        self.unreported = is_unreported()
         self._make_folder = make_folder
         self._report = report
         self._lock = threading.Lock()
@@ -541,6 +545,7 @@ class Recording:
     def stop(self) -> None:
         """Write what came, then close the files. Safe to repeat."""
         with self._lock:
+            self.unreported = self.unreported or is_unreported()
             self._stopping = True
             self._wake.notify()
 
@@ -590,7 +595,8 @@ class Recording:
         except OSError as error:
             reason, detail = "disk", _reason(error)
         except Exception:
-            log.exception("the recording stopped on an error")
+            with unreported(self.unreported):
+                log.exception("the recording stopped on an error")
             reason, detail = "disk", "an unexpected error, which Radiolack's error output gives"
         problem = self._close()
         if problem and reason is None:
