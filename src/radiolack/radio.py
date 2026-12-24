@@ -252,7 +252,11 @@ class Radio:
     plugins' settings saved. Its ``engine``
     holds what radios share: the bookmarks, the band plan, the
     observations, the kept scans, the receivers' saved settings, the
-    sources and the recordings folder, and saves them."""
+    sources and the recordings folder, and saves them.
+
+    An interface's commands take it, ``subscription``, some to answer it,
+    all as ``RadioProcess`` does, a radio in a process of its own, whose
+    refusals come later, to the interface that asked."""
 
     def __init__(self, engine: Engine, source: Source | None, *, radio_id: int = 1, saved_choice: object = None,
                  saved_scanner: object = None, saved_plugins: object = None, frame_rate: float = FRAME_RATE,
@@ -600,7 +604,7 @@ class Radio:
         return {"type": "source", **described, "dc_removal": self._dc_removal, "settable": settable,
                 "kinds": list(self._engine.sources.kinds) if self._engine.sources is not None else []}
 
-    def configure(self, changes: Mapping[str, object]) -> None:
+    def configure(self, changes: Mapping[str, object], subscription: Subscription | None = None) -> None:
         """Change settings: ``kind`` switches to another kind of source, and
         comes alone; ``dc_removal`` is the radio's own; the others go to the
         source. Raises ValueError, changing nothing, when one is refused.
@@ -821,7 +825,7 @@ class Radio:
             return {"type": "follow", "number": None, "ended": self._follow_ended}
         return {"type": "follow", **followed.describe(self._followed_rate), "ended": None}
 
-    def configure_follow(self, changes: Mapping[str, object]) -> None:
+    def configure_follow(self, changes: Mapping[str, object], subscription: Subscription | None = None) -> None:
         """Follow a satellite, ``number``, on its downlink ``frequency_hz``,
         its default downlink without it (``sky.default_downlink``), with
         ``offset_hz``; stop following, ``number`` null; or change the offset
@@ -1379,7 +1383,7 @@ class Radio:
             peak["channel_hz"] = self._engine.plan.channel(peak["frequency_hz"], peak["width_hz"])
         return {"type": "peaks", "peaks": peaks}
 
-    def configure_scanner(self, changes: Mapping[str, object]) -> None:
+    def configure_scanner(self, changes: Mapping[str, object], subscription: Subscription | None = None) -> None:
         """Change detection's settings, ``detection`` (true or false) and
         ``threshold_db``, the memory scan's and the range scan's
         ``resume_s``, the range scan's ``listen_s``, and its range,
@@ -1553,7 +1557,7 @@ class Radio:
                 "devices": search.describe(self.soapy_in_use()), "chosen": isinstance(chosen, str),
                 "args": None if remote or not isinstance(self.source, SoapySource) else self.source.args}
 
-    def configure_devices(self, changes: Mapping[str, object]) -> None:
+    def configure_devices(self, changes: Mapping[str, object], subscription: Subscription | None = None) -> None:
         """Search for SoapySDR devices (``search``: true), unless a search
         runs, or open one: among those found, by its driver and serial
         number (``choose``), or by its device arguments (``args``), one at a
@@ -1853,7 +1857,7 @@ class Radio:
                              else {"ppm": proposal.ppm, "stations": len(agreeing)}),
                 "reason": None if proposal is None else proposal.reason, "ended": run.ended}
 
-    def calibrate(self, changes: Mapping[str, object]) -> None:
+    def calibrate(self, changes: Mapping[str, object], subscription: Subscription | None = None) -> None:
         """Start the automatic calibration, ``action`` ``start``, unless one
         runs, or stop the one that runs, ``stop``, if one does: for every
         client, which learn its progress, its results and its proposal.

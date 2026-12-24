@@ -2592,9 +2592,10 @@ again at the next start unless sources are given (`--rtl-sdr`,
 Each radio after the first runs in a process of its own
 (later-milestones.md, section 5). Nothing changes in the messages, but
 a refusal of a message to such a radio (`source`, `demod`, `scanner`,
-`recording`, `carrier`, `calibration`, `devices` with a choice,
-`rtl_devices` with `choose`) comes as its `error` once that process has
-read it, after messages sent meanwhile. Should that process end unasked,
+`recording`, `carrier`, `calibration`, `plugin`, `follow`, `drm`,
+`devices` with a choice, `rtl_devices` with `choose`) comes as its `error`
+once that process has read it, after messages sent meanwhile, to the
+interface that sent it. Should that process end unasked,
 the radio goes away: the interfaces that showed it receive an `error`
 whose `command` is `radio` and whose message begins "receiver N
 stopped", as the interface calls the radios receivers, then show the

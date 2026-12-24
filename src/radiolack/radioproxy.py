@@ -163,15 +163,15 @@ class RadioProcess:
 
     # The interfaces' commands, which the radio's process answers.
 
-    def configure(self, changes: Mapping[str, object]) -> None:
-        self._call("configure", "source", changes, share_receivers=True)
+    def configure(self, changes: Mapping[str, object], subscription: Subscription | None = None) -> None:
+        self._call("configure", "source", changes, subscription=subscription, share_receivers=True)
 
     def configure_demod(self, changes: Mapping[str, object], subscription: Subscription | None = None,
                         change_id: int | None = None) -> None:
         self._call("configure_demod", "demod", changes, change_id, subscription=subscription)
 
-    def configure_scanner(self, changes: Mapping[str, object]) -> None:
-        self._call("configure_scanner", "scanner", changes)
+    def configure_scanner(self, changes: Mapping[str, object], subscription: Subscription | None = None) -> None:
+        self._call("configure_scanner", "scanner", changes, subscription=subscription)
 
     def configure_recording(self, changes: Mapping[str, object], subscription: Subscription | None = None) -> None:
         self._call("configure_recording", "recording", changes, subscription=subscription)
@@ -179,8 +179,8 @@ class RadioProcess:
     def measure_carrier(self, changes: Mapping[str, object], subscription: Subscription) -> None:
         self._call("measure_carrier", "carrier", changes, subscription=subscription)
 
-    def calibrate(self, changes: Mapping[str, object]) -> None:
-        self._call("calibrate", "calibration", changes)
+    def calibrate(self, changes: Mapping[str, object], subscription: Subscription | None = None) -> None:
+        self._call("calibrate", "calibration", changes, subscription=subscription)
 
     def configure_plugin(self, changes: Mapping[str, object], subscription: Subscription | None = None) -> None:
         self._call("configure_plugin", "plugin", changes, subscription=subscription)
@@ -188,8 +188,8 @@ class RadioProcess:
     def configure_drm(self, changes: Mapping[str, object], subscription: Subscription) -> None:
         self._call("configure_drm", "drm", changes, subscription=subscription)
 
-    def configure_follow(self, changes: Mapping[str, object]) -> None:
-        self._call("configure_follow", "follow", changes)
+    def configure_follow(self, changes: Mapping[str, object], subscription: Subscription | None = None) -> None:
+        self._call("configure_follow", "follow", changes, subscription=subscription)
 
     def take_pass(self, described: Mapping[str, object]) -> None:
         """The scheduler's pass, for the radio's process, whose refusal
@@ -202,11 +202,11 @@ class RadioProcess:
     def pass_skipped(self, described: Mapping[str, object]) -> None:
         self._call("pass_skipped", "schedule", dict(described))
 
-    def configure_devices(self, changes: Mapping[str, object]) -> None:
+    def configure_devices(self, changes: Mapping[str, object], subscription: Subscription | None = None) -> None:
         if changes == {"search": True}:
             self._engine.start_search()     # Radiolack's process alone searches
             return
-        self._call("configure_devices", "devices", changes, share_receivers=True)
+        self._call("configure_devices", "devices", changes, subscription=subscription, share_receivers=True)
 
     def configure_rtl_devices(self, changes: Mapping[str, object], subscription: Subscription) -> None:
         self._call("configure_rtl_devices", "rtl_devices", changes, subscription=subscription,

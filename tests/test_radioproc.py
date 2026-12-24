@@ -33,12 +33,14 @@ from radiolack.radioproxy import CLOSE_S, RadioProcess
 from radiolack.recordings import WAV_HEADER
 from radiolack.report import unreported
 from radiolack.schedule import Auto
+from radiolack.server import _apply_command
 from radiolack.sources import Sources
 from radiolack.spectrum import FRAME_HEADER, FRAME_KIND_SPECTRUM
 from radiolack.store import SETTINGS_FILE, Store
 from tests import (afsk_modulator, ais_modulator, fake_rtl_tcp, flex_modulator, ft8_modulator, ism_modulator,
                    pocsag_modulator, probe_plugins, satellite_sky, test_aivdm)
 from tests.test_adsb import beast_frames
+from tests.test_engine import ready_messages
 from tests.test_satellites_plugin import needs_sgp4
 from tests.fakes import (FAKE_RTL_TCP, STAND_IN_SOAPYSDR, CapturedLog, FakeRtlTcpRuns, FakeSource, captured_log,
                          stand_in_soapysdr, watch_report)
@@ -189,6 +191,22 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([(entry["id"], entry["kind"], entry["status"])
                           for entry in self.engine.radios_state()["radios"]],
                          [(1, "test", "streaming"), (2, "synthetic", "streaming")])
+
+    async def test_a_refusal_reaches_the_interface_that_asked_whatever_it_asked(self):
+        radio, subscription = await self.shown({"kind": "synthetic"})
+        first, another = self.engine.subscribe(), self.engine.subscribe()
+        self.engine.configure_radios({"id": radio.id}, another)
+        for kind in ("source", "demod", "scanner", "recording", "carrier", "calibration", "devices", "rtl_devices",
+                     "plugin", "follow", "drm"):
+            with self.subTest(command=kind):
+                text = json.dumps({"type": kind, **({"kind": "nothing"} if kind == "source" else {"nothing": 1})})
+                # At once on the first radio, and with the same reason, a moment later, on one in its process.
+                _, why = _apply_command(self.engine, first, mock.Mock(), text)
+                self.assertIsNotNone(why)
+                self.assertEqual(_apply_command(self.engine, subscription, mock.Mock(), text), (kind, None))
+                error = await message_where(subscription, state("error"), timeout=5.0)
+                self.assertEqual((error["command"], error["message"]), (kind, why))
+        self.assertFalse([message for message in ready_messages(another) if state("error")(message)])
 
     async def test_its_plugins_run_in_its_process_with_their_settings_saved_here(self):
         self.engine.close()
@@ -1217,7 +1235,9 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_number_beyond_any_float_is_refused_and_its_radio_stays(self):
         radio, subscription = await self.shown({"kind": "synthetic"})
-        radio.configure_follow({"number": satellite_sky.NUMBER, "offset_hz": 10 ** 400})
+        radio.configure_follow({"number": satellite_sky.NUMBER, "offset_hz": 10 ** 400}, subscription)
+        error = await message_where(subscription, state("error"))
+        self.assertEqual((error["command"], error["message"]), ("follow", "Follow's offset must be a number"))
         radio.configure_demod({"mode": "AM"}, subscription, 5)
         await message_where(subscription, state("demod", lambda message: message["acknowledged"] == 5))
         self.assertEqual([entry["id"] for entry in self.engine.radios_state()["radios"]], [1, 2])
