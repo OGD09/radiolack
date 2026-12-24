@@ -483,6 +483,22 @@ class StreamTest(unittest.TestCase):
         late.add(np.zeros(BLOCK, np.complex64), T0 + 0.3)
         self.assertEqual(late.slots((FT8,)), [])
         self.assertEqual(late.next[FT8], T0 + 15.0)
+        # Too soon by the clock's offset: the signals of a clock ahead seem to start later, of one behind earlier.
+        for audio_s, offset_s, first_s in ((0.3, 1.3, 0.0), (-1.0, 0.0, 0.0), (-1.0, -1.3, 15.0)):
+            with self.subTest(audio_s=audio_s, offset_s=offset_s):
+                stream = self.on_time(0.1, T0 + audio_s)
+                self.assertEqual(stream.slots((FT8,), offset_s), [])
+                self.assertEqual(stream.next[FT8], T0 + first_s)
+
+    def test_a_mode_unticked_lets_its_audio_go(self) -> None:
+        stream = self.on_time(40.0, T0 - 3.0)
+        self.assertEqual([job.t0_s for job in stream.slots((FT8, WSPR))], [T0, T0 + 15.0])
+        self.assertAlmostEqual(stream.start_s, ft8plugin.SLOTS[WSPR].first(T0), delta=0.001)
+        self.assertEqual(stream.slots((FT8,)), [])
+        self.assertAlmostEqual(stream.start_s, ft8plugin.SLOTS[FT8].first(T0 + 30.0), delta=0.001)
+        # Ticked again, the first slot whose signals start in the audio that it kept.
+        self.assertEqual(stream.slots((FT8, WSPR)), [])
+        self.assertEqual(stream.next, {FT8: T0 + 30.0, WSPR: T0 + 120.0})
 
     def test_a_slot_whose_audio_stops_once_its_signals_are_over_is_given_with_silence_after(self) -> None:
         for mode, slot in ft8plugin.SLOTS.items():
@@ -547,13 +563,16 @@ class DecoderTest(unittest.TestCase):
                                      sorted(one.text for one in sent))
 
     def test_the_vfo_s_audio_keeps_the_time_that_it_spent_on_another_dial(self) -> None:
+        # Five blocks there, 0.2 s missing before the third.
         decoder, sound = self.decoder(), StreamTest.SOUND
         for number in range(1, 21):
             dial_hz = DIAL_HZ if not 10 < number <= 15 else FT4_DIAL_HZ
-            decoder.process(Block(sound, 12_000.0, dial_hz + 1_500.0, T0 + 0.1 * number))
+            decoder.process(Block(sound, 12_000.0, dial_hz + 1_500.0, T0 + 0.1 * (number if number < 13 else number + 2),
+                                  lost_s=0.2 if number == 13 else 0.0))
         stream = next(stream for stream in decoder._streams if stream.dial_hz == DIAL_HZ)
-        self.assertEqual(stream.length, 20 * BLOCK)
-        self.assertFalse(StreamTest.audio(stream)[10 * BLOCK:15 * BLOCK].any())
+        self.assertEqual(stream.length, 22 * BLOCK)
+        self.assertFalse(StreamTest.audio(stream)[10 * BLOCK:17 * BLOCK].any())
+        self.assertTrue(StreamTest.audio(stream)[17 * BLOCK:].any())
         self.assertAlmostEqual(stream.start_s, T0, places=5)
 
     def test_its_channels_audio_misses_nothing_while_the_vfo_s_is_taken(self) -> None:
@@ -579,12 +598,20 @@ class DecoderTest(unittest.TestCase):
                     outputs += [output] if output is not None else []
                 self.assertEqual(texts(outputs), sorted(one.text for one in stations()))
                 self.assertEqual(len(decoder._streams), 1)
-        # A band's change begins another audio, which a return within GAP_S leaves for the first.
+        # A move of more than 50 Hz begins another audio, which a return within GAP_S leaves for the first, or for
+        # the latest where both are near.
+        for moves, blocks in (((0, 50, 101, 40), {40: 4, 101: 1}), ((0, 80, 40), {0: 1, 40: 2})):
+            with self.subTest(moves=moves):
+                decoder = self.decoder()
+                for number, moved_hz in enumerate(moves, 1):
+                    decoder.process(Block(StreamTest.SOUND, 12_000.0, DIAL_HZ + moved_hz + 1_500.0, T0 + 0.1 * number))
+                self.assertEqual({stream.dial_hz - DIAL_HZ: stream.length // BLOCK for stream in decoder._streams},
+                                 blocks)
+        # Two of its channels never share theirs, however near.
         decoder = self.decoder()
-        for number, dial_hz in enumerate((DIAL_HZ, DIAL_HZ + ft8plugin.VFO_MOVE_HZ, DIAL_HZ + 5_000, DIAL_HZ + 40), 1):
-            decoder.process(Block(StreamTest.SOUND, 12_000.0, dial_hz + 1_500.0, T0 + 0.1 * number))
-        self.assertEqual({stream.dial_hz: stream.length for stream in decoder._streams},
-                         {DIAL_HZ + 40: 4 * BLOCK, DIAL_HZ + 5_000: BLOCK})
+        for channel in (ft8_channel(), ft8_channel(DIAL_HZ + 40)):
+            decoder.process(Block(StreamTest.SOUND, 12_000.0, channel.frequency_hz, T0 + 0.1, channel=channel))
+        self.assertEqual([stream.length for stream in decoder._streams], [BLOCK, BLOCK])
 
     def test_the_vfo_s_audio_goes_on_as_modes_are_ticked(self) -> None:
         samples, start_s = ft8_slot()
@@ -831,15 +858,18 @@ class DecoderTest(unittest.TestCase):
         self.assertAlmostEqual(decoder.offset_s(decoder._time_s), 0.4, places=5)
 
     def test_the_clock_set_forgets_its_offset(self) -> None:
-        for moved_s in (-3_600.0, -1.0, ft8plugin.STREAM_S + 1.0):
+        # At its first block, or, set forward by less than STREAM_S, once every block of FOLLOW_S came late.
+        followed = round(ft8plugin.FOLLOW_S * 10)
+        for moved_s, blocks in ((-3_600.0, 1), (-1.0, 1), (ft8plugin.STREAM_S + 1.0, 1), (1.0, 2 * followed),
+                                (ft8plugin.GAP_S + 1.0, 2 * followed)):
             with self.subTest(moved_s=moved_s):
                 decoder = self.decoder()
                 self.slots_of(decoder, T0, 1, self.cq("Q1OK", 1.0), self.cq("Q2OK", 1.0), self.cq("Q3OK", 1.0))
                 end_s = decoder._streams[0].end_s
                 self.assertEqual(decoder.offset_s(end_s), 1.0)
-                decoder.process(Block(StreamTest.SOUND, 12_000.0, DIAL_HZ + 1_500.0, end_s + 0.1 + moved_s,
-                                      channel=ft8_channel()))
-                self.assertEqual(decoder.offset_s(end_s + 0.1 + moved_s), 0.0)
+                fed(decoder, np.ones(blocks * BLOCK, np.complex64), end_s + moved_s, DIAL_HZ + 1_500.0, ft8_channel(),
+                    recorded=False)
+                self.assertEqual(decoder.offset_s(end_s + 0.1 * blocks + moved_s), 0.0)
         # Set back while no block came, the messages dated later than now count no more either.
         decoder = self.decoder()
         self.slots_of(decoder, T0, 1, self.cq("Q1OK", 1.0), self.cq("Q2OK", 1.0), self.cq("Q3OK", 1.0))
@@ -853,6 +883,10 @@ class DecoderTest(unittest.TestCase):
             WSPR_DIAL_HZ + 1_500.0, channel)
         self.assertEqual([stream.label for stream in decoder._streams], [WSPR])
         self.assertEqual(decoder.offset_s(decoder._time_s), 1.0)
+        # New settings keep it too.
+        changed = self.decoder(ft4=False)
+        changed.carry(decoder)
+        self.assertEqual(changed.offset_s(changed._time_s), 1.0)
 
     def test_a_sender_known_by_twelve_bits_is_no_station(self) -> None:
         # A nonstandard message gives one of its two call signs by a hash of 12 bits, which 1 in 4,096 shares.
