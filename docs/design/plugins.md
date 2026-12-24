@@ -238,8 +238,10 @@ begins, with 0.0. What a decoder does with a loss is its own:
 
 FT8, FT4 and WSPR's, the first to use it, does the last
 ([Where FT8 and WSPR's audit stands](#where-ft8-and-wsprs-audit-stands-2026-12-24)),
-and so does SSTV's
-([Where SSTV's lost audio stands](#where-sstvs-lost-audio-stands-2026-12-24)).
+as does SSTV's
+([Where SSTV's lost audio stands](#where-sstvs-lost-audio-stands-2026-12-24)),
+and LoRa's the last two
+([Where LoRa's audit stands](#where-loras-audit-stands-2026-12-24)).
 
 ### Building blocks
 
@@ -7464,13 +7466,17 @@ Each block apart from the plugin and tested alone, in
   sought too while LoRaWAN is ticked.
 - **The symbols**: each window's transform, soft values from its bins,
   the drift of the sender's clock corrected from its carrier's offset,
-  both coming from one crystal; the low data rate option from the
-  symbol's length, as the chips' datasheet recommends.
+  both coming from one crystal; a frame whose CRC then fails, or that
+  carries none, is read again by the clock that its own symbols tell, for
+  a carrier trimmed alone or a channel typed beside its frequency; the
+  low data rate option from the symbol's length, as the chips' datasheet
+  recommends.
 - **The frame**: Gray coding, interleaving, the Hamming code decoded
   soft, the whitening, the header's checksum, the payload's CRC. **A
-  payload whose CRC fails is dropped**, counted and never shown. A frame
-  without one (its header says so, as LoRaWAN's downlinks) is kept only
-  with a sync word known, and marked "no CRC".
+  payload whose CRC fails is dropped** and never shown, counted for the
+  measure alone. A frame without one (its header says so, as LoRaWAN's
+  downlinks) is kept only with a sync word known, and marked "no CRC";
+  one that lost samples, or a recording's end, cuts is left out.
 - **The format**, from the sync word and the first bytes: LoRa APRS's
   prefix, Meshtastic's header, LoRaWAN's; one that does not parse is
   raw, its bytes in hexadecimal.
@@ -7605,7 +7611,26 @@ Built behind `transmit.ENABLED`, False, and shown greyed, as
   decoded. Each is taken in the plugin's order while it fits; one that
   does not is left out alone, and a cheaper one after it may still be
   taken.
+- **The carrier's offset**: a frame is found while its carrier lies
+  within 13% of the bandwidth of the channel's centre, as the receiver
+  sees it (`lora_phy.MAX_OFFSET`), the sender's error and the receiver's
+  together. At 125 kHz, that is some 36 ppm at 433.775 MHz, 18 at
+  868.3 MHz and 17 at 915 MHz; at 62.5 kHz, 9 at 868.3 MHz; at 250 kHz,
+  36 at 869.525 MHz. Beyond, nothing is heard at any spreading factor,
+  and the tab does not say why: a receiver without a frequency
+  correction, some 40 ppm off as cheap ones are, hears nothing at
+  868 MHz until it is calibrated.
 - A frame sent without a CRC may carry wrong bytes when it is weak.
+- Lost samples take a frame with them, unless its code makes up for the
+  symbols that miss, one in a block of five at 4/5, up to three in a block
+  of eight at 4/8, and its CRC passes. One without a CRC is left out, and
+  so is one that only shares the loss's block, some 40 ms, as the loss's
+  place in it is not known.
+- A channel that comes or goes, by a setting or the receiver's centre,
+  has the core make the others' filters again, which cuts a frame under
+  way as a short loss does.
+- A payload of one byte with a CRC never shows, as nothing published says
+  what its CRC is; an empty one is refused.
 - With LoRaWAN ticked, a receiver whose I and Q are unbalanced may show a
   strong frame's image, on the other side of its centre, as a raw frame.
 - A device read by its AppKey is read from a join heard whole: its
@@ -7811,12 +7836,14 @@ LoRaWAN frame has been received with it yet.
   request 5, so that the free channel alone receives, its tab saying to
   type its frequency until then (`Plugin.no_channels`). Frames of Meshtastic and LoRaWAN, known by their sync words,
   show raw on the free channel alone, and are left out of a known one
-  while their format is unticked. A frame at SF 10 to 12 lasts long
-  enough for the receiver's own clock to lose it from about 30 ppm: the
-  core gives each block the clock's error that the user's frequency
-  correction implies (`Block.rate_scale`), and the demodulator brings
-  the samples to twice the bandwidth; an uncorrected receiver, 30 ppm
-  off or more, may still hear nothing there. Its errors are logged by
+  while their format is unticked. The user's frequency correction puts
+  the carriers right, not the receiver's clock, which a long frame's last
+  symbols come out of place by from a few ppm: the core gives each block
+  the clock's error that the correction implies (`Block.rate_scale`), and
+  the demodulator brings the samples to twice the bandwidth. An
+  uncorrected receiver's error is followed as a sender's, both showing in
+  the carrier, up to the offset that the search reaches (LoRa's limits).
+  Its errors are logged by
   their type and code lines alone, though the plugin is of the open
   family, as it may hear private correspondence.
 - **Pull request 4b, its tab** (`loratab.js`): layout A of the mock-ups,
@@ -7996,6 +8023,46 @@ LoRaWAN frame has been received with it yet.
   refuses every frame whose source is another station's, a digipeated one
   included, so that Digipeating needs a check of its own, on the
   digipeater's call sign in the path.
+
+### Where LoRa's audit stands (2026-12-24)
+
+What the plugin's audit found, fixed so far, in the reception:
+
+- **Clocks and carriers off apart** (LORA-06). A sender's clock was taken
+  to be off by what its carrier is, both from one crystal, as gr-lora_sdr
+  does. A carrier trimmed alone, as Meshtastic's `frequency_offset` does,
+  or a free channel typed beside its frequency, breaks that, and a long
+  frame's last symbols came out of place. Now a frame whose CRC fails, or
+  that carries none, is read a second time by the clock that its own
+  symbols tell (`lora_phy._Path._by_its_symbols`): how late each comes
+  shows in its phase along the band, measured on the header, then on
+  longer and longer stretches, up to 50 ppm from what the carrier tells
+  (`MAX_CLOCK`). At 433.775 MHz, 2 dB above the datasheet's limit, of 48
+  frames of 60 bytes at SF 7 and 9 to 12, whose carrier was 7.5 kHz off
+  and whose clock was right, 12 were found, all at SF 7; the 48 are now.
+  From one crystal, the first reading is the one of before: at the limit
+  and 1 dB on either side, no fewer frames are found. The decoder takes
+  up to 6% more processor time on a busy channel, as much as before on a
+  quiet one.
+- **Samples lost** (LORA-02). What is missing
+  ([Lost samples](#lost-samples-2026-12-24)), or what the times of a
+  recording's blocks show beyond a millisecond (`lora.EXACT_S`), is
+  replaced with silence, up to 0.3 s (`lora_phy.LONGEST_LOSS_S`), so that
+  the symbols after it keep their places. A frame whose CRC passes all
+  the same is whole: 10 dB over the noise, one at SF 12 comes with 33 ms
+  missing wherever that falls, one at SF 7 with 4 ms at most. One without
+  a CRC, which showed wrong bytes, a wrong counter or port among them, is
+  left out, and so is one that a recording's end cuts.
+- **A setting changed during a frame** (LORA-07) lost it on every
+  channel, 2.3 s of listening at SF 12. The new decoder now takes the
+  channels' receivers from the previous one, with the frames under way:
+  the free channel alone starts again for another spreading factor, and
+  the channels where LoRaWAN seeks inverted chirps when it is ticked or
+  unticked.
+- **The reach of the search** (LORA-05), and two frames never shown
+  (LORA-18), are now among [LoRa's limits](#loras-limits). The room that
+  a long frame's samples took, up to 32 MB a channel, is given back after
+  it.
 
 ### LoRa's done when
 
