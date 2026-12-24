@@ -38,6 +38,9 @@ export const CLOCK_LIMIT_S = Object.freeze({ FT8: 2.5, FT4: 1.25, WSPR: 2.5 });
 /** Once the tab has shown no message for this long, s, the line says what may keep them away: two of WSPR's slots
  * whole. */
 export const QUIET_S = 300;
+/** Not drawn for longer than this, s, the line starts counting again: its tab, which draws it every second, was
+ * hidden or gone, and the plugin may have stopped meanwhile. */
+export const HIDDEN_S = 5;
 /** What the line says while none of its frequencies lies within the span. */
 export const NONE_WITHIN = 'No FT8, FT4 or WSPR frequency of the band plan within the span: tune to one, or Listen '
   + 'to the VFO.';
@@ -171,20 +174,22 @@ function channelsDecoded(state, capture) {
   return { decoded: firstDecoded(within), within: within.length };
 }
 
-/** Since when the line has shown it running without a message, s; null while it has not. */
-let quietSinceS = /** @type {number | null} */ (null);
+/** Since when the line has shown the plugin running without a message, s, and when it last did; null otherwise. */
+let quiet = /** @type {{sinceS: number, drawnS: number} | null} */ (null);
 
 /**
  * How long, s, the line has shown the plugin running without a message: the
- * engine gives neither its start nor its silence, and a tab opened later
- * counts from there. A clock set back starts again.
- * @param {boolean} quiet  whether it runs without a message now
+ * tab counts it, as the engine gives neither its start nor its silence. It
+ * starts again once not drawn for `HIDDEN_S`, or when the clock goes back.
+ * @param {boolean} runs  whether it runs without a message now
  * @param {number} nowS
  * @returns {number}
  */
-function quietFor(quiet, nowS) {
-  quietSinceS = quiet ? Math.min(quietSinceS ?? nowS, nowS) : null;
-  return quietSinceS === null ? 0 : nowS - quietSinceS;
+function quietFor(runs, nowS) {
+  const before = quiet;
+  const goesOn = before !== null && nowS >= before.drawnS && nowS - before.drawnS <= HIDDEN_S;
+  quiet = runs ? { sinceS: goesOn ? before.sinceS : nowS, drawnS: nowS } : null;
+  return quiet === null ? 0 : nowS - quiet.sinceS;
 }
 
 /**

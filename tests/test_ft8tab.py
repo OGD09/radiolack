@@ -38,7 +38,7 @@ const signals = [9, 0.6, 0.2, 0.4, 0.3, 0.5].map((dt, i) => message(NOW - 15 + i
 const entity = (key, fields) => ({ key, firstS: 1, lastS: 2, news: 1, fields });
 console.log(JSON.stringify({
   constants: { id: t.FT8_ID, slots: t.SLOT_S, window: t.CLOCK_WINDOW_S, count: t.CLOCK_COUNT,
-    centre: t.AUDIO_CENTRE_HZ, limits: t.CLOCK_LIMIT_S, quiet: t.QUIET_S },
+    centre: t.AUDIO_CENTRE_HZ, limits: t.CLOCK_LIMIT_S, quiet: t.QUIET_S, hidden: t.HIDDEN_S },
   slots: [t.slotAt('FT8', NOW), t.slotAt('WSPR', NOW), t.slotAt('FT8', NOW - 4), t.slotAt('FT4', NOW),
     t.slotAt('FT4', NOW + 4)],
   offsets: [t.clockOffset(signals, NOW), t.clockOffset(signals.slice(4), NOW),
@@ -52,23 +52,35 @@ console.log(JSON.stringify({
     // Those left out are of a mode that no other channel decodes: its slot does not show.
     t.slotsLine(state({ channels: [...WIDE.filter((one) => one.label !== 'FT4'), channel('FT4', 7047500)] }), signals,
       WIDE_SPAN, NOW).slots.map((slot) => slot.mode)],
-  // The line drawn from NOW on, each time after so many seconds, its advice at each.
+  // The line drawn every second, `shown` for so many seconds after a time before NOW: each advice, with the second it
+  // came at. A pause leaves it undrawn.
   quiet: [
-    [[0, state({})], [300, state({})], [301, state({})], [400, state({}), signals.slice(0, 1)], [900, state({})],
-      [1200, state({})], [1201, state({})]],
-    [[0, state({ state: 'waiting' })], [600, state({ state: 'waiting' })], [601, state({})], [901, state({})],
-      [902, state({})], [903, state({ state: 'waiting' })], [904, state({})]],
-    // Stopped, off or on a recording, then running again; the clock set back an hour.
-    [[0, state({})], [600, undefined], [601, state({})], [902, state({})], [903, state({ state: 'stopped' })],
-      [904, state({})], [905, state({ recording: { name: 'r', seconds: 1, read: 0, ended: false } })],
-      [1300, state({})], [-2300, state({})], [-2000, state({})], [-1999, state({})]],
-    [[0, state({ channels: [channel('FT4', 50318000)] })], [301, state({ channels: [channel('FT4', 50318000)] })]],
-    [[0, state({ input: 'vfo' })], [301, state({ input: 'vfo', settings: { ft8: true, ft4: true, wspr: false } })],
-      [302, state({ input: 'vfo', settings: { ft8: false, ft4: false, wspr: false } })],
-      [303, state({ channels: [channel('FT8', 14074000)] })], [304, state({ channels: WIDE }), [], WIDE_SPAN]],
-  ].map((draws) => { t.slotsLine(undefined, [], null, NOW);
-    return draws.map(([s, shown, messages, span]) => t.slotsLine(shown, messages ?? [], span ?? SPAN, NOW + s)?.advice
-      ?? null); }),
+    [[301, state({})], [1, state({}), signals.slice(0, 1)], [302, state({})]],
+    [[600, state({ state: 'waiting' })], [302, state({})], [1, state({ state: 'waiting' })], [300, state({})]],
+    // Stopped, off or on a recording, then running again.
+    [[300, state({})], [1, undefined], [300, state({})], [1, state({ state: 'stopped' })], [300, state({})],
+      [1, state({ recording: { name: 'r', seconds: 1, read: 0, ended: false } })], [302, state({})]],
+    // Five seconds between two drawings, then six, and the clock set back an hour.
+    [[200, state({})], { pause: 4 }, [98, state({})], { pause: 5 }, [300, state({})], { pause: -3600 }, [302, state({})]],
+    [[302, state({ channels: [channel('FT4', 50318000)] })]],
+    [[302, state({ input: 'vfo', settings: { ft8: true, ft4: true, wspr: false } })],
+      [1, state({ input: 'vfo', settings: { ft8: false, ft4: false, wspr: false } })],
+      [1, state({ channels: [channel('FT8', 14074000)] })], [1, state({ channels: WIDE }), [], WIDE_SPAN]],
+  ].map((steps) => {
+    t.slotsLine(undefined, [], null, NOW);
+    let nowS = NOW, drawn = 0, last = null;
+    const advices = [];
+    for (const step of steps) {
+      if (!Array.isArray(step)) { nowS += step.pause; continue; }
+      const [seconds, shown, messages, span] = step;
+      for (let second = 0; second < seconds; second += 1, nowS += 1, drawn += 1) {
+        const advice = t.slotsLine(shown, messages ?? [], span ?? SPAN, nowS)?.advice ?? null;
+        if (advice !== last) advices.push([drawn, advice]);
+        last = advice;
+      }
+    }
+    return advices;
+  }),
   lines: [
     t.slotsLine(state({}), signals, SPAN, NOW),
     t.slotsLine(state({ state: 'waiting', why: 'none of its channels lies within the span' }), [],
@@ -122,6 +134,9 @@ class Ft8TabTest(unittest.TestCase):
         self.assertEqual(constants["limits"], {mode: slot.search_s for mode, slot in ft8plugin.SLOTS.items()})
         # Long enough for two slots of every mode, whole, wherever in one the plugin starts.
         self.assertGreaterEqual(constants["quiet"], 2.5 * max(slot.period_s for slot in ft8plugin.SLOTS.values()))
+        # pane.js draws the line every second: a late second or two is no pause.
+        self.assertRegex((WEB_DIR / "pane.js").read_text(), r"setInterval\(.*#drawHead\(\).*, 1000\);")
+        self.assertGreaterEqual(constants["hidden"], 3)
 
     def test_each_mode_s_slot_of_utc(self):
         # 12:04:49 UTC: FT8's slot of 12:04:45, 4 s gone of 15; WSPR's of 12:04, 49 s gone of 120; FT4's of
@@ -163,20 +178,23 @@ class Ft8TabTest(unittest.TestCase):
     def test_nothing_decoded_for_long_says_what_may_keep_it_away(self):
         quiet = "Nothing decoded yet: a quiet band, or the computer's clock more than {} s off."
         far, half = quiet.format(2.5), quiet.format(1.25)
-        messages, waiting, again, ft4, vfo = self.found["quiet"]
-        # Beyond five minutes without a message; one heard, then none kept, as after a start: from there.
-        self.assertEqual(messages, [None, None, far, None, None, None, far])
+        messages, waiting, again, hidden, ft4, vfo = self.found["quiet"]
+        # Beyond five minutes without a message, not at five; one heard, then none, as after a start: from there.
+        self.assertEqual(messages, [[603, far]])
         # From the first line that shows it running, not while it waits.
-        self.assertEqual(waiting, [None, None, None, None, far, None, None])
-        # A stop or a recording starts the count again, as a clock set back does.
-        self.assertEqual(again, [None, None, None, far, None, None, None, None, None, None, far])
-        self.assertEqual(ft4, [None, half])             # FT4 alone allows half as much
+        self.assertEqual(waiting, [[901, far], [902, None]])
+        # A stop, seen or not, or a recording starts the count again.
+        self.assertEqual(again, [[1204, far]])
+        # Not drawn for more than five seconds, its tab hidden or the plugin stopped, it starts again, as it does
+        # when the clock goes back.
+        self.assertEqual(hidden, [[297, far], [298, None], [899, far]])
+        self.assertEqual(ft4, [[301, half]])            # FT4 alone allows half as much
         self.assertEqual(vfo, [
-            None, far,
-            None,       # no mode ticked on the VFO: nothing to decode, which its boxes show
+            [301, far],
+            [302, None],        # no mode ticked on the VFO: nothing to decode, which its boxes show
             # None of its frequencies within the span: what to do about that alone.
-            "No FT8, FT4 or WSPR frequency of the band plan within the span: tune to one, or Listen to the VFO.",
-            far])       # more frequencies than it decodes too: what keeps every message away comes first
+            [303, "No FT8, FT4 or WSPR frequency of the band plan within the span: tune to one, or Listen to the VFO."],
+            [304, far]])        # more frequencies than it decodes too: what keeps every message away comes first
 
     def test_the_line_under_the_head(self):
         lines = self.found["lines"]
