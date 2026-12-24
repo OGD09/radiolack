@@ -9,7 +9,10 @@ tests/satellite_sky.py."""
 from __future__ import annotations
 
 import dataclasses
+import errno
+import json
 import os
+import shutil
 import threading
 import time
 import unittest
@@ -18,18 +21,21 @@ from unittest import mock
 
 import numpy as np
 
-from radiolack import recordings
+from radiolack import orbits, recordings
 from radiolack.plugins import lrpt_demod, meteor, msumr, swath
 from radiolack.plugins.core import Block, Output, Picture, Waiting
 from radiolack.satellites import checked_satellite
 from radiolack.sky import Sky
 from tests import lrpt_modulator as modulator
 from tests import satellite_sky
+from tests.fakes import captured_log
 
 RATE_HZ = modulator.CHANNEL_RATE_HZ
 DOWNLINK_HZ = 137_900_000.0
 WEATHER = checked_satellite({**satellite_sky.weather_entry(), "name": "Meteor-M N9-9"})
 OTHER = checked_satellite({**satellite_sky.satellite_entry(), "number": satellite_sky.NUMBER + 1})
+SECOND = checked_satellite({**satellite_sky.weather_entry(), "number": satellite_sky.NUMBER + 2,
+                            "name": "Meteor-M N9-8"})
 HIGHEST_S = 1_900_000_000.0
 SETTINGS = {"downlink": str(int(DOWNLINK_HZ)), "rate": "72k", "save_all": True, "keep_iq": False}
 FAST = (mock.patch.object(lrpt_demod, "CHUNK_S", 0.15), mock.patch.object(lrpt_demod, "WARMUP_S", 0.1))
@@ -46,6 +52,20 @@ def fast(test):
 def sky(elements: bool = True, position: bool = True) -> Sky:
     found = {satellite_sky.NUMBER: satellite_sky.overhead(HIGHEST_S)} if elements else {}
     return Sky([WEATHER], found, satellite_sky.POSITION if position else None)
+
+
+def both(second_s: float) -> Sky:
+    """Two satellites on the Downlink, the second highest at ``second_s``."""
+    return Sky([WEATHER, SECOND], {
+        WEATHER.number: satellite_sky.overhead(HIGHEST_S),
+        SECOND.number: dataclasses.replace(satellite_sky.overhead(second_s), number=SECOND.number)},
+        satellite_sky.POSITION)
+
+
+def fallen():
+    """The second satellite's elements, of an orbit that SGP4 finds under
+    the ground."""
+    return dataclasses.replace(satellite_sky.overhead(HIGHEST_S), number=SECOND.number, mean_motion=18.0)
 
 
 def strip_channel(apid: int, strips: dict[int, int], whole: bool = True) -> msumr.Channel:
@@ -123,6 +143,29 @@ class SpoolTest(unittest.TestCase):
         spool.close()
         spool.write(samples)        # once closed, nothing more
         self.assertEqual(len(spool.samples()), 0)
+
+    def test_goes_on_once_its_folder_is_gone(self) -> None:
+        # The cache emptied during a pass.
+        folder = meteor.cache_folder() / "emptied"
+        spool = meteor.Spool(RATE_HZ, 1.0, folder=folder)
+        self.addCleanup(spool.close)
+        samples = np.ones(10, np.complex64)
+        spool.write(samples)
+        shutil.rmtree(folder)
+        spool.write(samples)
+        self.assertEqual((spool.count, spool.short), (20, None))
+        np.testing.assert_array_equal(spool.samples(), np.ones(20, np.complex64))
+
+    def test_its_end_is_its_latest_samples(self) -> None:
+        spool = meteor.Spool(RATE_HZ, 1000.0)
+        self.addCleanup(spool.close)
+        spool.write(np.ones(1500, np.complex64), 1000.0)
+        spool.write(np.ones(1500, np.complex64))        # right after those before
+        self.assertAlmostEqual(spool.ended_s, 1000.02)
+        spool.write(np.ones(1500, np.complex64), 1180.0)        # its channel left, then came back
+        self.assertAlmostEqual(spool.ended_s, 1180.01)
+        self.assertAlmostEqual(spool.middle_s, 1090.005)
+        self.assertAlmostEqual(spool.seconds, 0.03)
 
     def test_its_folder_is_the_cache_s(self) -> None:
         self.assertEqual(meteor.cache_folder({"XDG_CACHE_HOME": "/c", "HOME": "/h"}), Path("/c/radiolack/meteor"))
@@ -202,6 +245,28 @@ class DecodePassTest(unittest.TestCase):
         self.assertEqual((unplaced.fields["placed"], unplaced.fields["unplaced"], unplaced.overlay,
                           unplaced.overlay_rgb), (False, "its satellite's orbital elements are not known", None, None))
         self.assertTrue(said["says"].endswith(", not placed: its satellite's orbital elements are not known"))
+
+    def test_a_pass_whose_channel_left_for_a_while_is_placed(self) -> None:
+        # Its strips, one every 1.2 s, but for two minutes: the later ones lie beyond its samples' length.
+        start_s, elements = HIGHEST_S - 200, satellite_sky.overhead(HIGHEST_S)
+        spool = meteor.Spool(RATE_HZ, start_s, WEATHER.name, DOWNLINK_HZ, number=satellite_sky.NUMBER,
+                             elements=elements)
+        self.addCleanup(spool.close)
+        for second in (*range(0, 120, 10), *range(240, 360, 10)):
+            spool.write(np.zeros(1500, np.complex64), start_s + second)
+        came = [strip for strip in range(300) if not 100 <= strip < 200]
+        rows = np.zeros((1, 1), np.uint8)
+        found = meteor.Views("colour", rows, {}, 2400, 800, [1], 0, 299,
+                             {strip: (start_s + 1.2 * strip) % 86_400 for strip in came})
+        placed, why = meteor.place(found, spool)
+        self.assertIsNone(why)
+        assert placed is not None
+        self.assertEqual(placed.lines, 2400)
+        # The last line under the satellite where it stood then.
+        latitude, longitude = placed.ground(np.array([2399]), np.array([(msumr.WIDTH - 1) / 2]))
+        under = orbits.propagator(elements).look(orbits.Observer(*satellite_sky.POSITION), start_s + 1.2 * 299 + 1.05)
+        self.assertAlmostEqual(float(latitude[0]), under.latitude_deg, delta=0.05)
+        self.assertAlmostEqual(float(longitude[0]), under.longitude_deg, delta=0.05)
 
     @fast
     def test_noise_gives_no_image_and_a_short_pass_nothing(self) -> None:
@@ -353,6 +418,131 @@ class DecoderTest(unittest.TestCase):
         self.assertEqual((decoder._spool.started_s, decoder._spool.count), (later, 5000))
         decoder.cancel()
 
+    def test_the_first_to_rise_keeps_its_pass(self) -> None:
+        # The second rises three minutes later, on the same Downlink, and is higher from halfway on.
+        self.enterContext(mock.patch.object(meteor, "decode_pass", lambda *_: (None, {"says": "decoded"})))
+        context, silence = both(HIGHEST_S + 180), np.zeros(5000, np.complex64)
+        decoder = meteor.MeteorDecoder(RATE_HZ, SETTINGS)
+        said = []
+        for second in range(-300, 600, 10):
+            output = self.outputs(decoder, Block(silence, RATE_HZ, DOWNLINK_HZ, HIGHEST_S + second, None, context))
+            if isinstance(output, Output):
+                said += [(second, message["says"].split(":")[0]) for message in output.messages
+                         if "decoded" not in message["says"]]
+            if second == 200:
+                assert decoder._up is not None and decoder._spool is not None
+                self.assertLess(decoder._up[1], 30)     # low by then, the second overhead
+                self.assertEqual((decoder._up[2], decoder._spool.number), (WEATHER.number, WEATHER.number))
+        self.assertEqual([what for _, what in said], [
+            "Meteor-M N9-9 rose", "Meteor-M N9-9 set", "Meteor-M N9-8 rose", "Meteor-M N9-8 set"])
+        self.assertGreater(said[1][0], satellite_sky.SETS_AFTER_S - 10)
+        decoder.cancel()
+
+    def test_a_pass_that_begins_at_a_rise_is_the_one_that_rose(self) -> None:
+        # A scheduled pass gives the receiver at its rise, another satellite being high already.
+        context = both(HIGHEST_S + 180)
+        assert context.observer is not None
+        [each] = [each for each in orbits.propagator(context.elements[SECOND.number]).passes(
+            context.observer, HIGHEST_S - 400, 0.3, 0.0) if each.rise_s is not None]
+        assert each.rise_s is not None
+        for after_s, name in ((2.0, "Meteor-M N9-8"), (40.0, "Meteor-M N9-9")):
+            decoder = meteor.MeteorDecoder(RATE_HZ, SETTINGS)
+            rose = decoder.process(Block(np.zeros(5000, np.complex64), RATE_HZ, DOWNLINK_HZ, each.rise_s + after_s,
+                                         None, context))
+            self.assertEqual(rose.messages[0]["satellite"], name)
+            decoder.cancel()
+
+    def test_a_satellite_that_sgp4_cannot_place_leaves_the_others(self) -> None:
+        silence = np.zeros(5000, np.complex64)
+        sound = Sky([SECOND, WEATHER], {SECOND.number: fallen(), WEATHER.number: satellite_sky.overhead(HIGHEST_S)},
+                    satellite_sky.POSITION)
+        decoder = meteor.MeteorDecoder(RATE_HZ, SETTINGS)
+        rose = decoder.process(Block(silence, RATE_HZ, DOWNLINK_HZ, HIGHEST_S, None, sound))
+        self.assertEqual(rose.messages[0]["says"], "Meteor-M N9-9 rose: recording its pass")
+        decoder.cancel()
+        spool = meteor.Spool(RATE_HZ, HIGHEST_S)
+        self.addCleanup(spool.close)
+        decoder._identify(spool)
+        self.assertEqual(spool.satellite, "Meteor-M N9-9")
+        # Alone, it says so rather than wait for a pass.
+        alone = Sky([SECOND], {SECOND.number: fallen()}, satellite_sky.POSITION)
+        decoder = meteor.MeteorDecoder(RATE_HZ, SETTINGS)
+        self.assertEqual(self.outputs(decoder, Block(silence, RATE_HZ, DOWNLINK_HZ, HIGHEST_S, None, alone)),
+                         f"SGP4 cannot propagate satellite {SECOND.number} to that time")
+
+    def test_a_clock_set_back_is_followed_at_once(self) -> None:
+        silence, context = np.zeros(5000, np.complex64), sky()
+        decoder = meteor.MeteorDecoder(RATE_HZ, SETTINGS)
+        ahead = self.outputs(decoder, Block(silence, RATE_HZ, DOWNLINK_HZ, HIGHEST_S + 3600, None, context))
+        self.assertRegex(ahead, "^next pass: ")
+        # Before the pass: its rise is the next one again.
+        back = self.outputs(decoder, Block(silence, RATE_HZ, DOWNLINK_HZ, HIGHEST_S - 1200, None, context))
+        self.assertRegex(back, "^next pass: ")
+        self.assertNotEqual(back, ahead)
+        self.outputs(decoder, Block(silence, RATE_HZ, DOWNLINK_HZ, HIGHEST_S + 3600, None, context))
+        rose = self.outputs(decoder, Block(silence, RATE_HZ, DOWNLINK_HZ, HIGHEST_S, None, context))
+        assert isinstance(rose, Output)
+        self.assertEqual(rose.messages[0]["says"], "Meteor-M N9-9 rose: recording its pass")
+        decoder.cancel()
+
+    def test_what_is_no_number_counts_as_silence(self) -> None:
+        samples = modulator.Pass(seconds=0.1, level_db=10, seed=3).samples(0, 5000).astype(np.complex64)
+        damaged = samples.copy()
+        damaged[100:105] = complex(np.nan, 0), complex(0, np.inf), complex(-np.inf, np.nan), 1e30, complex(3e38, 3e38)
+        silent = samples.copy()
+        silent[100:105] = 0
+        for recorded in (False, True):
+            with self.subTest(recorded=recorded):
+                decoder = meteor.MeteorDecoder(RATE_HZ, SETTINGS)
+                output = decoder.process(Block(damaged, RATE_HZ, DOWNLINK_HZ, HIGHEST_S, None, sky(), recorded))
+                assert output.live is not None and decoder._spool is not None
+                json.dumps(output.live.fields, allow_nan=False)     # as the core checks it
+                self.assertEqual(output.live.fields["line_db"], meteor.line_db(silent))
+                np.testing.assert_array_equal(decoder._spool.samples(), silent)
+                decoder.cancel()
+        self.assertTrue(np.isnan(damaged[100]))         # the receiver's samples left as they are
+
+    def test_its_channel_is_kept_while_its_box_is_ticked(self) -> None:
+        self.enterContext(mock.patch.object(meteor, "decode_pass", lambda *_: (None, {"says": "decoded"})))
+        silence, context, now_s = np.zeros(5000, np.complex64), sky(), HIGHEST_S
+        kept, left = {**SETTINGS, "keep_iq": True}, {**SETTINGS, "keep_iq": False}
+        asked = []
+        decoder = meteor.MeteorDecoder(RATE_HZ, left)
+        # Ticked during the pass, unticked, then ticked again: each new setting makes a new decoder.
+        for settings in (left, kept, kept, left, left, kept):
+            following = meteor.MeteorDecoder(RATE_HZ, settings)
+            decoder.finish()
+            following.carry(decoder)
+            decoder = following
+            for _ in range(2):
+                now_s += 1
+                asked.append(decoder.process(Block(silence, RATE_HZ, DOWNLINK_HZ, now_s, None, context)).record)
+        self.assertEqual(asked, [None, None, True, None, None, None, False, None, None, None, True, None])
+        # Another Downlink, where another satellite is up: that pass has a recording of its own.
+        beside = checked_satellite({
+            **satellite_sky.weather_entry(), "number": SECOND.number, "name": "Meteor-M N9-8",
+            "frequencies": [{"frequency_hz": 137_100_000, "direction": "downlink", "mode": "OQPSK", "use": "lrpt"}]})
+        elements = satellite_sky.overhead(HIGHEST_S)
+        context = Sky([WEATHER, beside], {
+            WEATHER.number: elements, beside.number: dataclasses.replace(elements, number=beside.number)},
+            satellite_sky.POSITION)
+        following = meteor.MeteorDecoder(RATE_HZ, {**kept, "downlink": "137100000"})
+        decoder.finish()
+        following.carry(decoder)
+        asked = []
+        for _ in range(3):
+            now_s += 1
+            asked.append(following.process(Block(silence, RATE_HZ, 137_100_000.0, now_s, None, context)).record)
+        self.assertEqual(asked, [False, True, None])
+        # Back to the first, its channel out of the span: the recording ends though no block comes.
+        away = meteor.MeteorDecoder(RATE_HZ, kept)
+        following.finish()
+        away.carry(following)
+        ended = away.idle(now_s + 1, context)
+        assert ended is not None
+        self.assertIs(ended.record, False)
+        away.cancel()
+
     def test_a_later_pass_never_joins_one_left_open(self) -> None:
         # As on a computer that slept from one pass of a satellite to its next.
         self.enterContext(mock.patch.object(meteor, "decode_pass", lambda *_: (None, {"says": "decoded"})))
@@ -436,6 +626,49 @@ class DecoderTest(unittest.TestCase):
         self.assertFalse(decoding.busy)
         self.assertEqual(len(late.samples()), 0)        # closed at once
         spool.close()
+
+    def test_a_decode_that_goes_wrong_is_told_and_the_next_ones_go_on(self) -> None:
+        errors = [MemoryError("Unable to allocate 3.1 GiB"), OSError(errno.EIO, "Input/output error", "/its/file"),
+                  IndexError("index -1 is out of bounds"), None]
+
+        def decode(spool, rate, tell, lines):
+            error = errors[int(spool.started_s)]
+            if error is not None:
+                raise error
+            return None, {"says": "decoded"}
+
+        self.enterContext(mock.patch.object(meteor, "decode_pass", decode))
+        decoding = meteor.Decoding()
+        spools = [meteor.Spool(RATE_HZ, float(index), "Meteor-M N9-9", DOWNLINK_HZ) for index in range(len(errors))]
+        for spool in spools:
+            spool.write(np.ones(1500, np.complex64))
+        with captured_log() as logged:
+            for spool in spools:
+                decoding.add(meteor.Job(spool, "auto"))
+            done, deadline = [], time.monotonic() + 10
+            while len(done) < len(errors) and time.monotonic() < deadline:
+                done += decoding.take()
+                time.sleep(0.005)
+            while decoding.busy and time.monotonic() < deadline:
+                time.sleep(0.005)
+            recorded = meteor.MeteorDecoder(RATE_HZ, SETTINGS)
+            recorded.process(Block(np.ones(1500, np.complex64), RATE_HZ, DOWNLINK_HZ, 1.0, None, None, True))
+            finished = recorded.finish()
+        why = ["not enough memory", "Input/output error", "IndexError"]
+        self.assertEqual([message["says"] for _, message in done],
+                         [*(f"Meteor-M N9-9: could not be decoded ({each})" for each in why), "decoded"])
+        self.assertEqual({key: done[0][1][key] for key in ("satellite", "frequency_hz", "recorded_s")},
+                         {"satellite": "Meteor-M N9-9", "frequency_hz": DOWNLINK_HZ, "recorded_s": 0.0})
+        self.assertEqual([picture for picture, _ in done], [None] * 4)
+        self.assertFalse(decoding.busy)
+        self.assertIsNone(decoding.current)
+        self.assertEqual([len(spool.samples()) for spool in spools], [0] * 4)       # their files let go
+        # A recording's too: the plugin ends as it reads any other.
+        self.assertEqual([message["says"] for message in finished.messages],
+                         ["LRPT: could not be decoded (Input/output error)"])
+        # The output tells all, a problem report nothing.
+        self.assertEqual(logged.left_out, ["a Meteor-M pass could not be decoded"] * 4)
+        self.assertEqual(logged.reported, [])
 
     def test_a_decode_under_way_stops_with_the_plugin(self) -> None:
         decoding = meteor.Decoding()
