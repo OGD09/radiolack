@@ -3490,7 +3490,8 @@ shows all the bookmarks of a category whose name matches.
 Settings > Storage says where the files are and what went wrong with them;
 the status line adds "changes not saved" while some changes do not reach
 the disk. Each file is written whole, through a temporary file, so that a
-crash or a power cut leaves the previous version. A file that Radiolack
+crash or a power cut leaves the previous version. Radiolack keeps its files
+readable by you alone, and cleans up old temporary ones. A file that it
 cannot read as its own, damaged or edited by hand with a mistake, is renamed
 `settings.json.invalid-<date>-<time>` (or `bookmarks.json…`, and so on) and Radiolack
 starts without it. A file that cannot be opened, or that a newer Radiolack
