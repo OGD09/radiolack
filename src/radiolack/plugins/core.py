@@ -763,7 +763,8 @@ class Decoder(Protocol):
     runs, with the one that it dropped, finished, of the same class: it
     takes what outlasts its decoder, the counts of ADS-B's frames, APRS's
     packets, the ISM sensors' frames, AIS's messages and the pagers'
-    pages and what they know of each entity, until the plugin stops; a
+    pages and what they know of each entity, until the plugin stops, and
+    what it was receiving, the pagers', where no setting changes that; a
     start begins without. Its blocks' ``lost_s`` go on from the previous
     one's too. One that works in threads of its own, Meteor-M's
     decoding of a pass, may have ``cancel() -> None``, which the core calls

@@ -1845,7 +1845,9 @@ next ask.
 
 Radiolack decodes what its receivers hear with decoders of its own,
 written in Python and shipped with it, which it calls plugins
-([docs/design/plugins.md](docs/design/plugins.md)): ADS-B, APRS, the satellites, SSTV, the ISM sensors, AIS and the pagers so far. A
+([docs/design/plugins.md](docs/design/plugins.md)): ADS-B, APRS, the
+satellites, SSTV, the ISM sensors, AIS, the pagers, Meteor-M's images,
+FT8, FT4 and WSPR, and LoRa so far. A
 plugin runs beside its receiver, without any interface, until stopped,
 and none runs at start unless `--decode` starts it, or an interface's
 Decode menu. Its results show in a pane beside the spectrum, on every
@@ -2863,7 +2865,11 @@ message, the latest first; a FLEX message, its fragments put back
 together, shows its capcodes, its protocol and its mode, "1200001,
 FLEX 1600/2, alphanumeric: TEST", without a function, a group's
 message one line naming each capcode, a short message's three digits
-as numeric and a binary message's words in hexadecimal.
+as numeric and a binary message's words in hexadecimal, a line for each
+of its fragments. A page shows only once whole: one cut short by
+samples that the receiver lost, or by the VFO moved further than 1 kHz,
+to another channel, is left out, and a setting changed meanwhile cuts
+none.
 Addresses lists each address that receives a page, from 0 to 2097151,
 and each FLEX capcode, apart from a POCSAG address of the same number:
 its latest page's **Protocol**, "POCSAG 1200" or "FLEX 3200/4",

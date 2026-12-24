@@ -13,6 +13,18 @@ channel at its lowest rate of 1 MS/s or above (``_reservation``), the
 channel then filtered from it alike, Listen set to "Its channel" while
 it holds the receiver (host.py).
 
+The receivers go on from block to block, through new settings too, which
+change neither what they are reading nor what they wait for (``carry``).
+They begin again after samples lost, which the codes do not tell
+(``Block.lost_s``, and on a recording a time that its samples do not
+fill): the pages that had arrived whole are kept, with a FLEX message's
+earlier fragments and a group's instructions, and the page being read is
+dropped. A channel further than ``MOVED_HZ`` from where they began is
+another one, for which they keep nothing: up to there, every rate and
+mode is read whole and right, and from 1.5 kHz on in four levels, or
+4.25 kHz in two, some pages come wrong (``_follow``;
+docs/design/plugins.md, Where Pagers' audit stands).
+
 The first plugin of private correspondence (docs/design/plugins.md,
 Private correspondence, Pagers' privacy): never suggested nor started by
 itself, its results kept in memory and sent to Radiolack's own clients
@@ -66,6 +78,8 @@ The plugin logs nothing: neither an address nor a content.
 from __future__ import annotations
 
 import json
+import math
+from collections import OrderedDict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
@@ -74,8 +88,8 @@ from typing import Any
 import numpy as np
 
 from . import flex, pagersend, pocsag
-from .core import (NAME_KEY_FIELD, Block, ChannelInput, LocalOutput, Output, Plugin, Reservation, Setting,
-                   TransmitFunction, Value)
+from .core import (ENTITIES_MAX, NAME_KEY_FIELD, Block, ChannelInput, LocalOutput, Output, Plugin, Reservation,
+                   Setting, TransmitFunction, Value)
 
 HIGHEST_HZ = 10_500_000_000     # the band plan's end
 ADDRESS_S = 3600.0              # an address leaves after an hour without a page
@@ -83,6 +97,8 @@ MULTIMON_PORT = 8437            # the multimon-ng output's
 JSON_PORT = 8436                # the JSON output's, beside the ISM sensors' 8434 and AIS's 8435
 HIGHEST_ADDRESS = (1 << 21) - 1     # 21 bits
 RATE_TOLERANCE = 1e-6           # the channel's rate, as the core computes it, this close to 38.4 kS/s
+MOVED_HZ = 1_000.0              # the channel moved further than this from where the receivers began: another one
+HOLE_S = 0.5 / pocsag.CHANNEL_RATE_HZ       # a recording's block this late or early does not follow the latest
 # The rates of a receiver reserved for the pagers, the lowest it takes first: an RTL-SDR's 1.024 MS/s, then those
 # that other receivers start at; and how far above the channel it is centred, so that the channel, its image and
 # the DC lie apart, as AIS's (docs/design/plugins.md, What AIS is).
@@ -288,44 +304,41 @@ def json_lines(frames: Sequence[Heard]) -> bytes:
 class PagersDecoder:
     """The plugin's decoder (module docstring): POCSAG's and FLEX's
     receivers on the channel's samples, each address's pages counted
-    while it stays."""
+    while its entity stays."""
 
     def __init__(self, rate_hz: float, settings: Mapping[str, Value]) -> None:
         if abs(rate_hz / pocsag.CHANNEL_RATE_HZ - 1) > RATE_TOLERANCE:
             raise ValueError(f"its channel comes at {rate_hz:g} Hz rather than {pocsag.CHANNEL_RATE_HZ:g} Hz")
         self._receiver = pocsag.Receiver(pocsag.CHANNEL_RATE_HZ)
         self._flex = flex.Receiver(pocsag.CHANNEL_RATE_HZ)
-        self._rate_hz = rate_hz
-        self._read_s = 0.0      # the samples that the receiver took before the block, in seconds
+        self._frequency_hz: float | None = None     # the channel's when the receivers began
+        self._time_s = 0.0                          # when the radio read the latest block's last sample
         self._read_as = str(settings.get(READ_AS.key, READ_AS.default))
         self._only = address_ranges(str(settings.get(ONLY.key, ONLY.default)))
-        self._heard: dict[str, tuple[int, float]] = {}     # each address's pages and its latest's time
+        # Each address's pages counted and its latest block's time, the address heard last at the end.
+        self._heard: OrderedDict[str, tuple[int, float]] = OrderedDict()
 
     def carry(self, previous: PagersDecoder) -> None:
-        """Count on from ``previous``, the decoder that new settings or a
-        new rate replaced while the plugin runs (the core's ``Decoder``):
-        the counts restart only with the plugin."""
-        self._heard = dict(previous._heard)
+        """Go on from ``previous``, the decoder that new settings replaced
+        while the plugin runs (the core's ``Decoder``): its receivers, with
+        the page, frame and fragments that they are reading, which no
+        setting changes, and its counts, which restart only with the
+        plugin."""
+        self._receiver, self._flex = previous._receiver, previous._flex
+        self._frequency_hz, self._time_s = previous._frequency_hz, previous._time_s
+        self._heard = previous._heard
 
     def process(self, block: Block) -> Output | None:
-        before_s = self._read_s
-        self._read_s += len(block.samples) / self._rate_hz
+        heard = self._follow(block)
         samples = np.asarray(block.samples, np.complex64)
-        pages = [page for page in self._receiver.process(samples) if self._kept(page.address)]
-        messages = []
-        for message in self._flex.process(samples):
-            capcodes = tuple(capcode for capcode in message.capcodes if self._kept(capcode))
-            if capcodes:
-                messages.append(replace(message, capcodes=capcodes))
-        if not pages and not messages:
+        heard += self._dated(self._receiver.process(samples), self._flex.process(samples), block.time_s)
+        if not heard:
             return None
         # The counts of the addresses that the results let go, after their time without a page.
-        self._heard = {key: kept for key, kept in self._heard.items() if kept[1] > block.time_s - ADDRESS_S}
+        while self._heard and next(iter(self._heard.values()))[1] <= block.time_s - ADDRESS_S:
+            self._heard.popitem(last=False)
         output = Output()
-        heard: list[tuple[float, pocsag.Page | flex.Message]] = [(page.time_s, page) for page in pages]
-        heard += [(message.time_s, message) for message in messages]
-        for read_s, each in sorted(heard, key=lambda pair: pair[0]):
-            time_s = block.time_s + read_s - before_s
+        for time_s, each in sorted(heard, key=lambda pair: pair[0]):
             if isinstance(each, flex.Message):
                 self._flex_message(output, each, time_s)
                 continue
@@ -338,8 +351,46 @@ class PagersDecoder:
             output.journal.append((time_s, line))
             output.frames.append(Heard(line, json_line(each, kind, content, time_s)))
             # Named by its address, which the user's name follows (pull request 6).
-            self._count(output, address, fields, time_s)
+            self._count(output, address, fields)
         return output
+
+    def _follow(self, block: Block) -> list[tuple[float, pocsag.Page | flex.Message]]:
+        """Tell the receivers when ``block``'s samples do not follow the
+        latest block's (module docstring), samples lost, which a live block
+        tells and a recording's times show, or another channel; what they
+        had then received whole, as ``_dated`` gives it."""
+        latest_s, self._time_s = self._time_s, block.time_s
+        if self._frequency_hz is None:
+            self._frequency_hz = block.frequency_hz
+            return []
+        moved = abs(block.frequency_hz - self._frequency_hz) > MOVED_HZ
+        lost_s = block.lost_s
+        if block.recorded:
+            late_s = block.time_s - latest_s - len(block.samples) / pocsag.CHANNEL_RATE_HZ
+            lost_s = late_s if abs(late_s) > HOLE_S else 0.0
+        if not (moved or lost_s):
+            return []
+        missing = max(0, math.ceil(lost_s * pocsag.CHANNEL_RATE_HZ))
+        heard = self._dated(self._receiver.restart(missing), self._flex.restart(missing),
+                            latest_s + missing / pocsag.CHANNEL_RATE_HZ)
+        if moved:
+            self._receiver = pocsag.Receiver(pocsag.CHANNEL_RATE_HZ)
+            self._flex = flex.Receiver(pocsag.CHANNEL_RATE_HZ)
+            self._frequency_hz = block.frequency_hz
+        return heard
+
+    def _dated(self, pages: list[pocsag.Page], messages: list[flex.Message],
+               time_s: float) -> list[tuple[float, pocsag.Page | flex.Message]]:
+        """Those of ``pages`` and ``messages`` that Only these addresses
+        keeps, each with the time that it was received, ``time_s`` being
+        that of the receivers' latest sample."""
+        heard: list[tuple[float, pocsag.Page | flex.Message]] = [
+            (time_s - (self._receiver.read_s - page.time_s), page) for page in pages if self._kept(page.address)]
+        for message in messages:
+            capcodes = tuple(capcode for capcode in message.capcodes if self._kept(capcode))
+            if capcodes:
+                heard.append((time_s - (self._flex.read_s - message.time_s), replace(message, capcodes=capcodes)))
+        return heard
 
     def _flex_message(self, output: Output, message: flex.Message, time_s: float) -> None:
         """A FLEX message's message, its journal lines and frame, and an
@@ -353,13 +404,15 @@ class PagersDecoder:
         output.journal.extend((time_s, line) for line in lines)
         output.frames.append(Heard("\n".join(lines), flex_json_line(message, kind, content, time_s)))
         for capcode in message.capcodes:
-            self._count(output, flex_key(capcode), {**fields, "address": str(capcode)}, time_s)
+            self._count(output, flex_key(capcode), {**fields, "address": str(capcode)})
 
-    def _count(self, output: Output, key: str, fields: dict[str, Any], time_s: float) -> None:
+    def _count(self, output: Output, key: str, fields: dict[str, Any]) -> None:
         """An address's entity, keyed and named by ``key``, its pages
-        counted."""
-        count = self._heard.get(key, (0, time_s))[0] + 1
-        self._heard[key] = (count, time_s)
+        counted, as many addresses at most as the results keep."""
+        count = self._heard.pop(key, (0, 0.0))[0] + 1
+        self._heard[key] = (count, self._time_s)
+        if len(self._heard) > ENTITIES_MAX:
+            self._heard.popitem(last=False)
         output.entities.setdefault(key, {}).update({**fields, "pages": count, NAME_KEY_FIELD: key})
 
     def _kept(self, address: int) -> bool:
@@ -414,4 +467,4 @@ PLUGIN = Plugin(
                                settings=(("Address", "None"), ("Function", str(pagersend.SETTINGS.function)),
                                          ("Message", "Numeric, empty"),
                                          ("Rate", f"{pagersend.SETTINGS.baud} bauds"),
-                                         ("Frequency", "The band plan's amateur paging frequency"))),))
+                                         ("Frequency", "The band plan's paging frequency, if any"))),))

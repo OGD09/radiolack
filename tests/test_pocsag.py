@@ -5,10 +5,11 @@ codewords, the correction of one and two bits and the refusal of three,
 the numeric and alphanumeric contents, and the receiver on its channel at
 each rate and in both polarities, up to 2.5 kHz off, whatever the blocks,
 without the preamble, a codeword beyond correction, a transmission cut
-short, and the noise alone."""
+short, samples lost, a message without an end, and the noise alone."""
 
 import itertools
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -195,6 +196,44 @@ class ReceiverTest(unittest.TestCase):
         transmission = modulator.Transmission([first, cut], 1200, 300, 20.0, stream=stream)
         scene = modulator.Scene(RATE_HZ, [transmission], 6, transmission.end(RATE_HZ))
         self.assertEqual(carried(receive(scene)), sent([first]))
+
+    def test_samples_lost_drop_the_page_being_read_alone(self):
+        # Five long pages, a short one before the second in its batch.
+        pages = [modulator.alphanumeric_page(8 * (1_000 + place) + 2, f"PAGE {place} " + "A FEW WORDS MORE " * 4)
+                 for place in range(5)]
+        pages.insert(1, modulator.numeric_page(8 * 2_000, "123"))
+        for baud in pocsag.BAUDS:
+            transmission = modulator.Transmission(pages, baud, 500, 30.0)
+            scene = modulator.Scene(RATE_HZ, [transmission], 9, transmission.end(RATE_HZ) + round(0.2 * RATE_HZ))
+            times = address_times(transmission, RATE_HZ)
+            missing = round(5 * 32 / baud * RATE_HZ)    # five codewords: at 2400 bauds, two of the radio's blocks
+            for after, told in ((5.0, True), (5.4, True), (5.0, False)):
+                with self.subTest(baud=baud, after=after, told=told):
+                    first = round((times[2] + after * 32 / baud) * RATE_HZ)
+                    receiver = pocsag.Receiver()
+                    found = receiver.process(scene.block(0, first))
+                    if told:
+                        # The batch that the loss cuts ends the first page and holds the short one, both whole.
+                        found += receiver.restart(missing)
+                        self.assertEqual(carried(found), sent(pages[:2]))
+                    found += receiver.process(scene.block(first + missing, scene.end - first - missing))
+                    if not told:                        # between two codewords, nothing else tells of the loss
+                        wrong = [page for page in carried(found) if page not in sent(pages)]
+                        self.assertEqual([address for address, _, _ in wrong][:1], [pages[2].address])
+                        continue
+                    self.assertEqual(carried(found), sent(pages[:2] + pages[3:]))
+                    # The times of the pages that follow count the samples missing.
+                    for page, expected in zip(found, times[:2] + times[3:]):
+                        self.assertAlmostEqual(page.time_s, expected, delta=0.5 / baud + 5e-4)
+                    self.assertAlmostEqual(receiver.read_s, scene.end / RATE_HZ, delta=1e-9)
+
+    def test_a_message_longer_than_any_is_dropped(self):
+        pages = [modulator.alphanumeric_page(8 * 1_000, "A" * 80), modulator.numeric_page(8 * 2_000, "123")]
+        transmission = modulator.Transmission(pages, 2400, 500, 30.0)
+        scene = modulator.Scene(RATE_HZ, [transmission], 10, transmission.end(RATE_HZ))
+        for most, kept in ((len(pages[0].words), pages), (len(pages[0].words) - 1, pages[1:])):
+            with self.subTest(most=most), mock.patch.object(pocsag, "MESSAGE_WORDS_MAX", most):
+                self.assertEqual(carried(receive(scene)), sent(kept))
 
     def test_the_measure_s_scene(self):
         scene = modulator.alone(RATE_HZ, 3, 7, levels=(20.0,))

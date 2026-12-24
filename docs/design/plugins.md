@@ -237,7 +237,9 @@ begins, with 0.0. What a decoder does with a loss is its own:
   and starts again beyond.
 
 FT8, FT4 and WSPR's, the first to use it, does the last
-([Where FT8 and WSPR's audit stands](#where-ft8-and-wsprs-audit-stands-2026-12-24)).
+([Where FT8 and WSPR's audit stands](#where-ft8-and-wsprs-audit-stands-2026-12-24)),
+and the pagers' the first
+([Where Pagers' audit stands](#where-pagers-audit-stands-2026-12-24)).
 
 ### Building blocks
 
@@ -5388,9 +5390,12 @@ clock up to 50 ppm off.
   its Frequency. The core's input `vfo`, the VFO's channel
   (`Plugin.vfo_channel`): the same 20 kHz at 38.4 kS/s, filtered from
   the receiver's samples, the filter made once and shifted to the VFO
-  at each block, so that moving the VFO or changing its mode, filter or
-  squelch neither stops nor restarts the decoding, and the user hears
-  the channel while it decodes. It waits while the VFO's channel lies
+  at each block, so that changing the VFO's mode, filter or squelch, or
+  moving it by up to 1 kHz, neither stops nor restarts the decoding, and
+  the user hears the channel while it decodes; further, it is another
+  channel, on which the decoding begins again
+  ([Where Pagers' audit stands](#where-pagers-audit-stands-2026-12-24)).
+  It waits while the VFO's channel lies
   outside the span ("the VFO's channel, 466.075 MHz, lies outside
   the span"); the Decode menu's line and the pane's head say "The VFO's
   channel", and its state gives no `frequency_hz`. Start… still offers
@@ -5665,13 +5670,83 @@ words, which no public document gives, are the port's in both.
   a group's capcodes one after another, separated by spaces; a numeric,
   short, tone or binary message on the older line that multimon-ng keeps
   for them, `FLEX: time 1600/2/A 00.005 [001200002] NUM 0123`, `TON` or
-  `UNK`, a line per capcode. Two differences, the message coming whole:
-  the fragment flag is always `K`, and a group's line names its capcodes
-  alone, without the temporary address that multimon-ng prints first.
+  `UNK`, a line per capcode. Three differences: the message coming
+  whole, the fragment flag is always `K`; a group's line names its
+  capcodes alone, without the temporary address that multimon-ng prints
+  first; and a binary message's words are on six hexadecimal digits, the
+  21 bits that each carries, where multimon-ng writes eight. A binary
+  message sent in fragments gives a line for each, the header that
+  numbers them not being read.
   The JSON output gives an object per message, `"protocol": "FLEX"`,
   with its `mode`, `phase`, `cycle`, `frame`, `capcodes`, `type` and
   `message` (`flex_json_line`). Only these addresses holds there too:
   a group's line names its capcodes kept alone.
+
+### Where Pagers' audit stands (2026-12-24)
+
+The plugin's audit found eighteen points in POCSAG and FLEX. Fixed so
+far, each measured on the test modulators' transmissions:
+
+- **Samples lost** (PAGERS-01). Neither code tells them: read a bit
+  late, half a POCSAG message's codewords still pass, and nine addresses
+  in ten, and two of the radio's blocks are five whole codewords at 2400
+  bauds. A loss of up to a second within a transmission gave a wrong page
+  8 to 10 times in a hundred, most often to an address never sent, and
+  within a FLEX frame a wrong message one time in four. `PagersDecoder`
+  now tells both
+  receivers of it (`Receiver.restart`), as `Block.lost_s` says
+  ([Lost samples](#lost-samples-2026-12-24)), or, on a recording, as a
+  block's time that its samples do not fill, half a sample at least
+  (`HOLE_S`). They give the pages that had arrived whole, a FLEX frame's
+  by its blocks, drop the page being read, and find the next ones by
+  their synchronisation. A FLEX group's instructions, which name their
+  message's frame, are kept, and so are the messages that wait for a
+  fragment, unless a frame or more is missing: the fragments' numbers go
+  round by three. Of 3,800 losses up to 12 ms into the block that told
+  them, none gave a wrong page. Of 1,980 anywhere in that block, as a
+  SoapySDR device's overflow may lie, three did, all at 2400 bauds and
+  aimed at a transmission's first synchronisation.
+- **The VFO moved to another channel** (PAGERS-02). A FLEX network's
+  channels send their frames at the same time: a message begun on one
+  went on with another's, and a group announced on one took the other's
+  message. Further than 1 kHz (`MOVED_HZ`) from where the receivers
+  began, they are made again, what had arrived whole given first. Up to
+  there, nothing was lost nor wrong at any rate and mode; FLEX in four
+  levels lost messages from 1.25 kHz on and gave wrong ones from
+  1.5 kHz, and POCSAG gave wrong ones from 4.25 kHz.
+- **A setting changed** (PAGERS-09), Only these addresses or Read
+  messages as, made the decoder again and lost the page, the fragments
+  and the groups being received, which no setting changes: the next
+  decoder takes the receivers from the one before it (`carry`).
+- **FLEX's empty messages and checksums** (PAGERS-03, and PAGERS-05 but
+  the messages' own checks). A vector that gives an alphanumeric message
+  no word stopped the plugin (IndexError), and an idle block's words, all
+  0 and all 1, both valid codewords, read as one after a loss. Such a
+  page is left out, and the checksum that ITU-R M.584-2 gives the Block
+  Information Word and every vector (Annex 2, 1.4.1), which an idle word
+  fails, is checked. The FLEX test transmitter now fills its idle blocks
+  with the reversals that the Recommendation gives them.
+- **FLEX's groups** (PAGERS-06). Sixteen temporary addresses serve every
+  group: kept by address alone, as multimon-ng does, two groups announced
+  for two frames became one, and a message sent in another frame took
+  their place. They are kept by address and frame.
+- **Bounds** (PAGERS-08 and PAGERS-18). The counts kept every address of
+  the hour, copied at each page, 103 ms of work for a block of 33 ms at
+  254,000 addresses: they keep as many as the results (`ENTITIES_MAX`),
+  the address heard longest ago leaving first. A message beyond 2,000
+  codewords (`MESSAGE_WORDS_MAX`), 28 s at 2400 bauds, is dropped, its
+  transmitter no longer stopping.
+- **A page's time**, in the saved journal and the JSON output, came one
+  block late, 33 ms, or 100 ms from a recording, `Block.time_s` being
+  that of a block's last sample: it is now the signal's, to a
+  millisecond.
+
+On 400 transmissions drawn at random, of both codes, at every rate and
+mode, each cut by one such event or by none, the former code gave 69
+wrong pages, 68 of them at a move to another channel, and the present one
+none. Around a loss, 293 of the 483 pages sent now come whole rather than
+208; around a changed setting, all 261 rather than 100; around a move to
+another channel, 188 of 261 rather than 198.
 
 ## Meteor-M, the eighth plugin
 

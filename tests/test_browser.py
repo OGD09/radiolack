@@ -5465,7 +5465,7 @@ class BrowserTest(unittest.TestCase):
                 expect(address).to_have_value("None")
                 expect(address).not_to_be_editable()
                 expect(settings.get_by_role("textbox", name="Frequency", exact=True)).to_have_value(
-                    "The band plan's amateur paging frequency")
+                    "The band plan's paging frequency, if any")
                 page.get_by_role("button", name="Close the settings").click()
                 expect(settings).to_be_hidden()
                 page.locator('#pane-body [data-shows="table"]').click()
