@@ -156,7 +156,9 @@ the history under the tag `v0.1.0`.
   most, that checks the free space before each write, and the WAV limit
   for the audio, the I/Q waiting for the disk bounded by its rate and
   format; named after their start, frequency and mode, or sample rate for
-  the I/Q, or their start and plugin for a journal; the recordings folder, `$XDG_DATA_HOME/radiolack/recordings`
+  the I/Q, or their start and plugin for a journal; what is logged of one
+  that a satellite's pass started or stopped out of the problem reports
+  (`Recording.unreported`); the recordings folder, `$XDG_DATA_HOME/radiolack/recordings`
   unless the user chose another, its checks and its list; opening a
   recording's file to download it, and deleting a recording, with an I/Q
   recording's metadata, only for the files named as recordings; an I/Q
@@ -174,7 +176,8 @@ the history under the tag `v0.1.0`.
   pair, keeps its states and hands its frames to the clients; the
   process runs the unchanged `Radio` against copies of what the radios
   share, sent again when they change, and sends back its states, frames,
-  refusals, settings, kept scan, observations and log records; framed
+  refusals, settings, kept scan, observations and log records, each with
+  whether the problem reports leave it out; framed
   JSON headers with binary data, the frames dropped for a parent behind,
   a message beyond the bounds left out and logged by its sender;
   closed, it releases its receiver, killed after 10 s; its socket closed,
@@ -187,7 +190,15 @@ the history under the tag `v0.1.0`.
   plugins' images),
   `report` (problem reports: the latest warnings and errors of the
   `radiolack` logger, kept in memory from `cli`'s start, which still writes
-  them on the error output; the report's facts, without the receiver's
+  them on the error output; those logged within `unreported`, a context
+  manager and a decorator that covers its own thread alone, never around
+  an `await`, are left out, as whatever logs something of a satellite's
+  pass must do: a report, which the user may make public, gives neither
+  the text nor the time of such a line, and says that it leaves some
+  out; `tests/test_report.py` reads the package's syntax trees and fails
+  on a warning or an error on the passes, or of a module that knows them
+  (`KNOWING`), neither within it nor listed with why a report may give
+  it (`REPORTED`); the report's facts, without the receiver's
   address or frequency, the home folder written `~`; GitHub's page for a
   new issue with it, the oldest messages left out to keep its address
   short; Radiolack sends nothing itself), `transmit` (transmission's
@@ -419,7 +430,9 @@ the history under the tag `v0.1.0`.
   scheduled, skipped, below the minimum or, the second to rise on one
   receiver, skipped for the overlap; `Scheduler`, run by the engine
   from start to close, planned again at each change and every
-  `PLAN_EVERY_S`, ticked every `TICK_S`: a pass that rose given to the
+  `PLAN_EVERY_S`, ticked every `TICK_S`, what a tick logs out of the
+  problem reports (`report.unreported`), as what a radio logs of a pass
+  taken or given back: a pass that rose given to the
   radio that reads its receiver, `Radio.take_pass`, through a radio's
   process too, taken back at its set, skipped or unticked
   (`end_pass`), a receiver not there or a radio's refusal skipping it,
@@ -603,7 +616,9 @@ the history under the tag `v0.1.0`.
   table by its entities' `family` (`Plugin.groups`, `GROUP_FIELD`),
   whether the user may name its entities, each by its `name_key`
   (`Plugin.names`, `NAME_KEY_FIELD`), the lines shown under its
-  settings' headings (`Plugin.notes`), whether its map shows only while
+  settings' headings (`Plugin.notes`), whether it works at the
+  satellites' passes, Meteor-M and the satellites', all that is logged of
+  it then out of the problem reports (`Plugin.unreported`), whether its map shows only while
   an entity has a position (`Plugin.map_once_placed`), what its
   journal's view is called (`Plugin.journal_name`), views that begin
   with the journal shown one at a time, without a map, an entity's lines
@@ -650,7 +665,9 @@ the history under the tag `v0.1.0`.
   settings but the one that saves its images, and for a new rate, a
   decoder dropped while it runs giving what it holds through its
   `finish` (`Decoder`), and the next one taking from it through its
-  `carry`, a stopped plugin's decoders told through their `cancel`, a
+  `carry`, one whose work outlasts its input called once a second
+  through its `idle` while no block reaches it, a stopped plugin's
+  decoders told through their `cancel`, a
   block read from a recording marked (`Block.recorded`), its channel's
   recording asked for by the decoder itself (`Output.record`,
   `PluginRun.record_asked`), the counts of ADS-B, APRS, ISM, AIS and the pagers, its image being received cleared, one that may
@@ -1179,7 +1196,8 @@ the history under the tag `v0.1.0`.
   to an unlinked file of the cache (`Spool`, `cache_folder`), the lock
   by the fourth power's line (`line_db`, `LOCK_DB`), each pass decoded
   after its set by `lrpt.decode` in a thread of its own, one at a time
-  (`Decoding`, `decode_pass`), a recording's in `finish`, its satellite
+  (`Decoding`, `decode_pass`), its receiver given back by then or not
+  (`idle`), a recording's in `finish`, its satellite
   the listed one highest above the antenna at its middle, into one
   `Picture` whose views are its composite, chosen by itself, and its
   channels (`composite`, `stretched`), placed by `swath`, turned north
@@ -1864,7 +1882,10 @@ the history under the tag `v0.1.0`.
   it rather than make their own, and the run removes it at its end. It
   also lets `import SoapySDR` find the stand-in alone
   (`tests.fakes.stand_in_soapysdr`), the real module being missing for
-  the tests even where it is installed; `tests/test_soapy.py` tests the
+  the tests even where it is installed. `tests.fakes.captured_log` tells
+  what is logged meanwhile and what the problem reports leave out of it,
+  and `watch_report`, called first in a `setUp`, fails a test whose
+  problem report would tell of a satellite's pass. `tests/test_soapy.py` tests the
   SoapySDR source against the stand-in, whose `hackrf_one`, `rspdx_r2`
   and `rtl_sdr` declare devices shaped as their modules declare them, and
   whose `events` log the order of settings written and closes.

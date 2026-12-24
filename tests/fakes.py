@@ -5,8 +5,10 @@ import asyncio
 import contextlib
 import importlib
 import itertools
+import logging
 import math
 import os
+import re
 import socket
 import struct
 import sys
@@ -22,6 +24,7 @@ from unittest import mock
 import numpy as np
 
 import radiolack
+from radiolack import report
 from radiolack.bandplan import default_plan
 from radiolack.engine import FixedSource
 from radiolack.updates import UpdateResult
@@ -34,6 +37,8 @@ LOOPBACK = "127.0.0.1"
 FAKE_RTL_TCP = (sys.executable, str(Path(__file__).with_name("fake_rtl_tcp.py")))
 # Holds the stand-in for SoapySDR's Python module, SoapySDR.py.
 STAND_IN_SOAPYSDR = Path(__file__).with_name("soapysdr")
+# A logged line on a satellite's pass, as Radiolack words them.
+ABOUT_A_PASS = re.compile(r"\bpass(es)?\b|satellite|meteor", re.IGNORECASE)
 
 
 class FakeSource(FixedSource):
@@ -133,6 +138,56 @@ def stand_in_soapysdr() -> Iterator[ModuleType]:
         sys.modules.pop("SoapySDR", None)
         if saved is not None:
             sys.modules["SoapySDR"] = saved
+
+
+class CapturedLog(logging.Handler):
+    """Radiolack's warnings and errors while ``captured_log`` runs: ``output``,
+    the messages that the error output has, ``left_out``, those of them that
+    a problem report leaves out, and ``reported``, those that it gives, an
+    error's exception with them."""
+
+    def __init__(self) -> None:
+        super().__init__(logging.WARNING)
+        self.output: list[str] = []
+        self.left_out: list[str] = []
+        self._recent = report.RecentMessages(size=1000)
+
+    def emit(self, record: logging.LogRecord) -> None:
+        text, before = record.getMessage(), len(self.reported)
+        self._recent.handle(record)
+        self.output.append(text)
+        if len(self.reported) == before:
+            self.left_out.append(text)
+
+    @property
+    def reported(self) -> list[str]:
+        return [line.split(": ", 1)[1] for line in self._recent.lines()]
+
+
+@contextlib.contextmanager
+def captured_log() -> Iterator[CapturedLog]:
+    """What Radiolack logs while it runs, in place of its logger's
+    handlers, the problem reports' included, as ``assertLogs`` does."""
+    found = CapturedLog()
+    logger = logging.getLogger(report.LOGGER)
+    with mock.patch.object(logger, "handlers", [found]), mock.patch.object(logger, "propagate", False):
+        yield found
+
+
+def watch_report(case: unittest.TestCase) -> None:
+    """Fail ``case``, at its end, if a problem report would give a line on
+    a satellite's pass, whatever logged it. Called first, so that what the
+    case's own cleanups log counts too."""
+    recent = report.RecentMessages()
+    logger = logging.getLogger(report.LOGGER)
+    logger.addHandler(recent)
+
+    def check() -> None:
+        logger.removeHandler(recent)
+        for line in recent.lines():
+            case.assertNotRegex(line, ABOUT_A_PASS)
+
+    case.addCleanup(check)
 
 
 def reference_carriers(amplitude: float = 0.2) -> dict[float, float]:

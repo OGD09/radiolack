@@ -14,10 +14,11 @@ from unittest import mock
 import numpy as np
 
 from radiolack import pngfile
-from radiolack.plugins import adsb, aprs, core, ism
+from radiolack.plugins import PLUGINS, adsb, aprs, core, ism
 from radiolack.plugins.core import (ChannelInput, Live, Mesh, Output, Picture, Plugin, PluginRun, Reservation, Results,
                                     Setting, TransmitFunction, channel_waits, load_plugins)
 from tests import probe_plugins
+from tests.fakes import captured_log
 from tests.test_sstv import png_pixels
 
 RATE_HZ = 245_760.0
@@ -1110,6 +1111,30 @@ class RunTest(unittest.TestCase):
         probe_plugins.RELEASE.set()
         eventually(lambda: len(run.results.since(0)[1]) == 11)     # the one held, then the second that waited
 
+    def test_what_is_logged_of_a_plugin_at_the_satellites_passes_stays_out_of_the_problem_reports(self) -> None:
+        self.assertEqual({plugin.id for plugin in load_plugins(PLUGINS).values() if plugin.unreported},
+                         {"meteor", "satellites"})
+        block = np.zeros(int(RATE_HZ / 10), np.complex64)       # 0.1 s
+        for unreported in (False, True):
+            with self.subTest(unreported=unreported), captured_log() as log:
+                failing = dataclasses.replace(probe_plugins.PLUGIN, unreported=unreported)
+                run, _ = self.start(failing, {"every": 1, "label": "one", "fail": True})
+                run.feed(block, RATE_HZ, CENTRE_HZ, 1.0)
+                eventually(lambda: run.state == "stopped")
+                self.assertTrue(run.join(5.0))
+                # Its losses too, logged by the radio that feeds it, then by its thread as it stops.
+                probe_plugins.RELEASE.clear()
+                run, _ = self.start(dataclasses.replace(probe_plugins.HELD, unreported=unreported), clock=lambda: 0.0)
+                for _ in range(16):     # 1.6 s, more than its queue holds whatever it took
+                    run.feed(block, RATE_HZ, CENTRE_HZ, 1.0)
+                probe_plugins.RELEASE.set()
+                run.stop()
+                self.assertTrue(run.join(5.0))
+                self.assertEqual(log.output[0], "plugin probe stopped")
+                self.assertGreater(len(log.output), 1)
+                self.assertTrue(all("the plugin behind" in line for line in log.output[1:]), log.output)
+                self.assertEqual(log.left_out, log.output if unreported else [])
+
     def test_takes_new_settings_with_a_new_decoder(self) -> None:
         probe_plugins.RELEASE.set()
         run, _ = self.start(probe_plugins.HELD)
@@ -1267,6 +1292,115 @@ class RunTest(unittest.TestCase):
         run.feed(np.zeros(100, np.complex64), RATE_HZ, CENTRE_HZ, 1.0)
         eventually(lambda: run.state == "stopped")
         self.assertEqual(run.why, "TypeError: an output's record is true, false or None")
+
+    def idling(self, **changes) -> tuple[Plugin, list[tuple[float, object]]]:
+        """A channel plugin whose decoder says each block it takes, and each
+        of its idle calls, listed with what they were given."""
+        calls: list[tuple[float, object]] = []
+
+        class Idling:
+            def __init__(self, rate_hz: float, settings) -> None:
+                self.label = str(settings["label"])
+
+            def process(self, block) -> Output:
+                return Output(messages=[{"says": f"{self.label} block"}])
+
+            def idle(self, time_s: float, context) -> Output | None:
+                calls.append((time_s, context))
+                return Output(messages=[{"says": f"{self.label} idle"}]) if len(calls) % 2 else None
+
+            def carry(self, previous) -> None:
+                pass
+
+        settings = (Setting("label", "Label", "choice", "one", options=(("one", "One"), ("two", "Two"))),)
+        return Plugin(**{"id": "probe_idling", "name": "Idling probe", "family": "open", "input": "channel",
+                         "rates": (1e3, 1e6), "make": Idling, "settings": settings,
+                         "channel": lambda settings: ChannelInput(145_050_000.0, 10_000.0, 25_000.0), **changes}), calls
+
+    def says(self, run: PluginRun) -> list[str]:
+        return [message["fields"]["says"] for message in run.results.since(0)[1]]
+
+    def test_a_decoder_idles_once_a_second_at_most_while_its_channel_is_away(self) -> None:
+        plugin, calls = self.idling()
+        clock = [0.0]
+        run, _ = self.start(plugin, clock=lambda: clock[0], context=lambda: "the sky")
+        away = "its channel, 145.050 MHz, lies outside the span"
+        slow = "its channel needs 25 kHz of samples: the receiver gives 20 kHz"
+
+        def fed(at_s: float, rate_hz: float, centre_hz: float, why: str | None) -> None:
+            clock[0] = at_s
+            blocks = self.says(run).count("one block") + (why is None)
+            run.feed(np.zeros(8192, np.complex64), rate_hz, centre_hz, 1000.0 + at_s)
+            eventually(lambda: run.why == why and self.says(run).count("one block") == blocks)
+
+        fed(0.0, RATE_HZ, 146_000_000.0, away)      # no decoder yet: nothing to call
+        fed(5.0, RATE_HZ, CENTRE_HZ, None)
+        # Its channel leaves, whatever the reason: called a second after its latest block, then every second.
+        fed(5.9, RATE_HZ, 146_000_000.0, away)
+        fed(5.95, 20_000.0, 145_050_000.0, slow)
+        self.assertEqual(calls, [])
+        fed(6.0, RATE_HZ, 146_000_000.0, away)
+        self.assertEqual(calls, [(1006.0, "the sky")])
+        fed(6.9, 20_000.0, 145_050_000.0, slow)
+        fed(6.95, RATE_HZ, 146_000_000.0, away)
+        self.assertEqual(len(calls), 1)
+        fed(7.0, 20_000.0, 145_050_000.0, slow)
+        self.assertEqual(len(calls), 2)
+        # What it gives is kept, at the time of the block left out, the plugin waiting on.
+        self.assertEqual(self.says(run), ["one block", "one idle"])
+        self.assertEqual(run.results.since(0)[1][-1]["time_s"], 1006.0)
+        self.assertEqual(run.state, "waiting")
+        # Its channel back, its blocks reach it: no longer called.
+        fed(7.5, RATE_HZ, CENTRE_HZ, None)
+        for at_s in (8.4, 9.3, 10.2):
+            fed(at_s, RATE_HZ, CENTRE_HZ, None)
+        self.assertEqual(len(calls), 2)
+
+    def test_a_decoder_idles_while_its_receiver_gives_nothing(self) -> None:
+        self.enterContext(mock.patch.object(core, "IDLE_EVERY_S", 0.02))
+        plugin, calls = self.idling()
+        run, _ = self.start(plugin, wall=lambda: 1234.5)
+        run.feed(tone(8192, 0.0), RATE_HZ, CENTRE_HZ, 1.0)
+        eventually(lambda: len(calls) >= 3)
+        self.assertEqual({time_s for time_s, _ in calls}, {1234.5})
+        self.assertEqual(run.state, "running")
+        # New settings meanwhile wait for the next block, as ever, which a new decoder takes.
+        run.configure({"label": "two"})
+        seen = len(calls)
+        eventually(lambda: len(calls) >= seen + 3)
+        self.assertNotIn("two idle", self.says(run))
+        run.feed(tone(8192, 0.0), RATE_HZ, CENTRE_HZ, 2.0)
+        eventually(lambda: "two block" in self.says(run))
+        run.stop()
+        self.assertTrue(run.join(5.0))      # its wait ends with it
+
+    def test_the_decoder_dropped_for_the_next_one_idles_until_it_is_made(self) -> None:
+        self.enterContext(mock.patch.object(core, "IDLE_EVERY_S", 0.02))
+        plugin, calls = self.idling(input="receiver", channel=None)
+        run, _ = self.start(plugin)
+        run.feed(tone(8192, 0.0), RATE_HZ, CENTRE_HZ, 1.0)
+        run.feed(np.zeros(100, np.complex64), 8e6, CENTRE_HZ, 2.0)      # a rate that it does not take
+        eventually(lambda: run.state == "waiting")
+        self.assertIsNotNone(run._dropped)
+        seen = len(calls)
+        eventually(lambda: len(calls) >= seen + 3)
+
+    def test_an_exception_while_it_idles_stops_it_alone(self) -> None:
+        self.enterContext(mock.patch.object(core, "IDLE_EVERY_S", 0.02))
+
+        class Failing:
+            def process(self, block) -> None:
+                return None
+
+            def idle(self, time_s: float, context) -> None:
+                raise RuntimeError("nothing to do")
+
+        plugin, _ = self.idling(make=lambda rate_hz, settings: Failing())
+        run, _ = self.start(plugin)
+        with self.assertLogs("radiolack.plugins.core", "ERROR"):
+            run.feed(tone(8192, 0.0), RATE_HZ, CENTRE_HZ, 1.0)
+            eventually(lambda: run.state == "stopped")
+        self.assertEqual(run.why, "RuntimeError: nothing to do")
 
     def test_stops_with_blocks_waiting(self) -> None:
         run, _ = self.start(probe_plugins.HELD)

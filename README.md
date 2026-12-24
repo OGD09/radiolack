@@ -2944,9 +2944,11 @@ elements and the antenna's position, which the satellites' settings
 hold, it writes the channel to a file of its own in Radiolack's cache
 folder, about 1.2 MB a second, deleted once decoded whatever ends it,
 and shows whether a signal is locked and its level every 5 seconds. At
-the set it decodes the pass in a thread of its own, about half the
-pass's length on one core, showing its progress; a pass that comes
-meanwhile is recorded, then decoded in turn. Between passes it waits,
+the set, the receiver given back or not, it decodes the pass in a thread
+of its own, about half the pass's length on one core, showing its
+progress; a pass that comes meanwhile is recorded, then decoded in turn.
+A pass whose receiver leaves earlier, given back or unplugged, is decoded
+at its set from what was recorded. Between passes it waits,
 naming the next rise in UTC. Its **Rate**, Automatic, 72k or 80k, is
 the satellite's: Automatic reads 30 s in the middle of the pass.
 Each pass decoded is one image of several views: its colour composite,
@@ -3861,7 +3863,9 @@ frequency; whether each map's background and the satellites' orbital
 elements reach the network, without a tile server's address or the
 satellites; how long
 Radiolack has run; and its latest 50 warnings and errors, in UTC, with your
-home folder written `~`. Radiolack sends nothing by itself. Read the report
+home folder written `~`. It leaves out those of the satellites' passes, of
+Meteor-M's decoder and of the satellites' one, and then says so: Radiolack's
+output has them. Radiolack sends nothing by itself. Read the report
 first, as its warnings may name files, folders, frequencies or addresses.
 Open a GitHub issue then shows GitHub's page for a new issue in your web
 browser, with the report as its description, where you say what happened

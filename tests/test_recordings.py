@@ -21,6 +21,8 @@ from radiolack.recordings import (AudioRecording, IQRecording, JournalRecording,
                                   default_folder, delete_recording, image_label, image_name, iq_name,
                                   is_recording_file, is_recording_name, journal_line, journal_name, list_recordings,
                                   meta_name, open_recording, recording_name, save_image, wav_header, wav_seconds)
+from radiolack.report import unreported
+from tests.fakes import captured_log
 from tests.sigmf_check import check_sigmf
 
 STARTED = 1_794_000_000.0       # 2026-11-06 21:20:00 UTC
@@ -304,6 +306,31 @@ class AudioRecordingTest(TemporaryFolder):
         with mock.patch.object(recordings, "_write_all", side_effect=failure):
             self.recording.write(tone(0.1), 12_000)
             self.assertEqual(reports.wait(self), ("disk", "No space left on device"))
+
+    def test_an_error_that_no_one_expects_stops_it_and_is_logged(self):
+        unexpected = ("disk", "an unexpected error, which Radiolack's error output gives")
+        with mock.patch.object(recordings, "_write_all", side_effect=RuntimeError("a test")):
+            for for_a_pass in (False, True):
+                with self.subTest(for_a_pass=for_a_pass), captured_log() as log:
+                    with unreported(for_a_pass):
+                        reports = self.record()
+                    self.recording.write(tone(0.1), 12_000)
+                    self.assertEqual(reports.wait(self), unexpected)
+                    self.assertEqual(log.output, ["the recording stopped on an error"])
+                    self.assertEqual(log.reported,
+                                     [] if for_a_pass else ["the recording stopped on an error (RuntimeError: a test)"])
+
+    def test_one_made_or_stopped_for_a_pass_stays_out_of_the_problem_reports(self):
+        with unreported():
+            self.record()
+        self.assertTrue(self.recording.unreported)
+        self.recording.stop()
+        self.assertTrue(self.recording.unreported)
+        self.record()
+        self.assertFalse(self.recording.unreported)
+        with unreported():
+            self.recording.stop()
+        self.assertTrue(self.recording.unreported)
 
     def test_a_chosen_folder_that_went_stops_it(self):
         reports = self.record(self.folder / "unplugged", make_folder=False)

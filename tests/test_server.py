@@ -1,6 +1,7 @@
 """Tests for the local web server, over real sockets on ephemeral ports."""
 
 import asyncio
+import errno
 import html.parser
 import http.client
 import io
@@ -33,7 +34,7 @@ from radiolack.store import BOOKMARKS_FILE, SETTINGS_FILE, Store
 from radiolack.updates import UpdateResult
 from tests.test_tiles import JPEG as TILE_JPEG, PNG as TILE_PNG, StandInTileServer, write_mbtiles
 from tests.fakes import (FAKE_CENTRE_HZ, FAKE_RTL_TCP, FakeRtlTcp, FakeRtlTcpRuns, FakeSource, FakeUpdates,
-                         plug_usb_device)
+                         captured_log, plug_usb_device)
 from tests.test_engine import (FT8_HOP, FT8_SETTINGS, LORA_CHANNELS, LORA_OUTPUTS, LORA_RESERVATION, LORA_SETTINGS,
                                RECORDINGS_OFF)
 
@@ -1135,6 +1136,15 @@ class RecordingStreamTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((await asyncio.to_thread(get, self.server, path))[0], 404)
         self.assertEqual((await asyncio.to_thread(get, self.server, f"/recordings/{RECORDING_NAME}",
                                                   host="attacker.example"))[0], 403)
+
+    async def test_a_recording_that_cannot_be_read_is_logged_without_its_name(self):
+        self.folder.mkdir()
+        (self.folder / RECORDING_NAME).write_bytes(wav_header(12_000, 0))
+        refusal = PermissionError(errno.EACCES, "Permission denied", str(self.folder / RECORDING_NAME))
+        with mock.patch("radiolack.server.open_recording", side_effect=refusal), captured_log() as log:
+            status, _, body = await asyncio.to_thread(get, self.server, f"/recordings/{RECORDING_NAME}")
+        self.assertEqual((status, body), (403, b"This recording cannot be read.\n"))
+        self.assertEqual(log.output, ["a recording cannot be read: Permission denied"])
 
     async def test_a_recording_is_neither_downloaded_with_head_nor_from_another_folder(self):
         self.folder.mkdir()

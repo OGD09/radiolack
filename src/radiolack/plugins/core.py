@@ -77,6 +77,12 @@ as the satellites' plugin without the antenna's position, raises
 ``Waiting``, saying what it needs: the plugin waits, and says why, until a
 block's results come again.
 
+A decoder whose work outlasts its input, Meteor-M's, whose pass is decoded
+once its satellite has set, the receiver often given back by then, has an
+``idle`` (``Decoder``), called about once a second while no block reaches
+it, whatever the reason; the plugin waits meanwhile as any other, and the
+decoders without one are never called.
+
 A channel follows a satellite's Doppler while the radio's Follow keeps the
 VFO on one of that satellite's frequencies (docs/design/plugins.md, Follow):
 the radio gives each run its ``shift``, which names, for the channel's
@@ -193,6 +199,7 @@ import numpy as np
 
 from .. import pngfile
 from ..dsp import FftFilter, FilterBank, lowpass, rate_ratio
+from ..report import unreported
 from ..rtltcp import Losses, finite_number
 
 log = logging.getLogger(__name__)
@@ -208,6 +215,7 @@ TEXT_LIMIT = 61440              # bytes of a text setting written in JSON: its c
 HINT_LIMIT = 40                 # characters of a setting's hint
 OUTPUTS_KEY = "outputs"         # where a plugin's outputs are saved among its settings: no setting takes it
 QUEUE_S = 1.0                   # a plugin's queue holds this much of its input at most
+IDLE_EVERY_S = 1.0              # a decoder's ``idle``, called this often while no block reaches it
 JSON_LINES = "JSON"             # a journal format whose line is a JSON object alone, its time inside (no common head)
 NMEA = "NMEA"                   # a journal format whose line is an NMEA sentence led by its tag block (no common head)
 WSJTX = "WSJT-X"                # a journal format whose line is WSJT-X's, its time inside (no common head), in .txt
@@ -743,7 +751,15 @@ class Decoder(Protocol):
     decoding of a pass, may have ``cancel() -> None``, which the core calls
     from any thread once its plugin stops, on the decoder that it holds and
     on the one dropped for the next one's ``carry``: it asks that work to
-    end soon, without waiting for it."""
+    end soon, without waiting for it. One whose work outlasts its input may
+    have ``idle(time_s, context) -> Output | None``, given the time, that of
+    the block that did not reach it, if any, and the radio's context
+    (``Block.context``), which the core calls in the plugin's thread every
+    ``IDLE_EVERY_S`` once no block has reached it for as long: its channel
+    left the span, its input came at another rate, or the receiver gives
+    nothing. It is called on the one dropped for the next one's ``carry``
+    too, never on a recording; it raises no ``Waiting``, the plugin's state
+    staying what its input makes it."""
 
     def process(self, block: Block) -> Output | None:
         """The results of one block, if any."""
@@ -815,11 +831,13 @@ class Plugin:
     table or its journal under its map: Messages | Addresses.
     ``private_errors``, for a plugin of the open family that also hears
     private correspondence, LoRa's, logs and shows an error of its own by
-    its type and code lines alone, as the private family's. ``keys``, for
-    one that decrypts with the keys that the user types, LoRa's
-    (lorakeys.py): its blocks carry them, and its settings show their list.
-    ``no_channels`` is why a "channels" plugin waits while its settings
-    and the band plan give it none."""
+    its type and code lines alone, as the private family's.
+    ``unreported``, for one that works at the satellites' passes, theirs
+    and Meteor-M's, keeps what is logged of it out of the problem reports
+    (report.py). ``keys``, for one that decrypts with the keys that the
+    user types, LoRa's (lorakeys.py): its blocks carry them, and its
+    settings show their list. ``no_channels`` is why a "channels" plugin
+    waits while its settings and the band plan give it none."""
 
     id: str
     name: str
@@ -857,6 +875,7 @@ class Plugin:
     journal_name: str = "Journal"
     several_rates: bool = False
     private_errors: bool = False
+    unreported: bool = False
     keys: bool = False
     no_channels: str = "the band plan names none of its channels"
 
@@ -1468,6 +1487,8 @@ class PluginRun:
         self._on_change = on_change
         self._queue_s = queue_s
         self.results = Results(plugin.entity_s, plugin.messages, plugin.images, name=plugin.name)
+        self._clock = clock
+        self._reached_s = clock()       # when its decoder was last done with a block, or with its ``idle``
         self.losses = Losses(f"plugin {plugin.id}", LOSSES_REPORT_S, clock, log, behind="the plugin")
         self.lost_s = 0.0       # the input dropped since the start, in seconds
         self._status: tuple[str, str | None] = ("running", None)    # set at once: read from another thread
@@ -1482,7 +1503,8 @@ class PluginRun:
         self.journal_behind = False     # its journal's writer let go, as it could not take more
         self._sinks: dict[str, OutputSink] = {}     # by output's name
         self._deliver: Callable[[OutputSink, Any], None] | None = None
-        self._thread = threading.Thread(target=self._run, name=f"plugin {plugin.id}", daemon=True)
+        self._thread = threading.Thread(target=unreported(plugin.unreported)(self._run), name=f"plugin {plugin.id}",
+                                        daemon=True)
         self._thread.start()
 
     @property
@@ -1534,7 +1556,8 @@ class PluginRun:
                 self.lost_s += len(dropped.samples) / dropped.rate_hz
                 self._gap = True
             self._condition.notify()
-        self.losses.check()
+        with unreported(self.plugin.unreported):
+            self.losses.check()
 
     def save(self, journal: JournalWriter | None) -> None:
         """Hand the frames that come from now on to ``journal``, or to none."""
@@ -1584,7 +1607,11 @@ class PluginRun:
         self._thread.join(timeout_s)
         return not self._thread.is_alive()
 
-    def _take(self) -> tuple[_Queued, Mapping[str, Value], bool] | None:
+    def _take(self, wait_s: float | None = None) -> tuple[_Queued | None, Mapping[str, Value], bool] | None:
+        """The next block, with the settings and whether they changed since
+        the one before; no block once none came within ``wait_s``, as long
+        as it takes by default; None once stopped, or its recording read
+        whole."""
         with self._condition:
             if self.plugin.input == "none":
                 # Called at its rate, without samples, at once as it starts or its settings change.
@@ -1597,10 +1624,11 @@ class PluginRun:
                 return (_Queued(np.empty(0, dtype=np.float32), self.plugin.rates[0], 0.0, 1.0, self._wall(), None),
                         self._settings, changed)
             if self._blocks is None:
-                while not self._queue and not self._stopping:
-                    self._condition.wait()
+                self._condition.wait_for(lambda: bool(self._queue) or self._stopping, wait_s)
             if self._stopping:
                 return None
+            if self._blocks is None and not self._queue:
+                return None, self._settings, False      # the settings' change stays for the next block
             changed, self._settings_changed = self._settings_changed, False
             settings = self._settings
             if self._blocks is None:
@@ -1726,6 +1754,32 @@ class PluginRun:
             self._keep_output(output, time_s)
         return None
 
+    def _idler(self, decoder: Decoder | None) -> Callable[[float, Any], Output | None] | None:
+        """The ``idle`` of ``decoder``, or of the one dropped for the next
+        one's ``carry``, if it has one (``Decoder``)."""
+        if self.recording is not None:
+            return None
+        idle = getattr(self._dropped if decoder is None else decoder, "idle", None)
+        return idle if callable(idle) else None
+
+    def _idle_in_s(self, decoder: Decoder | None) -> float | None:
+        """How long until ``_idle`` calls it, unless a block reaches the
+        decoder first; None for a decoder without one."""
+        if self._idler(decoder) is None:
+            return None
+        return max(0.0, self._reached_s + IDLE_EVERY_S - self._clock())
+
+    def _idle(self, decoder: Decoder | None, time_s: float) -> None:
+        """Call the decoder's ``idle``, if it has one, once no block has
+        reached it for ``IDLE_EVERY_S``, and keep what it gives."""
+        idle = self._idler(decoder)
+        if idle is None or self._clock() - self._reached_s < IDLE_EVERY_S:
+            return
+        output = idle(time_s, self._context())
+        if output is not None:
+            self._keep_output(output, time_s)
+        self._reached_s = self._clock()
+
     def _set_state(self, state: str, why: str | None) -> None:
         if (state, why) != self._status:
             self._status = (state, why)
@@ -1739,8 +1793,11 @@ class PluginRun:
         channel: _Channel | None = None
         filters: _Channels | None = None                # a "channels" plugin's
         try:
-            while (taken := self._take()) is not None:
+            while (taken := self._take(self._idle_in_s(decoder))) is not None:
                 queued, settings, changed = taken
+                self._idle(decoder, self._wall() if queued is None else queued.time_s)
+                if queued is None:
+                    continue
                 if changed and _decoded(plugin, settings) != _decoded(plugin, decoder_settings):
                     decoder = self._drop(decoder, queued.time_s)    # made again for the new settings
                 samples, rate_hz, frequency_hz = queued.samples, queued.rate_hz, queued.frequency_hz
@@ -1855,6 +1912,7 @@ class PluginRun:
                 self._set_state(*(("running", None) if waits is None else ("waiting", str(waits)[:MAX_WHY])))
                 for output in outputs:
                     self._keep_output(output, queued.time_s)
+                self._reached_s = self._clock()
             if self.ended:
                 # Its recording read whole: what its decoder still holds, then it stops, its results kept.
                 self._drop(decoder, self._clock_s if self._clock_s is not None else self._wall())

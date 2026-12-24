@@ -37,6 +37,7 @@ DOWNLINKS = (DOWNLINK_HZ, 435_880_000)
 ALTITUDE_KM = 420.0
 INCLINATION_DEG = 51.6
 LEAD_S = 600.0                      # the elements' epoch comes this long before the highest point
+SETS_AFTER_S = 329.3                # the satellite sets this long after it
 TONE_HZ = 1000.0
 DEVIATION_HZ = 3000.0
 _MU_KM3_S2 = 398_600.8              # WGS 72's, as SGP4 takes it

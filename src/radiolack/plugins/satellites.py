@@ -238,7 +238,7 @@ def _tenth(value: float | None) -> float | None:
 PLUGIN = Plugin(
     id="satellites", name="Satellites", family="open", input="none", rates=(1.0, 1.0),
     make=SatellitesDecoder, settings=(MIN_ELEVATION,), views=("table", "map"), entity_s=ENTITY_S,
-    entity_names=("satellite", "satellites"),
+    entity_names=("satellite", "satellites"), unreported=True,
     # Shown greyed, below its settings: Radiolack does not transmit (plugins.md, The uplinks, greyed;
     # aprsfunctions.py, the satellites' APRS uplink).
     transmit=(TransmitFunction("aprs_uplink", "APRS uplink",

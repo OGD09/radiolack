@@ -9,17 +9,21 @@ itself, the receiver's kind and state, whether each map's background
 reaches the network, without a tile server's address, whether the
 satellites' elements come from CelesTrak, without the satellites, how long Radiolack
 has run and its latest warnings and errors, which this module keeps in memory from the
-start, with the home folder written "~".
+start, with the home folder written "~". What a satellite's pass logs, which
+runs within ``unreported``, stays on the error output alone: a report only
+says that it leaves such lines out.
 """
 
 from __future__ import annotations
 
 import collections
+import contextlib
 import logging
 import platform
 import sys
+import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -48,17 +52,45 @@ _recent: RecentMessages | None = None
 _window: str | None = None
 _map_background: str | None = None
 _celestrak: bool | None = None      # whether the satellites' elements come from CelesTrak
+_scope = threading.local()          # ``depth``: how many ``unreported`` run on each thread
+
+
+@contextlib.contextmanager
+def unreported(on: bool = True) -> Iterator[None]:
+    """What this thread logs meanwhile, or while a function that this
+    decorates runs, stays out of the problem reports, unless not ``on``:
+    for a satellite's pass, begun, ended, skipped or decoded, whose lines
+    a report, which the user may make public, gives neither the text nor
+    the time of. The error output still has them. Neither another thread
+    nor what the event loop runs later is within it: each takes its own."""
+    depth = getattr(_scope, "depth", 0)
+    _scope.depth = depth + int(on)
+    try:
+        yield
+    finally:
+        _scope.depth = depth
+
+
+def is_unreported() -> bool:
+    """Whether what this thread logs now stays out of the problem reports."""
+    return getattr(_scope, "depth", 0) > 0
 
 
 class RecentMessages(logging.Handler):
     """The latest warnings and errors, in memory, each on one line, with its
-    time in UTC; an error's exception, if any, by its type and message."""
+    time in UTC; an error's exception, if any, by its type and message.
+    Those logged within ``unreported`` are not kept: ``passes_left_out``
+    says that some came."""
 
     def __init__(self, size: int = RECENT_MESSAGES) -> None:
         super().__init__(logging.WARNING)
         self._lines: collections.deque[str] = collections.deque(maxlen=size)
+        self.passes_left_out = False
 
     def emit(self, record: logging.LogRecord) -> None:
+        if is_unreported():
+            self.passes_left_out = True
+            return
         try:
             text = record.getMessage()
             error = record.exc_info[1] if record.exc_info else None
@@ -131,10 +163,12 @@ def set_celestrak(on: bool) -> None:
 @dataclass(frozen=True)
 class Report:
     """A problem report: lines of facts, then the latest warnings and
-    errors, oldest first, or None when this process keeps none."""
+    errors, oldest first, or None when this process keeps none, and whether
+    those of the satellites' passes were left out."""
 
     facts: tuple[str, ...]
     messages: tuple[str, ...] | None
+    passes_left_out: bool = False
 
     @classmethod
     def now(cls, receiver: str, page: str = "") -> Report:
@@ -156,17 +190,19 @@ class Report:
         facts.append(f"Running for {_duration(time.monotonic() - _started)}")
         messages = tuple(_recent.lines()) if _recent is not None else None
         return cls(tuple(_home_hidden(fact) for fact in facts),
-                   None if messages is None else tuple(_home_hidden(line) for line in messages))
+                   None if messages is None else tuple(_home_hidden(line) for line in messages),
+                   _recent is not None and _recent.passes_left_out)
 
     def text(self, left_out: int = 0) -> str:
         """The report in plain text, without its ``left_out`` oldest messages."""
         lines = [*self.facts, ""]
+        without = ", those of the satellites' passes left out" if self.passes_left_out else ""
         if self.messages is None:
             lines.append("Warnings and errors: not kept.")
         elif not self.messages:
-            lines.append("No warnings or errors since Radiolack started.")
+            lines.append(f"No warnings or errors since Radiolack started{without}.")
         else:
-            lines.append("Latest warnings and errors (UTC):")
+            lines.append(f"Latest warnings and errors (UTC){without}:")
             if left_out:
                 lines.append(f"({left_out} older left out: copy the report in Radiolack to give them all)")
             lines += self.messages[left_out:]

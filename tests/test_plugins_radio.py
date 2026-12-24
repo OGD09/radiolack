@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import dataclasses
 import json
 import tempfile
 import time
@@ -17,13 +18,14 @@ from collections.abc import Callable
 from pathlib import Path
 from unittest import mock
 
+from radiolack import recordings
 from radiolack.bandplan import PLAN_FORMAT, BandPlan
 from radiolack.demod import FRAME_KIND_AUDIO
 from radiolack.engine import Engine, Subscription
 from radiolack.plugins import ft8plugin
 from radiolack.store import SETTINGS_FILE, Store
 from tests import probe_plugins
-from tests.fakes import FAKE_CENTRE_HZ, FAKE_RATE_HZ, FAKE_TONE_BIN, FakeSource
+from tests.fakes import FAKE_CENTRE_HZ, FAKE_RATE_HZ, FAKE_TONE_BIN, FakeSource, captured_log
 from tests.test_engine import (RECORDINGS_OFF, FakeSources, RecordingCase, SimulatedBandSource,
                                SimulatedBandSources, ThirdSource, eventually, of_type, waiting)
 from tests.test_sstv import png_pixels
@@ -1263,6 +1265,20 @@ class JournalTest(RecordingCase):
         entry = plugin_entry(radio.plugins_state(), "probe")
         self.assertEqual((entry["journal"], entry["journal_stopped"], entry["state"]),
                          (None, {"reason": "space", "detail": ""}, "running"))
+
+    async def test_what_goes_wrong_with_it_is_reported_unless_its_plugin_works_at_the_satellites_passes(self):
+        for unreported in (False, True):
+            plugin = dataclasses.replace(probe_plugins.PLUGIN, unreported=unreported)
+            with self.subTest(unreported=unreported), mock.patch.object(probe_plugins, "PLUGIN", plugin), \
+                    mock.patch.object(recordings.JournalRecording, "_consume", side_effect=RuntimeError("a test")), \
+                    captured_log() as log:
+                radio = self.engine().radios[0]
+                radio.configure_plugin({"id": "probe", "run": True, "journal": True})
+                await eventually(lambda: plugin_entry(radio.plugins_state(), "probe")["journal_stopped"] is not None)
+                self.assertEqual(log.output, ["the recording stopped on an error",
+                                              "probe's saved journal stopped: a disk error "
+                                              "(an unexpected error, which Radiolack's error output gives)"])
+                self.assertEqual(log.left_out, log.output if unreported else [])
 
 
 class ImageTest(RecordingCase):

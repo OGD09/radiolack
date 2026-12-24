@@ -181,7 +181,7 @@ from .plugins.core import HEADLESS_JOURNALS, JSON_LINES, NMEA, Plugin, Value, ch
 from .plugins.host import PluginHost
 from .recordings import (JOURNAL_SUFFIX, JSON_LINES_SUFFIX, NMEA_SUFFIX, WAV_HEADER, AudioRecording, ChannelRecording,
                          IQReader, IQRecording, JournalRecording, Recording, meta_name, save_image)
-from .report import Report, check_page, receiver_line
+from .report import Report, check_page, receiver_line, unreported
 from .rtldevices import RtlDevice, reads_as_index
 from .soapy import SoapySource, rtl_serial
 from .soapysearch import Device, device as soapy_device
@@ -1037,7 +1037,8 @@ class Radio:
             try:
                 self._configure({"centre_hz": centre_hz, "sample_rate_hz": rate_hz}, restoring=False)
             except ValueError as error:
-                log.warning("the receiver did not come back after its reservation: %s", error)
+                with unreported(ended is not None):
+                    log.warning("the receiver did not come back after its reservation: %s", error)
         if demod.frequency_hz != self._demod.frequency_hz:
             self._demod = dataclasses.replace(self._demod, frequency_hz=demod.frequency_hz)
             self._demod_changed()
@@ -1046,8 +1047,9 @@ class Radio:
             self._plugins.resume()
             self._pass_changed()
 
-    # A satellite's pass (schedule.py).
+    # A satellite's pass (schedule.py): what its beginning and its end log stays out of the problem reports.
 
+    @unreported()
     def take_pass(self, described: Mapping[str, object]) -> None:
         """The scheduler gives this radio a satellite's pass, from now to
         its set: whatever holds the receiver gives way, a scan stopping, the
@@ -1135,6 +1137,7 @@ class Radio:
         self._plugins.note(METEOR, {"says": f"{name[:80]}'s pass of {_until(float(rise_s))} is skipped: {why[:200]}",
                                     "satellite": name[:80]})
 
+    @unreported()
     def end_pass(self) -> None:
         """Give back the receiver that a pass holds, if one does, at its set
         or once skipped: its audio recording stops and is kept, Follow ends,
@@ -2341,8 +2344,9 @@ class Radio:
             self._progress_timer = None
         if reason is not None:
             self._recording_stopped = {"kind": kind, "reason": reason, "detail": detail}
-            log.warning("%s stopped: %s%s", recording.description,
-                        _RECORDING_STOPS.get(reason, reason), f" ({detail})" if detail else "")
+            with unreported(recording.unreported):
+                log.warning("%s stopped: %s%s", recording.description,
+                            _RECORDING_STOPS.get(reason, reason), f" ({detail})" if detail else "")
         self._recording_changed()
         if self._idle():
             self._wanted.clear()
@@ -2427,8 +2431,9 @@ class Radio:
         if running:                             # by itself
             self._stop_recording(recording.kind, reason or "disk", detail)
         elif reason is not None:                # while closing its files, once stopped
-            log.warning("%s may be incomplete: %s%s", recording.description,
-                        _RECORDING_STOPS.get(reason, reason), f" ({detail})" if detail else "")
+            with unreported(recording.unreported):
+                log.warning("%s may be incomplete: %s%s", recording.description,
+                            _RECORDING_STOPS.get(reason, reason), f" ({detail})" if detail else "")
 
     def _recording_progress(self) -> None:
         """Every RECORDING_PROGRESS_S while a recording runs, the clients
@@ -2990,7 +2995,8 @@ class Radio:
                 try:
                     self._reserve_receiver(holder, self._plugins.values(holder.id))
                 except ValueError as error:
-                    log.warning("the receiver is no longer reserved: %s", error)
+                    with unreported(holder.unreported):
+                        log.warning("the receiver is no longer reserved: %s", error)
                     self._plugins.release()     # the plugin runs on, passive
         finally:
             self._kept_resumed = False

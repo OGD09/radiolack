@@ -1573,7 +1573,9 @@ the bookmarks of 2 m while the owner listens to shortwave on the HackRF.
   at the same moment are not told apart: the second waits, as for a
   receiver that another program holds.
 - **Logs**: a child's records go to Radiolack's logger, with its radio's
-  number, so that the error output and problem reports keep them.
+  number, so that the error output and problem reports keep them; each
+  says whether the reports leave it out, as they do a satellite's pass's
+  ([`plugins.md`](plugins.md), Scheduling).
 - **Ending**: Radiolack asks the child to close; it releases its receiver
   as a radio does, the antenna power off and rtl_tcp stopped, then exits.
   A child whose socket closes, or that receives SIGTERM, as the service's
