@@ -6856,7 +6856,8 @@ apart from the decoder and from ft8_lib.
   protocol's first public document, suggests the default dial
   frequencies 3.595, 7.090, 10.140, 14.140, 18.104, 21.140, 24.919,
   28.180, 50.318 and 144.170 MHz; the QST article of 2017 that gave
-  FT8's predates FT4.
+  FT8's predates FT4. Three have changed since
+  ([Where FT8 and WSPR's audit stands](#where-ft8-and-wsprs-audit-stands-2026-12-24)).
 
 ### FT4's decisions (2026-12-21 and 2026-12-22)
 
@@ -6874,7 +6875,9 @@ Taken with the owner after the spike, one question at a time:
   alone**, FT8 still without 2 m; on 40 m, FT4's 7.090 MHz lies on the
   SSB QRP centre's line, and two of the plans' lines may not stand
   within 100 Hz of each other: **one line for both**, "SSB QRP centre,
-  FT4", in LSB, which names the plugin.
+  FT4", in LSB, which names the plugin. Since 2026-12-24, 80 m, 40 m
+  and 20 m take WSJT-X's frequencies, and 40 m's a line of its own
+  ([Where FT8 and WSPR's audit stands](#where-ft8-and-wsprs-audit-stands-2026-12-24)).
 - **Band hopping's window widened to 60 kHz** above the WSPR dial, from
   40 kHz, as 10 m's FT4 dial lies 55.4 kHz above it.
 - **FT4 on the map as a small square**, beside FT8's dot and WSPR's
@@ -7159,6 +7162,12 @@ The plugin's audit found seventeen points. Fixed so far:
 - **Rates without FT8** (FT8-01): at 5, 7 and 8 MS/s the channels came
   0.8% off 12 kS/s, and the plugin waited; they now come at that rate
   ([Inputs](#inputs)).
+- **FT4's frequencies on 80, 40 and 20 m** (FT8-05): 3.575, 7.0475 and
+  14.080 MHz in the four plans, WSJT-X's own, rather than the 3.595,
+  7.090 and 14.140 MHz that its authors suggested in 2019 and that
+  WSJT-X no longer gives: the owner's choice, an exception that stops
+  at these three (band-plan.md, What could not be checked). 7.090 MHz
+  is the SSB QRP centre alone again.
 
 ### FT8 and WSPR's pull requests
 
