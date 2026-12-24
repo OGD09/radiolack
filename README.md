@@ -3172,8 +3172,13 @@ and level it was last heard with. Any other frame shows raw under
 **Other**, an entity for each sync word heard at those settings, with
 its frames counted, and a line per frame in the journal, its bytes in
 hexadecimal; frames of LoRaWAN and of Meshtastic, while they are not
-ticked, show so on the free channel alone, not read. A frame whose CRC fails is left out; one that
-carries none may hold wrong bytes, and its line ends with "(no CRC)".
+ticked, show so on the free channel alone, not read. A frame whose CRC
+fails is left out; one that carries none may hold wrong bytes, and its
+line ends with "(no CRC)". A sender is heard while its error and the
+receiver's stay together under 13% of the channel's bandwidth: at
+125 kHz, about 36 ppm at 433 MHz and 18 ppm at 868 MHz. Beyond, nothing
+shows and the tab does not say why: where LoRa hears nothing, set the
+receiver's frequency correction first ([Calibration](#calibration)).
 
 Under **Private correspondence**, off at first and beside a line on the
 law, **Meshtastic** adds its default preset's frequencies, 433.875 and
