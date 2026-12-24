@@ -2952,23 +2952,27 @@ of its own, about half the pass's length on one core, showing its
 progress; a pass that comes meanwhile is recorded, then decoded in turn.
 A pass whose receiver leaves earlier, given back or unplugged, is decoded
 at its set from what was recorded. Between passes it waits,
-naming the next rise in UTC. Its **Rate**, Automatic, 72k or 80k, is
-the satellite's: Automatic reads 30 s in the middle of the pass.
+naming the next rise in UTC. Of two satellites up at once, it keeps to
+the first that rose until its set. Its **Rate**, Automatic, 72k or 80k,
+is the satellite's: Automatic reads the 30 s of the pass where its
+signal shows the most.
 Each pass decoded is one image of several views: its colour composite,
 chosen by itself from the channels sent, natural colour (red from
 channel 3, green from 2, blue from 1, or 2, 2 and 1 without channel 3)
 by day and the thermal infrared, inverted, the coldest clouds brightest,
 by night, and each channel in grey, each stretched from its own levels.
 Its journal has a line at each rise, each set and each pass decoded,
-with its rate, channels and lines lost. It keeps the latest 20 passes in
-memory, 256 MB of images at most, until it stops; **Save every pass**,
+with its rate, channels and lines lost, or why it could not be decoded,
+as without enough memory. It keeps the latest 20 passes, 256 MB of
+images at most, in memory until it stops; **Save every pass**,
 on by default, saves each pass as it is decoded into the recordings
 folder, a PNG file per view, named after its start, the satellite and
 the view (`2026-12-19_09-12-00Z_meteor_n24-colour.png`,
 `…_n24-ch1.png`); a pass that gives no image saves nothing. **Keep the
 pass's I/Q**, off by default, also records the pass's channel into the
 recordings folder, from its rise to its set, as Save I/Q does, about
-1.2 MB a second. Decode's **On a recording…** decodes an I/Q recording
+1.2 MB a second; ticked or unticked during a pass, it starts or stops
+there. Decode's **On a recording…** decodes an I/Q recording
 of the folder that holds the Downlink: its images come once the
 recording is read whole and decoded, minutes later. Its tab shows the
 pass chosen in **Passes**, else what the plugin does, else the latest
@@ -3483,7 +3487,8 @@ shows all the bookmarks of a category whose name matches.
 Settings > Storage says where the files are and what went wrong with them;
 the status line adds "changes not saved" while some changes do not reach
 the disk. Each file is written whole, through a temporary file, so that a
-crash or a power cut leaves the previous version. A file that Radiolack
+crash or a power cut leaves the previous version. Radiolack keeps its files
+readable by you alone, and cleans up old temporary ones. A file that it
 cannot read as its own, damaged or edited by hand with a mistake, is renamed
 `settings.json.invalid-<date>-<time>` (or `bookmarks.json…`, and so on) and Radiolack
 starts without it. A file that cannot be opened, or that a newer Radiolack

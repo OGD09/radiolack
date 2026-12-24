@@ -5843,11 +5843,12 @@ the spike's pull request:
   the Doppler's few kilohertz, the symbol clock recovered, soft symbols
   out; OQPSK at 72,000 symbols a second, and the 80k mode with its
   interleaving, as meteor_demod reads them. Rate: Automatic, or one
-  imposed. Automatic reads 30 s in the middle of the recording, where
-  the pass is highest, rather than its first minute, low and weak: the
-  80k mode where its markers stand out, 72k otherwise, then the
-  differential coding or none, whichever corrects more frames
-  (`lrpt.choose`, the spike's).
+  imposed. Automatic reads the 30 s of the recording where a signal
+  shows the most, the nearest to its middle, where the pass is highest,
+  of several alike (`lrpt.strongest`), rather than its first minute, low
+  and weak: the 80k mode where its markers stand out in any part of
+  them, 72k otherwise, then the differential coding or none, whichever
+  corrects more frames (`lrpt.choose`).
 - **The channel coding**, from CCSDS 131.0-B: the attached sync marker
   sought in the soft symbols under each of QPSK's phase ambiguities,
   the convolutional code of rate 1/2 and constraint length 7 decoded by
@@ -5863,13 +5864,18 @@ the spike's pull request:
   that follows the recommendation decodes too.
 - **The frames and packets**, from CCSDS 732.0-B (AOS) and 133.0-B: the
   virtual channel data units, their packets put back together across
-  frames, each image packet by its application identifier, 64 to 69 for
-  the MSU-MR's channels 1 to 6, with its time of day.
+  frames, each virtual channel's apart, a unit of idle data passed over,
+  each image packet by its application identifier, 64 to 69 for the
+  MSU-MR's channels 1 to 6, with its time of day, the other
+  applications' left aside.
 - **The image**, from the operator's description of LRPT's format and
   JPEG's standard (ITU-T T.81, its Annex K's tables): each packet's
   blocks of 8 by 8 pixels, their Huffman codes, quantisation by the
   packet's quality factor and inverse DCT, into lines 1,568 pixels
-  wide; a line lost left black and counted. No public description of
+  wide; a line lost left black and counted. A packet's lines come from
+  its sequence count, which turns every 7.6 minutes: a turn that a gap
+  hides is found again by the channel's place among the 43 packets of
+  each 8 lines, which each turn moves by one. No public description of
   LRPT's format was complete: CGMS 04 gives the frames, the codes and
   the interleaver without its marker, the MSU-MR's documents are not
   published, and WMO OSCAR gives 1,540 pixels where the receivers read
@@ -6100,19 +6106,24 @@ Pull request 4a, the engine, `plugins/meteor.py`:
   the Downlink, through the radio's sky (`sky.py`), looked at every
   5 s and at each change of the sky, the plugin waiting, saying why,
   without them, their elements or the antenna's position, and naming
-  the next rise within 24 hours. From the rise above 0° to the set, the
+  the next rise within 24 hours, a satellite that SGP4 cannot place
+  leaving the others. Of two satellites up at once, the first to rise
+  keeps its pass until its set. From the rise above 0° to the set, the
   channel goes to a `Spool`, an unlinked temporary file in
   `$XDG_CACHE_HOME/radiolack/meteor`, about 1.2 MB a second, stopped
   after 20 minutes or short of 2 GiB free, deleted once decoded
-  whatever ends it. The lock, every 5 s: the fourth power's line over
+  whatever ends it; a sample that is no number is written as silence.
+  The lock, every 5 s: the fourth power's line over
   4096 samples, 27 ms, within ±6 kHz over the spectrum's median, locked from 14 dB,
   which noise alone stays under (11 dB at most measured) and a signal
   at 4 dB of C/N passes (18 dB at least).
 - **The decoding**, in a thread of its own (`Decoding`), one pass at a
   time, a pass that comes meanwhile queued: `lrpt.decode` with its
-  progress, the mode imposed by Rate or chosen on 30 s of the middle,
-  and the coding read on the same 30 s, a pass shorter than 5 s or
-  without an image giving only a message. A plugin stopped cancels it
+  progress, the mode imposed by Rate or chosen on the 30 s where the
+  signal shows the most, and the coding read on the same 30 s, a pass
+  shorter than 5 s or without an image giving only a message, as one
+  whose decoding goes wrong, for want of memory for instance, which says
+  why, the passes after it decoded all the same. A plugin stopped cancels it
   (the core's `Decoder.cancel`, new); a decoder made again for new
   settings carries it, and the pass under way when the Downlink stays
   (`carry`). A pass ends at its set wherever the receiver is then, which
@@ -6133,16 +6144,18 @@ Pull request 4a, the engine, `plugins/meteor.py`:
   in its own file, `…_meteor_n24-colour.png`, `…_n24-ch1.png`.
 - **Keep the pass's I/Q**: a decoder asks for its channel's recording
   through its output (`Output.record`, new), true at the rise and
-  false at the set, which the host turns into the `plugin` message's
-  `channel_iq`; refused, `channel_iq_stopped` says `refused`.
+  false at the set, or as the setting changes during a pass, which the
+  host turns into the `plugin` message's `channel_iq`; refused,
+  `channel_iq_stopped` says `refused`.
 - **Its live fields**, for 4b's info line: the state, the satellite,
   seconds recorded and why the spool stopped short, the elevation, the
   line's level and lock, the channel's level, the decoding and its
   progress, the passes queued and the next rise.
-- **The tests**: `tests/test_meteor.py`, the composite, the spool, the
-  lock, a short pass decoded, the decoder's waits, a live pass through
-  the thread with Keep the pass's I/Q, one whose channel leaves before
-  its set, a recording, carry and cancel;
+- **The tests**: `tests/test_meteor.py`, the composite, the spool, a
+  short pass decoded, one whose decoding goes wrong, the decoder's
+  waits, two satellites up at once, a live pass through the thread with
+  Keep the pass's I/Q, one whose channel leaves before its set, a
+  recording, carry and cancel;
   `tests/lrpt_modulator.py`'s `Broadcast`, a pass round and round,
   which the fake rtl_tcp program's `meteor` device serves at
   137.900 MHz, `tests/satellite_sky.py`'s `weather_entry` telling when
@@ -6188,7 +6201,8 @@ Pull request 5, the geometry, `plugins/swath.py`:
 - **The lines' times**: each strip of 8 lines takes the time of day
   that its packets carry (`msumr.Channel.times`), the median of its
   channels'; the zone, which no document names, is found by whole
-  hours against the recording's middle, then a start and a step fitted
+  hours against the recording's middle by the clock, whatever left the
+  channel meanwhile, then a start and a step fitted
   by medians, a strip whose time is wrong left out; a step outside
   0.5 s to 5 s, or fewer than two strips, places nothing.
 - **The scan**: the satellite's position by SGP4 at each line's time,
