@@ -1589,6 +1589,7 @@ export function decodeSatellites(message) {
  * @property {number | null} radio
  * @property {number} riseS
  * @property {number} setS
+ * @property {number} takesS               when it takes its receiver: its rise, or the set of the pass that holds it
  * @property {number} highestS
  * @property {number} highestDeg
  * @property {number} riseAzimuthDeg
@@ -1599,7 +1600,7 @@ export function decodeSatellites(message) {
  * @property {'scheduled' | 'skipped' | 'unscheduled'} state
  * @property {'skipped' | 'overlap' | 'receiver' | 'refused' | 'below' | null} why
  * @property {string | null} refused       the radio's refusal, with `why` "refused"
- * @property {boolean} added               scheduled by hand below the minimum
+ * @property {boolean} added               by hand alone: below the minimum, or once the pass that overlaps it has set
  * @property {boolean} noticed             within its minute's notice
  */
 
@@ -1646,11 +1647,11 @@ export function decodeSchedule(message) {
   for (const entry of message.passes) {
     if (!entry || typeof entry !== 'object' || !Number.isInteger(entry.number) || typeof entry.name !== 'string'
       || !PASS_STATES.includes(entry.state)) continue;
-    const times = [entry.rise_s, entry.set_s, entry.highest_s, entry.highest_deg, entry.rise_azimuth_deg,
-      entry.set_azimuth_deg];
+    const times = [entry.rise_s, entry.set_s, entry.takes_s, entry.highest_s, entry.highest_deg,
+      entry.rise_azimuth_deg, entry.set_azimuth_deg];
     if (!times.every(isFiniteNumber) || entry.set_s <= entry.rise_s) continue;
     passes.push({ number: entry.number, name: entry.name, radio: radioOf(entry.radio), riseS: entry.rise_s,
-      setS: entry.set_s, highestS: entry.highest_s, highestDeg: entry.highest_deg,
+      setS: entry.set_s, takesS: entry.takes_s, highestS: entry.highest_s, highestDeg: entry.highest_deg,
       riseAzimuthDeg: entry.rise_azimuth_deg, setAzimuthDeg: entry.set_azimuth_deg, imaging: entry.imaging === true,
       frequencyHz: hzOf(entry.frequency_hz), recordAudio: entry.record_audio === true, state: entry.state,
       why: PASS_WHYS.includes(entry.why) ? entry.why : null,
