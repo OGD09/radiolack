@@ -6,7 +6,9 @@ types.
 Each channel within the span comes at twice its bandwidth (the core's
 ``channels``, each at its own rate), and ``lora_phy.Receiver`` finds its
 frames, every spreading factor from 7 to 12 on a known channel, the one
-typed on the free channel; a payload whose CRC fails is dropped there. The
+typed on the free channel; a payload whose CRC fails is dropped there, and a
+frame without one that lost samples cut (``Block.lost_s``). The receivers go
+on when a setting changes, with the frames under way. The
 frame's format shows in its sync word and its first bytes
 (``format_of``):
 
@@ -104,6 +106,7 @@ STATION_S = 3600.0              # a station leaves an hour after its latest fram
 MESSAGES = 1_000
 KEPT_RAW = 1_000                # the raw frames' settings whose counts it keeps, at most
 IDLE_S = 10.0                   # a channel without samples for this long starts again
+EXACT_S = 1e-3                  # a recording's block farther than this from the previous one's end follows a hole
 MAX_ADDRESSES = 10              # a packet's, as AX.25's: a destination, a source and eight digipeaters
 _ADDRESS = re.compile(r"([A-Z0-9]{1,9}(?:-[A-Z0-9]{1,2})?)(\*?)")
 _SSID = re.compile(r"([A-Z0-9]+)-([1-9]|1[0-5])")
@@ -391,12 +394,12 @@ def _raw_key(place_hz: float, frame: Frame) -> str:
     return f"{place_hz / 1e6:.6f} MHz SF{frame.spreading} {frame.bandwidth_hz / 1e3:g} kHz 0x{frame.sync_word:02X}"
 
 
+@dataclass
 class _Listening:
     """A channel's receiver and when its latest samples came."""
 
-    def __init__(self, receiver: Receiver) -> None:
-        self.receiver = receiver
-        self.last_s = 0.0
+    receiver: Receiver
+    last_s: float
 
 
 class LoraDecoder:
@@ -421,7 +424,9 @@ class LoraDecoder:
         """Keep what ``previous``, the decoder that new settings or a new
         rate replaced while the plugin runs, knew of the stations, of
         Meshtastic's nodes, of LoRaWAN's devices and of the raw frames'
-        counts."""
+        counts, and its channels' receivers, with the frames under way:
+        those that the new settings do not change go on (``_listen``)."""
+        self._listening = previous._listening
         self._stations = previous._stations
         self._nodes = previous._nodes
         self._devices = previous._devices
@@ -432,7 +437,13 @@ class LoraDecoder:
         self._last_s = block.time_s
         if isinstance(block.keys, Keys):
             self._keys = block.keys
-        frames = self._listen(block.channel, block.rate_hz * block.rate_scale, block.time_s).process(block.samples)
+        begun_s = block.time_s - len(block.samples) / block.rate_hz
+        listening = self._listen(block.channel, block.rate_hz * block.rate_scale, begun_s)
+        lost_s = block.lost_s
+        if block.recorded and abs(begun_s - listening.last_s) > EXACT_S:        # its times alone tell its holes
+            lost_s = max(begun_s - listening.last_s, EXACT_S)
+        listening.last_s = block.time_s
+        frames = listening.receiver.process(block.samples, lost_s)
         output = Output()
         for frame in frames:
             self._read(block.channel, frame, block.time_s, output)
@@ -442,33 +453,32 @@ class LoraDecoder:
         return output if frames else None
 
     def finish(self) -> Output | None:
-        """The frames that its receivers still hold, whole."""
+        """The frames received whole that its receivers still hold; they
+        go on with the others in the decoder that carries them."""
         output, found = Output(), False
         for (channel_input, *_), listening in self._listening.items():
             for frame in listening.receiver.finish():
                 self._read(channel_input, frame, self._last_s, output)
                 found = True
-        self._listening.clear()
         return output if found else None
 
-    def _listen(self, taken: ChannelInput, rate_hz: float, now_s: float) -> Receiver:
+    def _listen(self, taken: ChannelInput, rate_hz: float, now_s: float) -> _Listening:
         """The channel's receiver, made again after a rest, its samples
-        then apart from those it holds; the others at rest let go."""
-        bandwidth_hz = taken.rate_hz / OVERSAMPLING
-        key = (taken, rate_hz)
+        then apart from those it holds, and where another is needed; the
+        others at rest let go."""
+        spreading: Sequence[int] = SPREADING_FACTORS
+        if taken.label == FREE_LABEL and self._free is not None:
+            spreading = (self._free[2],)
+        inverted = self._wan and taken.label in (FORMAT_NAMES[LORAWAN], FREE_LABEL)
+        key = (taken, rate_hz, spreading, inverted)
         for each, listening in list(self._listening.items()):
             if now_s - listening.last_s > IDLE_S or (each[0] == taken and each != key):
                 del self._listening[each]
         if key not in self._listening:
-            spreading: Sequence[int] = SPREADING_FACTORS
-            if taken.label == FREE_LABEL and self._free is not None:
-                spreading = (self._free[2],)
-            inverted = self._wan and taken.label in (FORMAT_NAMES[LORAWAN], FREE_LABEL)
-            self._listening[key] = _Listening(Receiver(bandwidth_hz, taken.frequency_hz, spreading=spreading,
-                                                       inverted=inverted, rate_hz=rate_hz))
-        listening = self._listening[key]
-        listening.last_s = now_s
-        return listening.receiver
+            self._listening[key] = _Listening(Receiver(
+                taken.rate_hz / OVERSAMPLING, taken.frequency_hz, spreading=spreading, inverted=inverted,
+                rate_hz=rate_hz), now_s)
+        return self._listening[key]
 
     def _is_free(self, taken: ChannelInput, frame: Frame) -> bool:
         """Whether a frame came on the free channel, a known one's place

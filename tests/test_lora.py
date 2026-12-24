@@ -408,6 +408,63 @@ class DecoderTest(unittest.TestCase):
         self.assertEqual(list(output.entities), ["Q0AAA"])
         self.assertIsNone(decoder.finish())
 
+    def test_a_setting_changed_during_a_frame_leaves_it_whole(self) -> None:
+        # The core makes the decoder again at each change, and its channels' filters where the channels differ.
+        sent = lora_modulator.Transmission(APRS_PREFIX + b"Q0AAA>APLRT1:>At sea, well off any coast", 9, 0.1, 10.0)
+        scene = lora_modulator.Scene((sent,), sent.end_s + 0.3, 4, self.RATE_HZ, (BAND_HZ - self.CENTRE_HZ,))
+        changes = ({"meshtastic_default": True}, {"band": "868"}, {"meshtastic": True}, FREE_SETTINGS, {"lorawan": True})
+        size = 16_384
+        run = PluginRun(PLUGIN, settings(), Changes(), queue_s=60.0, plan=lambda: PLAN)
+        self.addCleanup(run.join)
+        self.addCleanup(run.stop)
+        given, turns = settings(), {round((0.1 + share * sent.seconds) * self.RATE_HZ / size): change
+                                    for share, change in zip((0.1, 0.3, 0.5, 0.7, 0.9), changes)}
+        self.assertEqual(len(turns), len(changes))
+        for number, samples in enumerate(scene.blocks(size)):
+            if number in turns:
+                eventually(lambda: not run._queue)
+                given = {**given, **turns[number]}
+                run.configure(given)
+            run.feed(samples, self.RATE_HZ, self.CENTRE_HZ, 1000.0 + (number + 1) * size / self.RATE_HZ)
+        eventually(lambda: not run._queue and run.results.since(0)[1])
+        run.stop()
+        run.join()
+        self.assertEqual([message["fields"]["frame"] for message in run.results.since(0)[1]],
+                         [sent.payload[len(APRS_PREFIX):].decode()])
+
+    def test_the_receivers_that_a_change_does_not_touch_go_on(self) -> None:
+        wan = lora.channel(868_100_000.0, 125_000.0, "LoRaWAN")
+        first = LoraDecoder(self.RATE_HZ, settings(**FREE_SETTINGS, lorawan=True))
+        before = {each: first._listen(each, 250_000.0, 0.0) for each in (KNOWN, FREE, wan)}
+        for change, changed in (({"meshtastic": True}, []), ({"free_spreading": "9"}, [FREE]),
+                                ({"lorawan": False}, [FREE, wan])):     # which seeks the inverted chirps no more
+            with self.subTest(change=change):
+                second = LoraDecoder(self.RATE_HZ, settings(**{**FREE_SETTINGS, "lorawan": True, **change}))
+                second.carry(first)
+                second._listening = dict(second._listening)             # each change apart from the others
+                after = {each: second._listen(each, 250_000.0, 0.1) for each in before}
+                self.assertEqual([each for each in before if after[each] is not before[each]], changed)
+
+    def test_a_frame_without_a_crc_that_a_loss_cuts_is_left_out(self) -> None:
+        sent = lora_modulator.Transmission(APRS_PREFIX + b"Q0AAA>APLRT1:>At sea", 9, 0.1, 10.0, with_crc=False)
+        samples = np.concatenate(list(lora_modulator.Scene((sent,), sent.end_s + 0.2, 4, 250_000.0).blocks(8_192)))
+        cut, lost = round((0.1 + 0.6 * sent.seconds) * 250_000), 5_000
+
+        def says(resumed: int, lost_s: float = 0.0, late_s: float = 0.0, recorded: bool = False) -> list[str]:
+            """What a decoder says of the samples to ``cut``, then of those from ``resumed`` on."""
+            decoder, said = LoraDecoder(self.RATE_HZ, settings()), []
+            for part, end, each_s in ((samples[:cut], cut, 0.0), (samples[resumed:], len(samples), lost_s)):
+                output = decoder.process(Block(part, 250_000.0, BAND_HZ, 50.0 + end / 250_000 + (late_s if end > cut else 0.0),
+                                               channel=KNOWN, lost_s=each_s, recorded=recorded))
+                said += [] if output is None else [message["says"] for message in output.messages]
+            return said
+
+        whole = ["Status: At sea (no CRC)"]
+        self.assertEqual((says(cut), says(cut + lost, lost_s=lost / 250_000)), (whole, []))
+        # A recording's holes show by its blocks' times alone, which its file rounds to the millisecond.
+        self.assertEqual((says(cut, late_s=9e-4, recorded=True), says(cut + lost, recorded=True)), (whole, []))
+        self.assertEqual(says(cut, late_s=-0.5, recorded=True), [])         # times that go back tell nothing sure
+
 
 if __name__ == "__main__":
     unittest.main()

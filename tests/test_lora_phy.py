@@ -15,6 +15,7 @@ from tests import lora_modulator
 from tests.lora_modulator import Scene, Transmission
 
 CARRIER_HZ = 868_300_000.0
+APRS_HZ = 433_775_000.0
 
 
 def receive(scene: Scene, receiver: Receiver, block: int = 8_333) -> list[Frame]:
@@ -141,6 +142,19 @@ class ReceiverTest(unittest.TestCase):
         # What the longest symbols' search looks back on, and no more.
         self.assertLess(len(receiver._paths[0].held), 2 * 20 * 4_096)
 
+    def test_the_room_of_a_long_frame_is_given_back(self):
+        sent, = in_a_row(Transmission(bytes(255), 10, 0, 10.0, rate=4)).transmissions
+        receiver = Receiver(125_000, CARRIER_HZ, spreading=(10,))
+        path = receiver._paths[0]
+        got = [frame for block in Scene((sent,), sent.end_s + 0.2, 1, 250_000).blocks(8_333)
+               for frame in receiver.process(block)]
+        self.assertEqual([frame.payload for frame in got], [sent.payload])
+        self.assertGreater(len(path._store), 4 * lora_phy.LEAST_STORE)
+        noise = np.random.default_rng(4).standard_normal(2 * 8_333, np.float32).view(np.complex64)
+        for _ in range(250):
+            receiver.process(noise)
+        self.assertEqual(len(path._store), lora_phy.LEAST_STORE)
+
     def test_a_payload_wrong_is_dropped_and_counted(self):
         frame = Transmission(b"to be spoilt, a payload long enough", 7, 0, 20.0)
         scene = in_a_row(frame)
@@ -164,6 +178,141 @@ class ReceiverTest(unittest.TestCase):
                     self.assertEqual(receiver.process(samples[:1]), [])
                     self.assertEqual(receiver.process(samples[:0]), [])
                     self.assertEqual(receiver.finish(), [])
+
+
+class ClockTest(unittest.TestCase):
+    """A sender's clock is off by what its carrier is, both from one
+    crystal, or not: a carrier trimmed, a channel typed beside its
+    frequency."""
+
+    def received(self, sent: Transmission) -> list[Frame]:
+        scene = Scene((replace(sent, start_s=0.1, carrier_hz=APRS_HZ),), 0.2 + sent.seconds, 5, 250_000)
+        return receive(scene, Receiver(125_000, APRS_HZ, spreading=(sent.spreading,)))
+
+    def test_apart(self):
+        for spreading, snr_db in ((9, -9.0), (10, -11.0), (12, -16.0)):     # 3.5 dB above the datasheet's limits
+            for ppm, shift_hz in ((0.0, 7_500.0), (0.0, -7_500.0), (20.0, -20e-6 * APRS_HZ), (-15.0, 3_000.0)):
+                with self.subTest(spreading=spreading, ppm=ppm, shift_hz=shift_hz):
+                    sent = Transmission(bytes(range(60)), spreading, 0, snr_db, ppm=ppm, shift_hz=shift_hz)
+                    frame, = self.received(sent)
+                    self.assertEqual((frame.payload, frame.crc_passed), (sent.payload, True))
+                    self.assertAlmostEqual(frame.offset_hz, shift_hz + ppm * 1e-6 * APRS_HZ, delta=30)
+
+    def test_apart_without_a_crc(self):
+        # Nothing tells which reading is right but how sure each is.
+        for shift_hz in (0.0, 7_500.0):
+            with self.subTest(shift_hz=shift_hz):
+                sent = Transmission(bytes(range(60)), 10, 0, -9.0, shift_hz=shift_hz, with_crc=False, ppm=2.0)
+                frame, = self.received(sent)
+                self.assertEqual((frame.payload, frame.crc_passed), (sent.payload, None))
+
+    def test_from_one_crystal_up_to_the_offset_that_the_search_reaches(self):
+        # 13% of the bandwidth: 37 ppm at 433.775 MHz.
+        for ppm, found in ((36.0, 1), (-36.0, 1), (45.0, 0)):
+            with self.subTest(ppm=ppm):
+                self.assertEqual(len(self.received(Transmission(bytes(60), 10, 0, 0.0, ppm=ppm))), found)
+
+
+class CutTest(unittest.TestCase):
+    """Frames that a loss, or the samples' end, cuts."""
+
+    RATE_HZ = 250_000
+    BLOCK = 4_096
+
+    def fed(self, receiver: Receiver, samples: np.ndarray, *lost: tuple[int, int], within: int = 0,
+            told: bool = True) -> list[Frame]:
+        """What a receiver returns of ``samples``, a block at a time, less
+        those from a place to another of each of ``lost``, in order, which
+        the block that follows tells, or not; the loss lies ``within`` that
+        block, this far from its start."""
+        got, first, missing = [], 0, 0
+        for start, end in (*lost, (len(samples), len(samples))):
+            for place in range(first, start - within, self.BLOCK):
+                part = samples[place:min(place + self.BLOCK, start - within)]
+                got += receiver.process(part, missing / self.RATE_HZ if told else 0.0)
+                missing = 0
+            if end > start:
+                samples = np.concatenate((samples[:end - within], samples[start - within:start], samples[end:]))
+            first, missing = end - within, end - start
+        return got
+
+    def frame(self, spreading: int = 9, with_crc: bool = True) -> tuple[np.ndarray, Transmission]:
+        """A frame's samples, a tenth of a second before it and after it."""
+        sent = Transmission(bytes(range(60)), spreading, 0.1, 10.0, rate=4, with_crc=with_crc, carrier_hz=CARRIER_HZ)
+        scene = Scene((sent,), sent.end_s + 0.1, 5, self.RATE_HZ)
+        return np.concatenate(list(scene.blocks(self.BLOCK))), sent
+
+    def at(self, sent: Transmission, share: float) -> int:
+        """The sample at a share of a frame's length."""
+        return round((sent.start_s + share * sent.seconds) * self.RATE_HZ)
+
+    def test_without_a_crc_one_that_a_loss_cuts_is_left_out(self):
+        samples, sent = self.frame(with_crc=False)
+        wrong = []
+        for share in (0.2, 0.4, 0.6, 0.8, 0.95):
+            lost = self.at(sent, share), self.at(sent, share) + 8_192
+            for within in (0, 700, self.BLOCK - 1):         # a source's overflow lies anywhere in its block
+                with self.subTest(share=share, within=within):
+                    receiver = Receiver(125_000, CARRIER_HZ)
+                    self.assertEqual(self.fed(receiver, samples, lost, within=within) + receiver.finish(), [])
+            wrong += self.fed(Receiver(125_000, CARRIER_HZ), samples, lost, told=False)
+        self.assertGreater(len(wrong), 0)                   # wrong bytes, which nothing else tells
+        self.assertNotIn(sent.payload, [frame.payload for frame in wrong])
+
+    def test_without_a_crc_a_loss_beside_it_changes_nothing(self):
+        samples, sent = self.frame(with_crc=False)
+        before, after = (2_000, 9_000), (self.at(sent, 1.0) + 2_000, self.at(sent, 1.0) + 9_000)
+        for lost in ([before], [after], [before, after]):
+            with self.subTest(lost=lost):
+                receiver = Receiver(125_000, CARRIER_HZ)
+                got = self.fed(receiver, samples, *lost) + receiver.finish()
+                self.assertEqual([frame.payload for frame in got], [sent.payload])
+
+    def test_with_a_crc_one_that_a_short_loss_cuts_still_comes(self):
+        # The symbols after it keep their places, and 4/8's code makes up for the few that miss.
+        samples, sent = self.frame()
+        for share in (0.2, 0.4, 0.6, 0.8, 0.95):
+            for count in (1, 300, 1_024):                   # up to a symbol's length
+                with self.subTest(share=share, count=count):
+                    lost = self.at(sent, share), self.at(sent, share) + count
+                    got = self.fed(Receiver(125_000, CARRIER_HZ), samples, lost)
+                    self.assertEqual([(frame.payload, frame.crc_passed) for frame in got], [(sent.payload, True)])
+
+    def test_with_a_crc_one_that_a_long_loss_cuts_is_dropped_uncounted(self):
+        # ``failed`` measures the decoder, not the computer; and the next frame comes.
+        samples, sent = self.frame()
+        start = self.at(sent, 0.5)
+        receiver = Receiver(125_000, CARRIER_HZ)
+        got = self.fed(receiver, np.concatenate((samples, samples)), (start, start + 20_000))
+        self.assertEqual(([frame.payload for frame in got], receiver.failed), ([sent.payload], 0))
+
+    def test_losses_one_after_another_are_kept_as_one(self):
+        receiver = Receiver(125_000, CARRIER_HZ, inverted=True)
+        for _ in range(50):
+            receiver.process(np.zeros(self.BLOCK, np.complex64), 10.0)
+        self.assertEqual([len(path._cuts) for path in receiver._paths], [1, 1])
+        for _ in range(100):
+            receiver.process(np.zeros(self.BLOCK, np.complex64))
+        self.assertEqual([len(path._cuts) for path in receiver._paths], [0, 0])     # nothing left to cut
+
+    def test_the_samples_end_leaves_out_a_frame_without_a_crc_that_goes_on(self):
+        samples, sent = self.frame(with_crc=False)
+        for share, found in ((0.5, 0), (0.8, 0), (0.97, 0), (1.0, 1)):
+            with self.subTest(share=share):
+                receiver = Receiver(125_000, CARRIER_HZ)
+                receiver.process(samples[:self.at(sent, share) + 8])
+                self.assertEqual([frame.payload for frame in receiver.finish()], [sent.payload] * found)
+
+    def test_after_finish_a_receiver_goes_on_and_gives_nothing_twice(self):
+        # As a setting changed asks of it, wherever the frame is.
+        for with_crc in (True, False):
+            samples, sent = self.frame(7, with_crc)
+            for share in np.arange(-0.2, 1.4, 0.1).tolist():
+                with self.subTest(with_crc=with_crc, share=share):
+                    receiver, cut = Receiver(125_000, CARRIER_HZ), self.at(sent, share)
+                    got = [*receiver.process(samples[:cut]), *receiver.finish(), *receiver.finish()]
+                    got += [*receiver.process(samples[cut:]), *receiver.finish()]
+                    self.assertEqual([frame.payload for frame in got], [sent.payload])
 
 
 if __name__ == "__main__":
