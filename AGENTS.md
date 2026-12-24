@@ -2166,7 +2166,8 @@ the history under the tag `v0.1.0`.
   MIC computed step by step from RFC 4493 (`wan_frame`,
   `wan_join_request`, `wan_join_accept`, `cmac`, `wan`, `wan_joined`),
   which `tests/test_lorawan.py` reads and the `lora-wan` and
-  `lora-wan-join` devices serve at 868.1 MHz. `tests/test_lora_outputs.py`
+  `lora-wan-join` devices serve at 868.1 MHz; lora-packet's published
+  examples check both there (`PublishedTest`). `tests/test_lora_outputs.py`
   reads its journal's lines and its outputs back.
   `tests/drm_modulator.py` is DRM's test
   transmitter, written apart from the decoder: robustness modes A to D
