@@ -763,8 +763,11 @@ receivers hear into data.
    requests merged from 2026-12-20 to 2026-12-22 (#349 to #356, #358
    to #362 and #364), FT4 received in the same plugin, named FT8, FT4
    and WSPR, and its QSO greyed too ([`plugins.md`](plugins.md), Where
-   FT8 and WSPR stands); then LoRa, designed on 2026-12-23 (see
-   Decisions), its spike's three rules passed the same day. The map's online
+   FT8 and WSPR stands), released in 0.48.0; then LoRa, designed on
+   2026-12-23 (see Decisions), its spike's three rules passed the same
+   day, its pull requests merged the same day too (#366 to #379) and
+   released in 0.49.0, LoRa APRS's transmission built and greyed
+   ([`plugins.md`](plugins.md), Where LoRa stands). The map's online
    tiles, brought forward, are done (0.33.0, and the satellite
    background in 0.37.1).
 
