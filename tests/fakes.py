@@ -245,7 +245,9 @@ class FakeRtlTcp:
     clock, each chunk when its first sample is due, rather than a chunk
     every ``interval_s``, for a sky whose signals keep to the clock, such as
     FT8's slots of UTC (the FT8 test modulator's ``Band``); a stream that
-    falls more than a second behind goes on from the clock's time.
+    falls more than a second behind goes on from the clock's time. The
+    sky's time is then the computer's monotonic clock's, which goes on
+    between two connections and over what such a stream skips.
     """
 
     def __init__(self, *, port: int = 0, magic: bytes = b"RTL0", tuner_type: int = 5,
@@ -286,7 +288,7 @@ class FakeRtlTcp:
         self._server: asyncio.Server | None = None
         self._rng = np.random.default_rng(7)
         self._sent = 0                  # carrier samples made so far, for their phases
-        self._time_s = 0.0              # how long they last, at the rates they came at
+        self._time_s = 0.0              # how long they last, at the rates they came at, or paced, the clock's time
 
     @property
     def open_connections(self) -> int:
@@ -366,6 +368,8 @@ class FakeRtlTcp:
         rest, offset = header[5:], 0
         stream = b""        # carrier samples made and not sent yet
         due_s = time.monotonic()        # paced: when the next chunk's first sample is due
+        if self.paced:
+            self._time_s = due_s
         for size in itertools.chain([self.chunk_bytes + 1], itertools.repeat(self.chunk_bytes)):
             data = b""
             if self.sending and self.carriers is not None:
@@ -384,7 +388,11 @@ class FakeRtlTcp:
             if not self.paced:
                 await asyncio.sleep(self.interval_s)
                 continue
-            due_s = max(due_s + size / 2 / self.sample_rate_hz, time.monotonic() - 1.0)
+            due_s += size / 2 / self.sample_rate_hz
+            skipped_s = time.monotonic() - 1.0 - due_s
+            if skipped_s > 0:
+                due_s += skipped_s
+                self._time_s += skipped_s
             await asyncio.sleep(max(0.0, due_s - time.monotonic()))
 
     def _carrier_samples(self, count: int) -> bytes:
