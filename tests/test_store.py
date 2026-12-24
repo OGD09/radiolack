@@ -5,11 +5,12 @@ import json
 import os
 import stat
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from radiolack.store import BOOKMARKS_FILE, FORMAT_VERSION, SETTINGS_FILE, Store, settings_dir
+from radiolack.store import BOOKMARKS_FILE, FORMAT_VERSION, KEYS_FILE, SETTINGS_FILE, Store, settings_dir
 
 
 class SettingsDirTest(unittest.TestCase):
@@ -110,6 +111,85 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(os.listdir(self.directory), [SETTINGS_FILE])
         self.assertEqual(Store(self.directory).load(SETTINGS_FILE), {"interface": {"volume": 1}})
         self.assertEqual(self.store.problem, "settings.json cannot be saved: No space left on device.")
+
+    def cut_short(self) -> Path:
+        """The temporary file of a write cut short."""
+        before = set(os.listdir(self.directory))
+        with mock.patch("radiolack.store.os.replace", side_effect=OSError(5, "Input/output error")), \
+                mock.patch("radiolack.store.os.unlink"):
+            self.assertFalse(Store(self.directory).save(KEYS_FILE, {"keys": []}))
+        temporary, = set(os.listdir(self.directory)) - before
+        return self.directory / temporary
+
+    def aged(self, path: Path, age_s: float) -> Path:
+        written_s = time.time() - age_s
+        os.utime(path, (written_s, written_s), follow_symlinks=False)
+        return path
+
+    def test_old_temporary_files_are_cleaned_up_at_the_start_and_after_a_write(self):
+        self.write(KEYS_FILE, json.dumps({"version": 1, "keys": []}))
+        for clean_up in (lambda: self.assertEqual(Store(self.directory).load(KEYS_FILE), {"keys": []}),
+                         lambda: self.assertTrue(self.store.save(KEYS_FILE, {"keys": []}))):
+            old, ahead = self.aged(self.cut_short(), 120), self.aged(self.cut_short(), -3600)     # the clock went back
+            recent = self.cut_short()       # another Radiolack may be writing it
+            clean_up()
+            self.assertEqual((old.exists(), ahead.exists(), recent.exists()), (False, False, True))
+            recent.unlink()
+        self.assertEqual(os.listdir(self.directory), [KEYS_FILE])
+
+    def test_the_cleaning_up_touches_no_other_file(self):
+        self.directory.mkdir()
+        name = self.cut_short().name
+        (self.directory / name).unlink()
+        others = [f"{name}.bak", name.lstrip("."), f".{KEYS_FILE}.tmp", f".{KEYS_FILE}.ABCD1234.tmp",
+                  name.replace(KEYS_FILE, SETTINGS_FILE), f"{KEYS_FILE}.invalid-20261224-120000"]
+        for other in others:
+            self.aged(self.write(other, "{}"), 120)
+        folder, link = self.directory / f".{KEYS_FILE}.folder__.tmp", self.directory / f".{KEYS_FILE}.link____.tmp"
+        folder.mkdir()
+        link.symlink_to(self.directory / others[0])
+        for path in (folder, link):
+            self.aged(path, 120)
+        self.assertEqual(self.store.load(KEYS_FILE), {})
+        self.assertEqual(self.store.load(SETTINGS_FILE), {})
+        self.assertEqual(sorted(os.listdir(self.directory)), sorted([*others, folder.name, link.name]))
+
+    def test_a_folder_that_cannot_be_cleaned_up_still_loads(self):
+        self.write(KEYS_FILE, json.dumps({"version": 1, "keys": []}))
+        old = [self.aged(self.cut_short(), 120) for _ in range(2)]
+        with mock.patch("radiolack.store.Path.unlink", side_effect=PermissionError(13, "Permission denied")), \
+                self.assertLogs("radiolack.store", "WARNING") as logged:
+            self.assertEqual(self.store.load(KEYS_FILE), {"keys": []})
+        self.assertEqual([record.getMessage() for record in logged.records],
+                         ["the settings folder cannot be cleaned up: Permission denied"] * 2)
+        with mock.patch("radiolack.store.Path.unlink", side_effect=FileNotFoundError(2, "No such file or directory")), \
+                self.assertNoLogs("radiolack.store", "WARNING"):      # another Radiolack did it first
+            self.assertEqual(self.store.load(KEYS_FILE), {"keys": []})
+        self.assertTrue(all(path.exists() for path in old))
+        self.assertTrue(self.store.saving)
+
+    @unittest.skipIf(os.name != "posix", "file permissions")
+    def test_a_file_that_others_may_read_becomes_the_users_alone(self):
+        for text, kept in ((json.dumps({"version": 1, "receivers": {}}), SETTINGS_FILE), ("{not json", None),
+                           (json.dumps({"version": FORMAT_VERSION + 1}), SETTINGS_FILE)):
+            with self.subTest(text=text):
+                path = self.write(SETTINGS_FILE, text)
+                path.chmod(0o644)
+                Store(self.directory).load(SETTINGS_FILE)
+                read, = [path] if kept else self.directory.glob(f"{SETTINGS_FILE}.invalid-*")
+                self.assertEqual((stat.S_IMODE(read.stat().st_mode), read.read_text(encoding="utf-8")), (0o600, text))
+        path.chmod(0o400)       # the user's own choice stays
+        Store(self.directory).load(SETTINGS_FILE)
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o400)
+
+    @unittest.skipIf(os.name != "posix", "file permissions")
+    def test_a_file_whose_permissions_cannot_change_is_read(self):
+        self.write(SETTINGS_FILE, json.dumps({"version": 1, "receivers": {}})).chmod(0o644)
+        refused = PermissionError(1, "Operation not permitted")
+        with mock.patch("radiolack.store.os.fchmod", side_effect=refused) as change:
+            self.assertEqual(self.store.load(SETTINGS_FILE), {"receivers": {}})
+        change.assert_called_once()
+        self.assertEqual((self.store.saving, self.store.problem), (True, ""))
 
     def test_shows_a_folder_in_the_home_folder_from_there(self):
         with mock.patch("radiolack.store.Path.home", return_value=self.root):
