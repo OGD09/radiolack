@@ -238,6 +238,8 @@ begins, with 0.0. What a decoder does with a loss is its own:
 
 FT8, FT4 and WSPR's, the first to use it, does the last
 ([Where FT8 and WSPR's audit stands](#where-ft8-and-wsprs-audit-stands-2026-12-24)),
+as does SSTV's
+([Where SSTV's lost audio stands](#where-sstvs-lost-audio-stands-2026-12-24)),
 LoRa's the last two
 ([Where LoRa's audit stands](#where-loras-audit-stands-2026-12-24)), and
 Meteor-M's writes the silence in its pass's file, up to the 18 s that the
@@ -3003,7 +3005,8 @@ Taken with the owner, in this order:
 - **What it never does**: it touches neither the VFO nor the squelch.
   In NFM, the info line says when the VFO's squelch cuts the audio
   during an image (since the plugins' audit, SSTV-03: "squelch cut the
-  audio for 0.6 s").
+  audio for 0.6 s"); in every mode, how much audio was lost during it
+  ("0.5 s of audio lost").
 
 ### SSTV's images
 
@@ -3375,6 +3378,34 @@ the owner's request the same day:
   of a second at once, half a second ahead of push to talk's clock,
   rather than whole, which took 650 MB at 96 kS/s for Robot 36; behind
   the gate.
+
+### Where SSTV's lost audio stands (2026-12-24)
+
+Audio lost during an image, 33 ms of it even, cut the image in two: the
+lines after the loss came too soon, eight went by without their pulse,
+and the rest became a second image, found by its pulses and begun at the
+wrong row. Now the image goes on:
+
+- **Silence in its place**: the decoder hears as silence what
+  `Block.lost_s` says is missing ([Lost samples](#lost-samples-2026-12-24)),
+  14 s at most (`KEEP_S`), beyond which nothing heard before counts. The
+  lines after it keep their place, and the images their time.
+- **The pulses after it sought wider**: the clock tells some losses some
+  tens of milliseconds off, as a SoapySDR device's overflow, and 10 ms
+  were enough to cut the image all the same. After any loss, told as one
+  sample even, each pulse is sought within 50 ms, or a third of a line,
+  until two lie as far from the fit, within 1.5 ms: the pulses before the
+  loss then move by as much. One alone, as noise gives at times, moves
+  nothing.
+- **What it gives**, on the test modulator's images at 30, 10 and 6 dB
+  of S/N in 3 kHz, 33 ms to 1 s lost, told up to 45 ms off: the image
+  whole, the rows of the loss alone white, the others as straight as
+  without it.
+- **Eight lines lost end the image** (1.2 s in Robot 36, 3.6 s in Martin
+  1), as a transmitter that stops does: what came before is kept,
+  incomplete, and the rest comes as an image found by its pulses.
+- **The loss said** apart from the squelch's cut: `Image.lost_s`, "0.5 s
+  of audio lost" in the info line.
 
 ### SSTV's tests
 
@@ -6659,8 +6690,8 @@ APRS's tab carried over.
 - **The map first**, Stations | Journal under it, the selected station's
   details at the map's foot.
 - **A line under the head**: each mode's slot with its progress and
-  the seconds left, and the clock's offset, "Clock +0.4 s on 31
-  signals", in amber with "set the computer's time" beyond 2 s; while no
+  the seconds left, and the clock's offset, "Clock +0.4 s on 12
+  stations", in amber with "set the computer's time" beyond 2 s; while no
   frequency lies within the span, what to do instead.
 - **In the whole window**: the map at the left, Journal | Stations at
   the right.
@@ -6973,7 +7004,10 @@ Taken with the owner after the spike, one question at a time:
   `dt_s` is its start against the slot by the computer's clock; their
   median over the latest two minutes, once five came, moves the next
   slots (`Ft8Decoder.offset_s`), which no core change needed, the tab of
-  4b showing it from the messages. A message per decode, its line as
+  4b showing it from the messages; each slot's cut and the median have
+  changed since
+  ([Where FT8 and WSPR's audit stands](#where-ft8-and-wsprs-audit-stands-2026-12-24)).
+  A message per decode, its line as
   WSJT-X's band activity or wsprd's spots; an entity per call sign, its
   sender, kept an hour, with its band, its count of decodes, counted on
   through new settings, and, from its locator, its position, distance
@@ -7000,7 +7034,7 @@ Taken with the owner after the spike, one question at a time:
   (`plugins.js`'s `tableColumns`). `web/ft8tab.js` gives the line under
   the head, `#pane-slots`: each mode decoded, its slot of UTC, its share
   gone and the seconds left, then the clock, the median of the latest
-  two minutes' `dt_s`, as the plugin's, "Clock +0.4 s on 31 signals",
+  two minutes' `dt_s`, as the plugin's, "Clock +0.4 s on 12 stations",
   amber beyond 2 s, "corrected · set the computer's time", or, on its
   channels with none within the span, what to do; the head names the
   frequencies within the span, "FT8 14.074 · WSPR 14.0956 MHz"; and the
@@ -7208,6 +7242,59 @@ The plugin's audit found seventeen points. Fixed so far:
   either after the computer was held up for 0.55 to 2 s; both now find
   the 20 after any loss up to 1 s and any hold-up up to 2 s, live and
   from a recording.
+- **Slots whose audio stops** (FT8-07). A slot was decoded with 2.5 s of
+  audio after its signals' end, the margin of its search, and lost
+  without it. Once audio ended 2 s ago (`LATE_S`), as when the receiver
+  hops to another band, or with the recording that it comes from, the
+  slots whose signals are over are decoded, silence in place of the
+  rest: a recording's last FT8 slot from 13.2 s after its start rather
+  than 15.7 s, and WSPR's beacons of the band that the hopping leaves
+  with a clock 2.4 s ahead, where they were lost from 1.8 s. Its limits:
+  on a recording, new settings within those last 2.5 s, or, on a
+  receiver, a computer held up for more than 2 s then, put silence there
+  too, which may cost the stations that started more than a second late.
+- **The VFO's slots** (FT8-08). Listen's The VFO kept an audio for each
+  frequency, to the hertz, and each set of modes: moving the VFO by 1 Hz
+  or ticking a mode lost the slot under way, and Follow, which moves the
+  VFO ten times a second, every message of a satellite's pass. One audio
+  now goes on, whatever the modes ticked, while the VFO moves by 50 Hz
+  at once at most (`VFO_MOVE_HZ`); a message's dial is the VFO's in the
+  middle of its slot's signals.
+- **The clock's offset** (FT8-16) was the median of the latest two
+  minutes' messages, five at least: a station heard in every slot could
+  set it alone, and once the computer's clock was set right, the
+  messages dated by the old one kept their weight for minutes. It is
+  now the median of each station's latest, three stations at least
+  (`OFFSET_COUNT`), forgotten once the clock is set; the tab counts the
+  stations, "Clock +0.4 s on 12 stations".
+- **The SNR beside silence** (FT8-10) read up to 7 dB too high where
+  silence stood in place of a slot's missing audio, as in the first slot
+  after Start: the signal and the noise are now taken where there was
+  audio alone (`ft8.sounding`).
+- **What no station sends** (FT8-11). A false decode whose CRC passes by
+  chance gave a message, and a station: WSJT-X's own rules, read in its
+  `packjt77.f90` as facts, now refuse a call sign with a blank inside, a
+  CQ followed by R, a report, RRR, RR73 or 73, and a CQ from a call sign
+  known by its hash, and the call signs of what is refused are not kept.
+  A report field beyond +50 reads from -50 to -31 dB, as WSJT-X's; one
+  beyond that, which WSJT-X shows, is refused too.
+- **A sender known by 12 bits** (FT8-16). A nonstandard message gives
+  one of its two call signs by a hash of 12 bits, which others share: of
+  the call signs never heard, 2.7% fall on another once 100 are kept,
+  and 21% once 1,000 are. The message still names it between angle
+  brackets, as WSJT-X does, but it gives no station any more.
+- **Portugal's CQ call signs** (FT8-14), CQ7ABC and the like, were taken
+  for a CQ: the journal's Reply, and the greyed QSO's, answer a CQ alone
+  (`ft8_message.calls_cq`).
+- **WSJT-X (UDP)'s Status** (FT8-03) went at a mode's first message and
+  when its dial moved, not every 15 s. GridTracker leaves out the
+  messages of a WSJT-X whose Status it has not received: opened after
+  Radiolack, it showed nothing. A Status now follows each Heartbeat.
+- **The work** (FT8-16): keeping two minutes of audio cost 2.4% of a
+  core for each WSPR channel, and costs 0.15%, its blocks no longer
+  copied together at each one; the slots let go while the processor is
+  behind are logged as the core's queues log theirs. Left as it is: on a
+  paired device, the line of the slots follows that device's clock.
 - **Rates without FT8** (FT8-01): at 5, 7 and 8 MS/s the channels came
   0.8% off 12 kS/s, and the plugin waited; they now come at that rate
   ([Inputs](#inputs)).

@@ -850,7 +850,9 @@ the history under the tag `v0.1.0`.
   (`FskReader`), and `SstvDecoder`, a mode imposed or not, an image cut
   short kept incomplete, its `finish` too, the call sign sent after it
   attached (`Image.fsk_id`), the silent audio within its lines
-  (`Image.muted_s`), and the writer, behind the transmit gate
+  (`Image.muted_s`), the audio lost before a block heard as silence, its
+  seconds within the lines told (`Image.lost_s`) and the pulses after it
+  sought wider, and the writer, behind the transmit gate
   (plugins.md, Sending an image, greyed): `encode`, an image into
   SSTV's audio at any rate, its header, VIS, lines and FSK ID, B0
   first as MMSSTV sends it, continuous in phase; `sstvsend`, SSTV's transmit function, Send an
@@ -1240,13 +1242,16 @@ the history under the tag `v0.1.0`.
   matrix the one published with the QEX paper; `ft8_message`, the
   messages' 77 bits from ft8_lib's message.c, standard, nonstandard,
   free text and telemetry, the call signs heard kept by their hashes,
-  2,000 at most (`Hashes`), the others refused; `ft8`, a slot's audio
+  2,000 at most (`Hashes`), the others refused, and what no station
+  sends, by WSJT-X's rules, read in its packjt77.f90 as facts, and
+  whether a message calls CQ (`calls_cq`); `ft8`, a slot's audio
   at 12 kS/s, beginning `SEARCH_S` before its signals' start, into its
   messages: ft8_lib's waterfall, every half symbol and half tone, the
   Costas arrays' scores at every position at once, the soft bits from
   the tones' amplitudes, each message's tone 0, time against the slot's
   0.5 s and SNR in 2,500 Hz against its bins' noise while it is off the
-  air (`Decoder`, `Decode`), on a mode's layout (`Protocol`), FT8's by
+  air, the silence in place of missing audio left out (`sounding`)
+  (`Decoder`, `Decode`), on a mode's layout (`Protocol`), FT8's by
   default; `ft4`, FT4's spike (plugins.md, FT4's spike): FT4's layout
   ported from ft8_lib, 105 symbols of 48 ms, four Costas arrays of four,
   two bits a symbol and the paper's XOR sequence undone after the CRC,
@@ -1268,15 +1273,20 @@ the history under the tag `v0.1.0`.
   `WIDTH_HZ` wide centred `AUDIO_CENTRE_HZ` above the dial at 12 kS/s,
   labelled by its mode, or The VFO, its frequency the dial; each
   channel's USB audio kept against the clock (`_Stream`), what is
-  missing filled with silence, the blocks that come late moving nothing, each slot of
-  UTC, FT4's of 7.5 s (`SLOTS`), cut once whole and decoded in a thread
+  missing filled with silence, the blocks that come late moving nothing,
+  the VFO's going on as the VFO moves by `VFO_MOVE_HZ` at once at most, each slot of
+  UTC, FT4's of 7.5 s (`SLOTS`), cut once whole, or, the audio ended
+  `LATE_S` ago, once its signals are over, silence in place of the rest,
+  and decoded in a thread
   of its own, FT4's by `ft4.Decoder` on FT8's call signs heard, `MAX_WAITING`
   waiting at most (`_Work`), a recording's at once; each message's
-  `dt_s` against the slot by the clock, their median over `OFFSET_S`,
-  once `OFFSET_COUNT` came, moving the next slots
+  `dt_s` against the slot by the clock, the median of each station's
+  latest over `OFFSET_S`, once `OFFSET_COUNT` stations are heard, moving
+  the next slots, forgotten once the clock is set
   (`Ft8Decoder.offset_s`); a message per decode, its line as WSJT-X
   writes its band activity, FT4's with its `+`, or wsprd its spots (`ft8_line`,
-  `wspr_line`), and an entity per sender's call sign (`sender`), kept
+  `wspr_line`), and an entity per sender's call sign (`sender`), none
+  for one known by 12 bits of its hash, kept
   `STATION_S`, its latest alone, its band (`band_of`), count, and
   position, distance and bearing from its locator, its map's shape by
   its mode (`SHAPES`) in its band's colour (`band_colour`) and the
@@ -1337,7 +1347,8 @@ the history under the tag `v0.1.0`.
   `wsjtx`, WSJT-X's network messages from `NetworkMessage.hpp`, as facts:
   schema 3's Heartbeat, Status, Decode, WSPRDecode, Clear and Close of
   a receiver that never transmits, a WSJT-X of its own per mode
-  (`Session`), and of what readers send back, Reply, Halt Tx and Free
+  (`Session`), a Status after each Heartbeat for the readers opened
+  since, and of what readers send back, Reply, Halt Tx and Free
   Text handed to `transmit.request`, which refuses them, their content
   never kept nor logged, the rest discarded, a malformed one refused
   for the output to count; received only so far;
@@ -1711,7 +1722,7 @@ the history under the tag `v0.1.0`.
   the line under the head, `#pane-slots`, each mode's slot of UTC, FT4's
   to the half second, with
   its share gone and the seconds left, the clock's offset, the median of
-  the latest messages' `dt_s` as the plugin's, amber beyond 2 s, or what
+  each station's latest `dt_s` as the plugin's, amber beyond 2 s, or what
   to do while none of its frequencies lies within the span, and its
   band hopping, where the receiver is and goes next, a band skipped in
   amber, or that it needs a reserved receiver (`hopText`); the

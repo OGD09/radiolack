@@ -25,9 +25,9 @@ export const FT8_ID = 'ft8';
 export const SLOT_S = Object.freeze({ FT8: 15, FT4: 7.5, WSPR: 120 });
 /** The settings that tick each mode (ft8plugin.MODE_SETTINGS' keys). */
 const MODE_SETTINGS = Object.freeze({ FT8: 'ft8', FT4: 'ft4', WSPR: 'wspr' });
-/** The signals that the clock's offset is taken from: those of the latest two minutes, five at least (ft8plugin). */
+/** The clock's offset is taken from the stations heard over the latest two minutes, three at least (ft8plugin). */
 export const CLOCK_WINDOW_S = 120;
-export const CLOCK_COUNT = 5;
+export const CLOCK_COUNT = 3;
 /** Beyond this offset, s, the line asks to set the computer's time: FT8's decoder takes ±2.5 s at most. */
 export const CLOCK_WARN_S = 2;
 /** What the line says while none of its frequencies lies within the span. */
@@ -55,7 +55,7 @@ const MINUS = '−';
 /**
  * @typedef {object} SlotsLine
  * @property {Slot[]} slots                               each mode decoded, in `SLOT_S`'s order
- * @property {{text: string, warn: boolean} | null} clock  the clock's offset, once enough signals came
+ * @property {{text: string, warn: boolean} | null} clock  the clock's offset, once enough stations are heard
  * @property {string | null} advice                       what to do while none of its frequencies is in the span
  * @property {{text: string, warn: boolean} | null} hop    its band hopping, while Follow WSPR's band hopping is on
  */
@@ -78,27 +78,32 @@ export function slotAt(mode, nowS) {
 }
 
 /**
- * The computer's clock against the signals' times: the median of their
- * time offsets over the latest `CLOCK_WINDOW_S`, once `CLOCK_COUNT` came,
- * as the plugin moves its next slots by it; null before.
- * @param {PluginMessage[]} messages
+ * The computer's clock against the signals' times: the median of each
+ * station's latest time offset over the latest `CLOCK_WINDOW_S`, once
+ * `CLOCK_COUNT` stations have been heard, as the plugin moves its next
+ * slots by it; null before. Messages dated as far after `nowS` count no
+ * more than those before: the clock was set back since.
+ * @param {PluginMessage[]} messages  the oldest first
  * @param {number} nowS
  * @returns {{offsetS: number, count: number} | null}
  */
 export function clockOffset(messages, nowS) {
-  const offsets = messages.filter((message) => message.timeS > nowS - CLOCK_WINDOW_S)
-    .map((message) => message.fields.dt_s)
-    .filter((value) => typeof value === 'number' && Number.isFinite(value))
-    .sort((a, b) => /** @type {number} */ (a) - /** @type {number} */ (b));
-  if (offsets.length < CLOCK_COUNT) return null;
+  /** @type {Map<string, number>} */
+  const latest = new Map();
+  for (const { timeS, fields } of messages) {
+    const { callsign, dt_s: offsetS } = fields;
+    if (typeof callsign === 'string' && typeof offsetS === 'number' && Number.isFinite(offsetS)
+      && Math.abs(nowS - timeS) < CLOCK_WINDOW_S) latest.set(callsign, offsetS);
+  }
+  if (latest.size < CLOCK_COUNT) return null;
+  const offsets = [...latest.values()].sort((a, b) => a - b);
   const middle = offsets.length >> 1;
-  const median = /** @type {number[]} */ (offsets.length % 2 ? [offsets[middle]]
-    : [offsets[middle - 1], offsets[middle]]);
+  const median = offsets.length % 2 ? [offsets[middle]] : [offsets[middle - 1], offsets[middle]];
   return { offsetS: median.reduce((sum, each) => sum + each, 0) / median.length, count: offsets.length };
 }
 
 /**
- * The clock's offset in words: "Clock +0.4 s on 31 signals", or, beyond
+ * The clock's offset in words: "Clock +0.4 s on 12 stations", or, beyond
  * `CLOCK_WARN_S`, amber: "Clock +2.6 s, corrected · set the computer's time".
  * @param {{offsetS: number, count: number}} offset
  * @returns {{text: string, warn: boolean}}
@@ -109,7 +114,7 @@ export function clockText(offset) {
   if (Math.abs(offset.offsetS) > CLOCK_WARN_S) {
     return { text: `Clock ${signed}, corrected · set the computer's time`, warn: true };
   }
-  return { text: `Clock ${signed} on ${offset.count} ${offset.count === 1 ? 'signal' : 'signals'}`, warn: false };
+  return { text: `Clock ${signed} on ${offset.count} stations`, warn: false };
 }
 
 /**

@@ -37,7 +37,9 @@ near the threshold on the test modulator's; and the signal-to-noise
 ratio, which
 ft8_lib leaves out, is estimated in 2,500 Hz as WSJT-X reports it, the
 decoded tones' power, over the symbol's share of the window, against its
-bins' median power while it is off the air.
+bins' median power while it is off the air, both on the steps whose
+whole window has audio (``sounding``): the silence that the plugin puts
+in place of audio that never came is no noise.
 
 FT4's decoder (radiolack/plugins/ft4.py) is this one on FT4's layout:
 each mode's symbols, synchronisation, data symbols and Gray code are a
@@ -161,6 +163,18 @@ def waterfall(audio: np.ndarray, protocol: Protocol = FT8) -> np.ndarray:
     return spectra.real ** 2 + spectra.imag ** 2
 
 
+def sounding(audio: np.ndarray, protocol: Protocol = FT8) -> np.ndarray:
+    """Whether each step of ``waterfall`` has audio throughout its window,
+    none of it beyond the audio's ends nor silent: a receiver's audio is
+    never zero, the silence put in place of what is missing is."""
+    audio = np.asarray(audio)
+    step, half = protocol.step, protocol.symbol_samples // 2
+    first = np.arange(max(0, (len(audio) + half) // step)) * step - half
+    last = first + 2 * protocol.symbol_samples
+    heard = np.concatenate([[0], np.cumsum(audio != 0)])
+    return heard[np.clip(last, 0, len(audio))] - heard[np.clip(first, 0, len(audio))] == last - first
+
+
 def symbols_of(bits: np.ndarray, protocol: Protocol) -> tuple[int, ...]:
     """A codeword's 174 bits into a protocol's tones, its ramp symbols
     tone 0."""
@@ -282,6 +296,7 @@ class Decoder:
         variance = llrs.var(axis=1)
         llrs *= np.sqrt(24.0 / np.maximum(variance, 1e-12))[:, None]
         bits, ok = ft8_ldpc.decode(llrs, self.iterations)
+        heard = sounding(audio, protocol)
         decodes: list[Decode] = []
         seen: set[bytes] = set()
         for index in np.nonzero(ok)[0]:
@@ -304,25 +319,30 @@ class Decoder:
                 message=message,
                 frequency_hz=first * protocol.bin_hz,
                 dt_s=round(step * protocol.step / RATE_HZ - self.search_s, 2),
-                snr_db=self._snr(power, step, first, symbol_tones, protocol),
+                snr_db=self._snr(power, heard, step, first, symbol_tones, protocol),
                 score_db=round(score, 1),
                 tones=symbol_tones,
             ))
         return decodes
 
     @staticmethod
-    def _snr(power: np.ndarray, step: int, first: int, tones: tuple[int, ...], protocol: Protocol) -> int:
+    def _snr(power: np.ndarray, heard: np.ndarray, step: int, first: int, tones: tuple[int, ...],
+             protocol: Protocol) -> int:
         """The SNR in 2,500 Hz of the signal whose symbols start at ``step``
         on ``first``'s tones: its tones' power over the noise of its bins
         while it is off the air, before its start and after its end, or
-        throughout the slot when too little of it is off the air."""
+        throughout the slot when too little of it is off the air; both on
+        the steps that have audio alone, ``heard`` (``sounding``)."""
         ts, fs = protocol.time_osr, protocol.freq_osr
         rows = step + ts * np.arange(protocol.symbols)
         cols = first + fs * np.array(tones)
-        signal = power[rows, cols].mean() / SYMBOL_SHARE ** 2
-        band = power[:, first:first + fs * (protocol.tones - 1) + 1]
-        quiet = np.concatenate([band[:max(0, step - ts)], band[step + ts * protocol.symbols + ts:]])
-        floor = float(np.median(quiet if len(quiet) >= QUIET_STEPS else band)) / math.log(2)
+        on, off = heard[rows], heard.copy()
+        off[max(0, step - ts):step + ts * protocol.symbols + ts] = False
+        noise = off if np.count_nonzero(off) >= QUIET_STEPS else heard
+        if not on.any() or not noise.any():
+            return SNR_LOWEST_DB
+        signal = power[rows[on], cols[on]].mean() / SYMBOL_SHARE ** 2
+        floor = float(np.median(power[noise, first:first + fs * (protocol.tones - 1) + 1])) / math.log(2)
         excess = signal - floor
         if excess <= 0 or floor <= 0:
             return SNR_LOWEST_DB

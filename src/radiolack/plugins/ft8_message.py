@@ -18,7 +18,16 @@ them, and for a call sign or token that does not parse.
 
 What differs from ft8_lib: a message is read from its bits as integers,
 where ft8_lib shifts bytes; ``Hashes`` keeps at most ``HASHES_MAX`` call
-signs, the oldest heard let go first.
+signs, the oldest heard let go first; and what no station sends, noise
+that passed the CRC, is refused as WSJT-X refuses it (its
+lib/77bit/packjt77.f90, unpack77 and unpack28, at the commit that
+``ft8plugin.WSJTX_COMMIT`` names, read as facts, none of its code
+copied): a call sign with a blank inside, a CQ from a call sign given by
+its hash or followed by anything but a locator, a locator beyond RR99,
+an empty free text. So is a report beyond those that the field may
+carry, which WSJT-X shows. A report from -50 to -31 dB, which the field
+holds as 51 to 70, reads as itself, as WSJT-X's. The call signs of a
+message refused are not kept.
 """
 
 from __future__ import annotations
@@ -44,6 +53,9 @@ NONSTANDARD = "nonstandard"
 FREE_TEXT = "free text"
 TELEMETRY = "telemetry"
 UNKNOWN_CALL = "<...>"
+REPORT_HIGHEST = 50             # a report's field above it holds one from -50 dB up, less 101, to -31 dB
+REPORT_WRAP = 101
+REPORT_WRAPPED_HIGHEST = -31
 
 
 @dataclass(frozen=True)
@@ -60,6 +72,12 @@ class Message:
     extra: str = ""
     locator: str | None = None
     report: int | None = None
+
+
+def calls_cq(to: str) -> bool:
+    """Whether a message whose first field is ``to`` calls CQ: CQ alone or
+    with whom it calls, ``CQ DX``, but no call sign such as CQ7ABC."""
+    return to == "CQ" or to.startswith("CQ ")
 
 
 def call_hash(call: str) -> int:
@@ -131,8 +149,9 @@ def _digits(value: int, base: int, count: int) -> list[int]:
     return out[::-1]
 
 
-def _unpack28(n28: int, ip: int, i3: int, hashes: Hashes) -> str | None:
-    """A call field of 28 bits and its suffix bit (``unpack28``)."""
+def _unpack28(n28: int, ip: int, i3: int, hashes: Hashes, heard: list[str]) -> str | None:
+    """A call field of 28 bits and its suffix bit (``unpack28``), a call
+    sign given in full added to ``heard``."""
     if n28 < NTOKENS:
         if n28 <= 2:
             return ("DE", "QRZ", "CQ")[n28]
@@ -165,7 +184,7 @@ def _unpack28(n28: int, ip: int, i3: int, hashes: Hashes) -> str | None:
         call = "3X" + raw[1:].strip()
     else:
         call = raw.strip()
-    if len(call) < 3:
+    if len(call) < 3 or " " in call:
         return None
     if ip:
         if i3 == 1:
@@ -174,13 +193,16 @@ def _unpack28(n28: int, ip: int, i3: int, hashes: Hashes) -> str | None:
             call += "/P"
         else:
             return None
-    hashes.add(call)
+    heard.append(call)
     return call
 
 
-def _unpack_grid(igrid4: int, ir: int) -> tuple[str, str | None, int | None]:
-    """The field after the call signs: a locator, a report or a token."""
-    if igrid4 <= MAXGRID4:
+def _unpack_grid(igrid4: int, ir: int) -> tuple[str, str | None, int | None] | None:
+    """The field after the call signs, a locator, a report or a token, or
+    None for one that is none of them."""
+    if igrid4 == MAXGRID4:
+        return None
+    if igrid4 < MAXGRID4:
         n = igrid4
         d3 = n % 10
         n //= 10
@@ -201,6 +223,10 @@ def _unpack_grid(igrid4: int, ir: int) -> tuple[str, str | None, int | None]:
     if irpt == 4:
         return "73", None, None
     report = irpt - 35
+    if report > REPORT_HIGHEST:
+        report -= REPORT_WRAP
+        if report > REPORT_WRAPPED_HIGHEST:
+            return None
     text = f"{report:+03d}"
     return ("R" + text if ir else text), None, report
 
@@ -214,16 +240,22 @@ def unpack(bits: list[int], hashes: Hashes) -> Message | None:
     None for a message of a kind not read or that does not parse."""
     bits = [int(b) for b in bits[:77]]
     i3 = _field(bits, 74, 3)
+    heard: list[str] = []
     if i3 in (1, 2):
         n29a = _field(bits, 0, 29)
         n29b = _field(bits, 29, 29)
         ir = bits[58]
         igrid4 = _field(bits, 59, 15)
-        to = _unpack28(n29a >> 1, n29a & 1, i3, hashes)
-        de = _unpack28(n29b >> 1, n29b & 1, i3, hashes)
-        if to is None or de is None:
+        to = _unpack28(n29a >> 1, n29a & 1, i3, hashes, heard)
+        de = _unpack28(n29b >> 1, n29b & 1, i3, hashes, heard)
+        rest = _unpack_grid(igrid4, ir)
+        if to is None or de is None or rest is None:
             return None
-        extra, locator, report = _unpack_grid(igrid4, ir)
+        extra, locator, report = rest
+        if calls_cq(to) and (de.startswith("<") or extra != (locator or "")):
+            return None
+        for call in heard:
+            hashes.add(call)
         return Message(_join(to, de, extra), STANDARD, to, de, extra, locator, report)
     if i3 == 4:
         n12 = _field(bits, 0, 12)
@@ -232,7 +264,7 @@ def unpack(bits: list[int], hashes: Hashes) -> Message | None:
         nrpt = _field(bits, 71, 2)
         icq = bits[73]
         plain = "".join(ALPHANUM_SPACE_SLASH[d] for d in _digits(n58, 38, 11)).strip()
-        if len(plain) < 3:
+        if len(plain) < 3 or " " in plain or (icq and iflip):
             return None
         hashes.add(plain)
         hashed = hashes.lookup(12, n12)
@@ -247,7 +279,7 @@ def unpack(bits: list[int], hashes: Hashes) -> Message | None:
         b71 = _field(bits, 0, 71)
         if n3 == 0:
             text = "".join(FULL[d] for d in _digits(b71, 42, 13)).strip()
-            return Message(text, FREE_TEXT)
+            return Message(text, FREE_TEXT) if text else None
         if n3 == 5:
             return Message(f"{b71:018X}", TELEMETRY)
     return None

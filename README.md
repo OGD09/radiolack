@@ -2538,8 +2538,11 @@ being received, large, its lines drawn as they come, with Live, then
 the info line, its mode and how it was found, its line, the time left
 and the tuning and slant corrected, and, in NFM, how long the squelch
 cut the audio during the image (or "audio silent" in another mode),
-whose rows read as white: open the squelch for a weak image. Then the
-tuning indicator, the
+whose rows read as white: open the squelch for a weak image. Audio lost
+on the way, by a computer held up or a receiver that drops out, leaves
+white rows too, which the line tells ("0.5 s of audio lost"); the image
+goes on after it, unless eight of its lines or more were lost, whose rest
+comes as another image. Then the tuning indicator, the
 audio's spectrum from 1000 to 2500 Hz with the sync's 1200 Hz, black's
 1500 Hz and white's 2300 Hz marked, so that a tuning by hand in SSB
 puts the sync on its mark. Gallery | Journal at its foot shows the
@@ -3022,12 +3025,16 @@ frequencies of FT8 and WSPR from 160 m to 6 m, the same in every
 region, such as 14.074 MHz for FT8 and 14.0956 MHz for WSPR on 20 m,
 and FT4's from 80 m to 2 m, such as 14.080 MHz on 20 m; on the
 bands that they do not name, such as 60 m, tune the VFO to the dial
-frequency and choose The VFO. While one of them lies within the span,
+frequency and choose The VFO, whose slot under way goes on as the VFO
+moves by up to 50 Hz at once, as Follow moves it with a satellite's
+Doppler. While one of them lies within the span,
 **Decode FT8, FT4 and WSPR** follows the chips under the frequency: a
 press starts it on its channels, every mode ticked. **FT8**, **FT4**
 and **WSPR**, all ticked by default, say which modes it decodes. Each slot is decoded once it has been heard whole, in
 a thread of its own, so that its messages come a second or two after
-its end. Each message gives a line in its journal, FT8's and FT4's as
+its end; one whose signals were over when its audio stopped, at a
+recording's end or as the receiver hops to another band, is decoded too.
+Each message gives a line in its journal, FT8's and FT4's as
 WSJT-X writes its band activity (`120430 -12  0.4 1234 ~  CQ Q1ABC
 HM73`: the slot's time in UTC, the signal-to-noise ratio in 2,500 Hz,
 the time offset in seconds, the audio frequency, `~` for FT8 or `+` for
@@ -3050,16 +3057,19 @@ Journal, one at a time. A line under its head shows each mode's slot
 of UTC under way, FT4's to the half second (**FT4 12:04:52.5**), how
 far it went and the seconds left, then the
 clock: the time offset is where the signals start against the slot by
-this computer's clock, and once five have been decoded over the latest
-two minutes, their median moves the next slots, so that a clock a few
-seconds off still decodes. The line says it (**Clock +0.4 s on 31
-signals**), in amber beyond 2 s with **set the computer's time**, as
+this computer's clock, and once three stations have been heard over the
+latest two minutes, the median of each one's latest offset moves the
+next slots, so that a clock a few
+seconds off still decodes. The line says it (**Clock +0.4 s on 12
+stations**), in amber beyond 2 s with **set the computer's time**, as
 Radiolack never sets the clock. A computer held up for a moment, or
 samples lost while it falls behind, cost messages of the slots under way
 at most: the next ones stay in step. While none of its frequencies lies
 within the span, the line says to tune to one or to Listen to the VFO.
-A message from a hashed call sign not yet heard in full, free text and
-telemetry give no station. `--decode ft8` starts it on its channels.
+A message from a hashed call sign not yet heard in full, or known by a
+short hash that other stations share, free text and
+telemetry give no station; a message that no station sends, such as a CQ
+with a report, is a false decode, left out. `--decode ft8` starts it on its channels.
 `python3 tools/watch_plugin.py 8080 ft8` prints the stations heard.
 **Save**, under its journal, saves its messages into the recordings
 folder in two files, as WSJT-X keeps them, each made at its first
@@ -3090,7 +3100,8 @@ FT4 and WSPR runs). Each mode comes as a WSJT-X of its own, `Radiolack
 FT8`, `Radiolack FT4` and `Radiolack WSPR`, a receiver without a call sign that never
 transmits; a message decoded from a recording comes marked off air.
 Radiolack sends to this computer alone, never to another address, and
-what it sends while no program listens is lost, without a word. What those
+what it sends while no program listens is lost, without a word; one
+opened since shows the messages that come from 15 s later at most. What those
 programs send back to have WSJT-X answer a station, stop transmitting
 or send a free text is refused and counted beside the settings, its
 content neither kept nor logged; the rest is ignored. `--output

@@ -21,7 +21,8 @@ and MC-N), whose sync and video tones no source gives whole, are left out.
 
 ``SstvDecoder`` takes the audio block after block and returns the images
 that end within it; ``receiving`` is the image being received, its rows
-decoded so far:
+decoded so far. Audio lost before a block is heard as silence, so that
+what follows keeps its place:
 
 1. The audio's instantaneous frequency: a complex band-pass filter from 950
    to 2550 Hz gives its analytic signal, and the phase's step from one
@@ -72,6 +73,10 @@ decoded so far:
    the fit puts it, then within 3 ms, or 0.2%, once three are found, and
    placed by its trailing edge; the tuning's error, the median of the latest 24
    pulses' mean frequencies less 1200 Hz, the VIS's leader's at first.
+   After lost audio, whose length the clock may have told some tens of
+   milliseconds off, a pulse is sought within 50 ms, or a third of a line;
+   once two lie as far from the fit, within 1.5 ms, the pulses before the
+   loss move by as much, and the fit goes on.
 5. Each line, once the next line's pulse was sought, placed by the fit:
    each pixel the mean frequency over its time, the line's times scaled
    by the period fitted, the error taken away, as 0 to 255 from 1500 to
@@ -82,8 +87,9 @@ decoded so far:
    2300 Hz), each row taking the other from its neighbour; a PD or MP line
    gives two rows, a Robot 24 line the same row twice.
 6. The end: the image's last line; a new VIS, which starts the next; or
-   8 lines in a row without their pulse, the rows after the latest pulse
-   then left out. An image that ends before its last line is incomplete;
+   8 lines in a row without their pulse, those lost with their audio
+   among them, the rows after the latest pulse then left out. An image
+   that ends before its last line is incomplete;
    one that was found by its pulses lacks the lines before them too.
 7. The FSK ID, the call sign that a station may send after its image, in
    MMSSTV's format, which no standard fixes and which its author's
@@ -179,6 +185,8 @@ OUTLIER_MS = 1.5
 FIT_PERIOD = 0.01                   # the period fitted, this close to the mode's
 TUNING_SYNCS = 24
 MISSED_LINES = 8
+LOST_MS, LOST = 50.0, 1 / 3         # after lost audio, a pulse sought within this, or this share of a line if less
+LOST_STEP_S = 1.0                   # lost audio heard so much at a time, well under KEEP_S
 SEARCH_EVERY_S = 0.1                # the VIS and the pulses without an image sought this often
 FSK_BIT_MS = 22.0                   # the FSK ID's bit: 45.45 bauds
 FSK_ONE_HZ, FSK_ZERO_HZ = 1900.0, 2100.0
@@ -379,7 +387,8 @@ class Image:
     where its first line began), the tuning's error corrected, in Hz, and
     the clock's, the line's period fitted over the mode's, less one, the
     call sign that its FSK ID gave, if any, and the seconds of silent
-    audio during it, the VFO's squelch closed, read as white."""
+    audio during it, the VFO's squelch closed, and those of lost audio,
+    both read as white."""
 
     mode: Mode
     found: str
@@ -391,6 +400,7 @@ class Image:
     clock_error: float = 0.0
     fsk_id: str | None = None
     muted_s: float = 0.0
+    lost_s: float = 0.0
 
 
 def ycbcr_to_rgb(y: np.ndarray, cb: np.ndarray, cr: np.ndarray) -> np.ndarray:
@@ -424,6 +434,7 @@ class FrequencyTrack:
         self._sums = np.zeros(2 * self._keep + 1)
         self._first = 0                             # where the first kept lies in them
         self._count = 0
+        self._lost: deque[tuple[int, int]] = deque()    # where silence stands for lost audio, from and to
 
     @property
     def end(self) -> int:
@@ -448,6 +459,18 @@ class FrequencyTrack:
         for start in range(0, len(frequency), self._keep):
             self._append(frequency[start:start + self._keep])
 
+    def lose(self, count: int) -> None:
+        """Silence in place of ``count`` samples of the audio that were
+        lost."""
+        start = self.end + self.delay
+        self._lost.append((start, start + count))
+        self.add(np.zeros(count, np.float32))
+
+    def lost(self, first: float, last: float) -> float:
+        """How much of the audio from ``first`` to ``last`` was lost, in
+        samples."""
+        return sum(max(0.0, min(last, end) - max(first, start)) for start, end in self._lost)
+
     def _append(self, frequency: np.ndarray) -> None:
         count = len(frequency)
         if self._first + self._count + count > len(self._values):
@@ -463,6 +486,8 @@ class FrequencyTrack:
         self._first += drop
         self._count -= drop
         self.base += drop
+        while self._lost and self._lost[0][1] <= self.base:
+            self._lost.popleft()
 
     def integral(self, positions: np.ndarray | float) -> np.ndarray:
         """The sum of the frequencies from a constant origin to each
@@ -804,6 +829,7 @@ class Reception:
         self.next_line = 0
         self.missed = 0
         self.last_with_sync = self._syncs[-1][0] if self._syncs else -1
+        self._off: float | None = None            # how far off the fit a lone pulse after lost audio was
         self._chroma: list[tuple[np.ndarray, np.ndarray | None, str | None]] = []     # Robot 36: Y, C, kind
         self.done = False
 
@@ -857,11 +883,15 @@ class Reception:
         if self.next_sync < self.mode.lines and self.next_line >= self.next_sync - 1:
             window = self._window()
             centre = round(self.sync_at(self.next_sync))
+            latest = self.sync_at(self.last_with_sync) if self._syncs else self.origin(0)
+            lost = track.lost(latest, centre) > 0
+            if lost:
+                window = max(window, round(min(LOST_MS * self.ms, LOST * self.nominal)))
             low, high = centre - window, centre + window + self.length + 2
             if high > track.end:
                 return False
             if low >= track.base:
-                self._seek(track, low, high)
+                self._seek(track, low, high, lost)
             self.next_sync += 1
             return True
         if self.next_line < self.mode.lines:
@@ -870,33 +900,59 @@ class Reception:
                 origin = self.origin(self.next_line)
                 if origin >= track.base:
                     self._decode(track, self.next_line)
-                    # The line's silent audio, which reads exactly SILENT_HZ.
-                    line = track.span(round(origin), min(round(origin + self._period), track.end))
-                    self.image.muted_s += np.count_nonzero(line == SILENT_HZ) / self.rate_hz
+                    # The line's silent audio, which reads exactly SILENT_HZ, but what was lost.
+                    first, last = round(origin), min(round(origin + self._period), track.end)
+                    lost = track.lost(first, last)
+                    silent = np.count_nonzero(track.span(first, last) == SILENT_HZ)
+                    self.image.lost_s += lost / self.rate_hz
+                    self.image.muted_s += max(0.0, silent - lost) / self.rate_hz
                 self.next_line += 1
                 if self.next_line == self.mode.lines:
                     self._finish(True)
                 return True
         return False
 
-    def _seek(self, track: FrequencyTrack, low: int, high: int) -> None:
-        means = sync_sums(track.span(low, high), self.length, self._tuning)
-        top = int(np.argmax(means))
+    def _seek(self, track: FrequencyTrack, low: int, high: int, lost: bool) -> None:
+        """Seek line ``next_sync``'s pulse from ``low`` to ``high``. After
+        ``lost`` audio, whose length the clock may have told, some tens of
+        milliseconds off, two must lie as far from the fit: the pulses
+        before the loss then move by as much, and the fit goes on."""
         line = self.next_sync
-        if means[top] >= SYNC_PEAK:
-            position = pulse_start(track, low + peak_end(means, top), self.length, self._tuning)
-            tone = float(track.mean(position + 0.2 * self.length, position + 0.8 * self.length))
-            if abs(tone - SYNC_HZ - self._tuning) <= SYNC_TONE_HZ:
-                self._syncs.append((line, position))
-                self._tones.append(tone - SYNC_HZ)
-                self._tuning = float(np.median(self._tones))
-                self._fit()
-                self.missed = 0
-                self.last_with_sync = line
-                return
+        pulse = self._pulse(track, low, high)
+        if pulse is not None and lost:
+            off = pulse[0] - self.sync_at(line)
+            before, self._off = self._off, off
+            if before is None:
+                return                          # the next one tells
+            if abs(off - before) > OUTLIER_MS * self.ms:
+                pulse = None
+            else:
+                self._off = None
+                move = (off + before) / 2
+                self._syncs = [(each, position + move) for each, position in self._syncs]
+        if pulse is not None:
+            position, tone = pulse
+            self._syncs.append((line, position))
+            self._tones.append(tone - SYNC_HZ)
+            self._tuning = float(np.median(self._tones))
+            self._fit()
+            self.missed = 0
+            self.last_with_sync = line
+            return
         self.missed += 1
         if self.missed >= MISSED_LINES:
             self._finish(False)
+
+    def _pulse(self, track: FrequencyTrack, low: int, high: int) -> tuple[float, float] | None:
+        """The pulse from ``low`` to ``high``, if any: where it starts and
+        its mean frequency."""
+        means = sync_sums(track.span(low, high), self.length, self._tuning)
+        top = int(np.argmax(means))
+        if means[top] < SYNC_PEAK:
+            return None
+        position = pulse_start(track, low + peak_end(means, top), self.length, self._tuning)
+        tone = float(track.mean(position + 0.2 * self.length, position + 0.8 * self.length))
+        return (position, tone) if abs(tone - SYNC_HZ - self._tuning) <= SYNC_TONE_HZ else None
 
     def _finish(self, complete: bool) -> None:
         self.done = True
@@ -1123,15 +1179,27 @@ class SstvDecoder:
         """The image being received, if any."""
         return self._reception.image if self._reception is not None else None
 
-    def process(self, audio: np.ndarray) -> list[Image]:
+    def process(self, audio: np.ndarray, lost: int = 0) -> list[Image]:
         """The images that ended within ``audio``, continuing the previous
-        blocks; their positions in the audio's samples since the start."""
-        self.track.add(audio)
+        blocks; their positions in the audio's samples since the start.
+        ``lost`` samples missing before it count among them: silence is
+        heard in their place, so that the lines after them keep theirs."""
         ended: list[Image] = []
         self.identified = []
+        step = round(LOST_STEP_S * self.rate_hz)
+        for start in range(0, lost, step):
+            self.track.lose(min(step, lost - start))
+            self._hear(ended)
+        self.track.add(audio)
+        self._hear(ended)
+        return ended
+
+    def _hear(self, ended: list[Image]) -> None:
+        """Decode as far as the frequencies reach, the images that end added
+        to ``ended``."""
         if self.track.end - self._searched < SEARCH_EVERY_S * self.rate_hz:
             self._run(ended)
-            return ended
+            return
         self._searched = self.track.end
         while True:
             vis = self._vis.read(self.track)
@@ -1155,7 +1223,6 @@ class SstvDecoder:
             self._run(ended)
         while (heard := self._fsk.read(self.track)) is not None:
             self._identify(*heard, ended)
-        return ended
 
     def finish(self) -> list[Image]:
         """End the image being received, if any, cut short: the audio

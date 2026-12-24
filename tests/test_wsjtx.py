@@ -167,7 +167,12 @@ class SessionTest(unittest.TestCase):
                                             (10, "Radiolack WSPR")])
         moved = Spot("FT8", T0 + 45, 7_074_000, -5, 0.1, 900.0, "CQ Q2DEF JN05")
         self.assertEqual(self.kinds(self.session.frames([Frame(moved)])), [(1, "Radiolack FT8"), (2, "Radiolack FT8")])
-        self.assertEqual(self.kinds(self.session.pulse()), [(0, "Radiolack FT8"), (0, "Radiolack WSPR")])
+        # Every 15 s, each mode's Heartbeat and its latest Status, for the readers that started since.
+        pulse = self.session.pulse()
+        self.assertEqual(self.kinds(pulse), [(0, "Radiolack FT8"), (1, "Radiolack FT8"),
+                                             (0, "Radiolack WSPR"), (1, "Radiolack WSPR")])
+        self.assertEqual(pulse[1::2], [wsjtx.status("Radiolack FT8", "FT8", 7_074_000),
+                                       wsjtx.status("Radiolack WSPR", "WSPR", 14_095_600)])
         self.assertEqual(self.session.pulse_s, 15.0)
         self.assertEqual(self.kinds(self.session.close()), [(3, "Radiolack FT8"), (6, "Radiolack FT8"),
                                                             (3, "Radiolack WSPR"), (6, "Radiolack WSPR")])

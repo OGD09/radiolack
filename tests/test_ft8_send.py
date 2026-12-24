@@ -248,7 +248,9 @@ class QsoTest(unittest.TestCase):
     def test_reply_answers_a_cq_from_a_standard_call_sign_alone(self):
         qso = ft8send.Qso()
         hashes = ft8_message.Hashes()
-        for message in (heard("Q9ST Q1FT BE14"), ft8_message.Message("TNX 73 GL", ft8_message.FREE_TEXT),
+        # CQ7ABC, one of Portugal's call signs, answered by Q1FT, calls no CQ.
+        for message in (heard("Q9ST Q1FT BE14"), heard("CQ7ABC Q1FT BE14"),
+                        ft8_message.Message("TNX 73 GL", ft8_message.FREE_TEXT),
                         ft8_message.unpack(modulator.nonstandard("Q1FT/QQ", "Q2WX", cq=True), hashes),
                         ft8_message.Message("CQ <...> BE14", ft8_message.STANDARD, "CQ", "<...>", "BE14", "BE14"),
                         ft8_message.Message("CQ Q1FT ZZ", ft8_message.STANDARD, "CQ", "Q1 FT", "ZZ")):

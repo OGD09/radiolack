@@ -18,9 +18,11 @@ a Heartbeat and a Status, under an Id of its own, ``Radiolack FT8``,
 ``Radiolack FT4`` or ``Radiolack WSPR``; a Status again before a message whose dial is not the
 one its mode's latest Status gave; each message as WSJT-X's Decode, or
 WSPRDecode for WSPR, Off air set for a recording's; every mode's
-Heartbeat every ``PULSE_S``, as WSJT-X sends its own; Clear then Close as
-the output closes. Its Status says what a receiver says: no call sign, no
-grid, never enabled to transmit nor transmitting.
+Heartbeat and Status every ``PULSE_S``, so that a reader that starts
+later, or starts again, soon knows the dial and the mode, as WSJT-X's
+Status, sent as each decoding begins and ends, tells it; Clear then Close
+as the output closes. Its Status says what a receiver says: no call sign,
+no grid, never enabled to transmit nor transmitting.
 
 What it reads, as readers send to the port that it sends from: the
 header and the message's type, a datagram that is not one, or whose
@@ -29,7 +31,9 @@ most once a minute; Reply, Halt Tx and Free Text, which ask WSJT-X to
 transmit or to change what it transmits, handed to ``transmit.request``,
 which refuses them and counts them for the plugins state's ``refused``,
 their content neither kept nor logged; every other message, and every
-type that WSJT-X may add later, discarded, as its rule 1 asks.
+type that WSJT-X may add later, discarded, as its rule 1 asks, Replay
+among them, which asks for the messages decoded before: a reader has
+those decoded from then on.
 """
 
 from __future__ import annotations
@@ -44,7 +48,7 @@ from .. import __version__, transmit
 
 MAGIC = 0xADBCCBDA              # never changes, NetworkMessage.hpp says
 SCHEMA = 3                      # QDataStream's Qt_5_4, the schema that WSJT-X speaks
-PULSE_S = 15.0                  # a Heartbeat this often, NetworkMessage::pulse
+PULSE_S = 15.0                  # a Heartbeat this often, NetworkMessage::pulse, and a Status with it
 NOT_APPLICABLE = 0xFFFFFFFF     # a quint32 that does not apply: Status's Frequency Tolerance and T/R Period
 NULL_TEXT = 0xFFFFFFFF          # a utf8 field's length for a null text
 ID_PREFIX = "Radiolack"         # each mode's Id: "Radiolack FT8"
@@ -231,10 +235,10 @@ class Session:
     """What WSJT-X (UDP) sends and reads for the plugin ``plugin_id`` on
     the radio ``radio`` (module docstring), on its output's event loop:
     ``frames`` gives the datagrams of a block's frames, each with its
-    ``spot``, ``pulse`` the Heartbeats every ``PULSE_S``, ``close`` the
-    last; ``receive`` takes a datagram that a reader sent, False for a
-    malformed one. ``request`` is ``transmit.request``, which a test may
-    replace with a stand-in that counts."""
+    ``spot``, ``pulse`` those of every ``PULSE_S``, ``close`` the last;
+    ``receive`` takes a datagram that a reader sent, False for a malformed
+    one. ``request`` is ``transmit.request``, which a test may replace with
+    a stand-in that counts."""
 
     pulse_s = PULSE_S
 
@@ -243,7 +247,7 @@ class Session:
         self._radio = radio
         self._plugin_id = plugin_id
         self._request = request
-        self._dials: dict[str, int] = {}        # each mode announced, by its Id, and its latest Status's dial
+        self._dials: dict[str, int] = {}        # each mode announced, and its latest Status's dial
 
     @staticmethod
     def ident(mode: str) -> str:
@@ -256,19 +260,21 @@ class Session:
             if not isinstance(spot, Spot) or not math.isfinite(spot.t0_s):
                 continue
             ident = self.ident(spot.mode)
-            if ident not in self._dials:
+            if spot.mode not in self._dials:
                 datagrams.append(heartbeat(ident))
-            if self._dials.get(ident) != spot.dial_hz:
-                self._dials[ident] = spot.dial_hz
+            if self._dials.get(spot.mode) != spot.dial_hz:
+                self._dials[spot.mode] = spot.dial_hz
                 datagrams.append(status(ident, spot.mode, spot.dial_hz))
             datagrams.append(decode(ident, spot) if spot.mode in MODE_CHARACTERS else wspr_decode(ident, spot))
         return datagrams
 
     def pulse(self) -> list[bytes]:
-        return [heartbeat(ident) for ident in self._dials]
+        return [datagram for mode, dial_hz in self._dials.items()
+                for datagram in (heartbeat(self.ident(mode)), status(self.ident(mode), mode, dial_hz))]
 
     def close(self) -> list[bytes]:
-        datagrams = [datagram for ident in self._dials for datagram in (clear(ident), close(ident))]
+        datagrams = [datagram for mode in self._dials
+                     for datagram in (clear(self.ident(mode)), close(self.ident(mode)))]
         self._dials.clear()
         return datagrams
 

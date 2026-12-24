@@ -4,14 +4,15 @@ written apart from the decoder: the CRC against the modulator's long
 division, the parity checks against its generator, belief propagation
 with errors and its refusals, the tones, then whole slots: stations
 found with their frequency, time and SNR, the clock 2 s early or late,
-a strong signal returned once, a hashed call sign resolved from an
-earlier slot, audio too short, and the noise alone."""
+their SNR beside silence in place of audio lost, a strong signal
+returned once, a hashed call sign resolved from an earlier slot, audio
+too short, and the noise alone."""
 
 import unittest
 
 import numpy as np
 
-from radiolack.plugins import ft8, ft8_ldpc
+from radiolack.plugins import ft4, ft8, ft8_ldpc
 from tests import ft8_modulator as modulator
 
 
@@ -97,6 +98,37 @@ class SlotTest(unittest.TestCase):
                 self.assertLessEqual(abs(decode.snr_db - station.snr_db), 2)
                 codeword = modulator.codeword(station.bits)
                 self.assertEqual(list(decode.tones), modulator.tones(codeword))
+
+    def test_the_snr_leaves_out_the_silence_in_place_of_audio_lost(self):
+        rng = np.random.default_rng(16)
+        stations = modulator.ft8_stations(rng, 6, -6.0, (-0.1, 0.1))
+        audio = slot(stations, rng)
+        over_s = ft8.SEARCH_S + ft8.SYMBOLS * ft8.SYMBOL_S
+        for name, start_s, end_s in (("before", 0.0, ft8.SEARCH_S - 0.5), ("after", over_s + 0.2, over_s + 5.0),
+                                     ("within", ft8.SEARCH_S + 3.0, ft8.SEARCH_S + 5.0)):
+            with self.subTest(name):
+                heard = audio.copy()
+                heard[round(start_s * ft8.RATE_HZ):round(end_s * ft8.RATE_HZ)] = 0.0
+                decodes = ft8.Decoder().decode(heard)
+                self.assertEqual({decode.message.text for decode in decodes}, {station.text for station in stations})
+                for decode in decodes:
+                    self.assertLessEqual(abs(decode.snr_db + 6), 2, decode.message.text)
+
+    def test_the_steps_that_have_audio_throughout(self):
+        rng = np.random.default_rng(17)
+        for protocol in (ft8.FT8, ft4.PROTOCOL):
+            audio = rng.standard_normal(100_123)
+            cut = audio.copy()
+            cut[40_123:47_321] = 0.0
+            inside = ft8.sounding(audio, protocol)
+            # Those whose power the silence changes have none, nor those whose window goes beyond the ends.
+            same = (ft8.waterfall(audio, protocol) == ft8.waterfall(cut, protocol)).all(axis=1)
+            np.testing.assert_array_equal(ft8.sounding(cut, protocol), inside & same)
+            first = np.arange(len(inside)) * protocol.step - protocol.symbol_samples // 2
+            np.testing.assert_array_equal(inside, (first >= 0) & (first + 2 * protocol.symbol_samples <= len(audio)))
+            for length in (0, 1, 1_919, 1_920, 5_000):
+                self.assertEqual(len(ft8.sounding(audio[:length], protocol)),
+                                 len(ft8.waterfall(audio[:length], protocol)))
 
     def test_a_strong_signal_once(self):
         rng = np.random.default_rng(13)
