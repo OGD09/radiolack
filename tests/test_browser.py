@@ -1480,8 +1480,9 @@ class BrowserTest(unittest.TestCase):
         # first, greyed with a note in NFM; ticked in one interface, ticked in
         # the other, kept but greyed in WFM and CW, and unticked from the
         # keyboard in the other.
-        url = self.serve()
         for browser in BROWSERS:
+            # A server of its own, as the test changes what the next browser would start from.
+            url = self.serve()
             with self.subTest(browser=browser), self.interfaces(browser, url, 2) as [first, second]:
                 expect(first.locator("#status")).to_contain_text(FRAME_RATE)
                 first.keyboard.press("Escape")      # the Receivers menu lies over the readout
@@ -3291,8 +3292,9 @@ class BrowserTest(unittest.TestCase):
         # through its crystal, 3.21 ppm fast, once the check of the driver
         # labels the samples with the fake's computation, rtl-sdr 0.6.0's.
         FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
-        url = self.serve(RtlSdrSource("carrier", program=FAKE_RTL_TCP))
         for browser in BROWSERS:
+            # A server of its own, as the test changes what the next browser would start from.
+            url = self.serve(RtlSdrSource("carrier", program=FAKE_RTL_TCP))
             with self.subTest(browser=browser), self.interfaces(browser, url, 1) as [page]:
                 expect(page.locator("#src-note")).to_contain_text("Rafael Micro R820T on this computer")
                 page.keyboard.press("Escape")       # the Receivers menu lies over the readout
@@ -3340,8 +3342,9 @@ class BrowserTest(unittest.TestCase):
         # through a crystal 4.27 ppm slow; at 240 kS/s, direct sampling
         # reaches ten of them.
         FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
-        url = self.serve(RtlSdrSource("references", program=FAKE_RTL_TCP, sample_rate_hz=240_000.0, settle_s=0.1))
         for browser in BROWSERS:
+            # A server of its own, as the test changes what the next browser would start from.
+            url = self.serve(RtlSdrSource("references", program=FAKE_RTL_TCP, sample_rate_hz=240_000.0, settle_s=0.1))
             with self.subTest(browser=browser), self.interfaces(browser, url, 2) as [first, second]:
                 expect(first.locator("#src-note")).to_contain_text("Rafael Micro R820T on this computer")
                 first.locator("#src-hf").select_option("q")

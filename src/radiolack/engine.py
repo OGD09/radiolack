@@ -589,6 +589,7 @@ class Engine:
         self._observations_due = False
         self._observations_saved_s = time.monotonic()
         self._observations_timer: asyncio.TimerHandle | None = None
+        self._observations_writing = False
         # Kept scans: each range scan under a name with the channels it
         # found. Their file is written, and the clients' list sent, at most
         # SCANS_SAVE_S after a change while a scan runs, at once otherwise.
@@ -1414,7 +1415,7 @@ class Engine:
         elif self._observations_timer is None and not self._observations_due:
             wait = self._observations_saved_s + self._observations_save_s - time.monotonic()
             self._observations_timer = asyncio.get_running_loop().call_later(max(0.0, wait),
-                                                                             self._observations_save_due)
+                                                                             self._observations_interval_over)
 
     def scans_changed(self, soon: bool = False) -> None:
         """The kept scans changed: every client receives them, and their file
@@ -1632,6 +1633,11 @@ class Engine:
             subscription.changed("scans")
         self.settings_changed()
 
+    def _observations_interval_over(self) -> None:
+        # During a write longer than the interval, the timer stays: _save starts it again once the write ends.
+        if not self._observations_writing:
+            self._observations_save_due()
+
     def _observations_save_due(self) -> None:
         self._observations_timer = None
         self._observations_due = True
@@ -1776,6 +1782,7 @@ class Engine:
             # Counted from here while the file is written, so that a change
             # made meanwhile does not ask for another write at once.
             self._observations_saved_s = time.monotonic()
+            self._observations_writing = True
             self.observations.forget(time.time())
         scans, self._scans_due = self._scans_due, False
         try:
@@ -1787,11 +1794,12 @@ class Engine:
         if observations:
             # The write may have taken a moment: the time to the next one
             # counts from its end, for a write asked for meanwhile too.
+            self._observations_writing = False
             self._observations_saved_s = time.monotonic()
             if self._observations_timer is not None:
                 self._observations_timer.cancel()
                 self._observations_timer = asyncio.get_running_loop().call_later(
-                    self._observations_save_s, self._observations_save_due)
+                    self._observations_save_s, self._observations_interval_over)
         if self.storage_state() != before:
             for subscription in self._clients:
                 subscription.changed("storage")

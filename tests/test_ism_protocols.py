@@ -332,6 +332,22 @@ class RefusedTest(unittest.TestCase):
             with self.subTest(identifier=identifier):
                 self.assertEqual(self.oregon_read(identifier=identifier)[0], [])
 
+    def test_oregon_reads_the_temperature_s_sign_and_bounds_as_rtl_433_does(self):
+        def read(tenths: int, sign: int) -> list[float]:
+            values, _, _ = modulator.oregon_nibbles(np.random.default_rng(12))
+            values[8:12] = [tenths % 10, tenths // 10 % 10, tenths // 100, sign]
+            total = sum(values[:15]) & 0xFF
+            values[15:] = [total & 0xF, total >> 4]
+            bits = list(ism_weather.OREGON_SYNC) + [(value >> shift) & 1 for value in values for shift in range(4)]
+            return [each.fields["temperature_C"] for each in ism_weather.read_oregon_v3(rows(bits))]
+
+        for tenths, sign, expected in ((84, 0x0, [8.4]), (84, 0x8, [-8.4]), (700, 0x0, [70.0]), (701, 0x0, []),
+                                       (500, 0x8, [-50.0]), (501, 0x8, []),
+                                       # The nibble's other bits are hundreds of degrees, never a sign.
+                                       (84, 0x1, []), (84, 0x4, []), (84, 0x9, []), (84, 0xF, [])):
+            with self.subTest(tenths=tenths, sign=sign):
+                self.assertEqual(read(tenths, sign), expected)
+
     def test_wireless_mbus_refuses_a_wrong_block_crc(self):
         sent, chips = modulator.wmbus_t1(np.random.default_rng(13))
         self.assertEqual(len(ism_meters.read_t1(rows(list(chips)))), 1)

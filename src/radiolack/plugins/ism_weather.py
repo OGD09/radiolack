@@ -18,7 +18,7 @@ description also names THGR810: the temperature in nibbles 10 to 8 in
 tenths of a degree, its sign in nibble 11, the humidity in nibbles 13
 and 12, 17 nibbles with the checksum.
 
-Two facts from rtl_433's src/devices/oregon_scientific.c, at its commit
+Three facts from rtl_433's src/devices/oregon_scientific.c, at its commit
 9abb1f4334faba1e779d576e0552564a4490edee, as the description leaves
 them open, its code not taken. The channel: the description says that
 some sensors code it as 1 << (channel - 1), channels 1 to 3 coming as
@@ -33,6 +33,12 @@ are F, 2 and 4, whatever its second nibble, as rebranded sensors send
 F024, F224 and FA24, and F8B4, which it calls unconfirmed; so does
 Radiolack. rtl_433 also gives the second nibble's lowest bit as a
 button, which Radiolack leaves out.
+The temperature: the description says that nibble 11 is not zero for
+negative values, 8 in its example; rtl_433 reads the sign in its bit 3
+alone, its other bits as hundreds of degrees, which a thermometer of
+another model sends, then refuses a THGR810 below -50 or above 70
+degrees Celsius, so that any of those bits refuses the frame; so does
+Radiolack.
 """
 
 from __future__ import annotations
@@ -46,6 +52,7 @@ OREGON_HALF_S = 1 / 1024 / 2
 OREGON_TRIM_S = 138e-6
 OREGON_SYNC = (1,) * 16 + (0, 1, 0, 1)      # the preamble's last 16 bits and the sync nibble
 THGR810_NIBBLES = 17                        # with the checksum, before the post-amble
+THGR810_RANGE_C = (-50.0, 70.0)
 
 
 def is_thgr810(values: list[int]) -> bool:
@@ -81,9 +88,11 @@ def _thgr810(values: list[int], start_s: float) -> Reading | None:
     digits = values[8:11] + values[12:14]
     if any(digit > 9 for digit in digits):
         return None
-    temperature = (values[10] * 100 + values[9] * 10 + values[8]) / 10
-    if values[11]:
+    temperature = (values[11] & 0x7) * 100 + (values[10] * 100 + values[9] * 10 + values[8]) / 10
+    if values[11] & 0x8:
         temperature = -temperature
+    if not THGR810_RANGE_C[0] <= temperature <= THGR810_RANGE_C[1]:
+        return None
     humidity = values[13] * 10 + values[12]
     rolling = values[6] << 4 | values[5]
     channel = values[4]
