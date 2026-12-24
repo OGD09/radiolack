@@ -4194,6 +4194,34 @@ class ObservationsTest(unittest.IsolatedAsyncioTestCase):
             self.assertLess(time.monotonic(), deadline, "the clear was not saved")
             await asyncio.sleep(0.01)
 
+    async def test_closed_during_a_slow_write_the_latest_are_written_without_waiting(self):
+        writing, release = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+        contents = []
+
+        class HeldAtFirst(Store):
+            """A disk that holds the observations' first write."""
+
+            def save(self, name, content):
+                if name == OBSERVATIONS_FILE:
+                    contents.append(content)
+                    if len(contents) == 1:
+                        writing.set()
+                        release.wait(5)
+                return super().save(name, content)
+
+        engine = self.engine(store=HeldAtFirst(self.directory), save_delay_s=0.01, observations_save_s=0.2)
+        engine.subscribe()
+        self.assertTrue(await asyncio.to_thread(writing.wait, 5))
+        await asyncio.sleep(0.5)        # more is heard, and the interval runs out, during the write
+        self.assertNotEqual(engine.observations.stored(), contents[0])
+        engine._observations_save_s = 3600
+        engine.close()
+        release.set()
+        await asyncio.wait_for(engine.wait_closed(), timeout=5)
+        self.assertEqual(len(contents), 2)
+        self.assertEqual(self.read()["channels"], engine.observations.stored()["channels"])
+
     async def test_written_when_the_engine_stops_and_read_at_the_next_start(self):
         engine = self.engine(observations_save_s=3600)
         engine.subscribe()
