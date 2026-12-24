@@ -237,7 +237,9 @@ begins, with 0.0. What a decoder does with a loss is its own:
   and starts again beyond.
 
 FT8, FT4 and WSPR's, the first to use it, does the last
-([Where FT8 and WSPR's audit stands](#where-ft8-and-wsprs-audit-stands-2026-12-24)).
+([Where FT8 and WSPR's audit stands](#where-ft8-and-wsprs-audit-stands-2026-12-24)),
+and so does SSTV's
+([Where SSTV's lost audio stands](#where-sstvs-lost-audio-stands-2026-12-24)).
 
 ### Building blocks
 
@@ -2994,7 +2996,8 @@ Taken with the owner, in this order:
 - **What it never does**: it touches neither the VFO nor the squelch.
   In NFM, the info line says when the VFO's squelch cuts the audio
   during an image (since the plugins' audit, SSTV-03: "squelch cut the
-  audio for 0.6 s").
+  audio for 0.6 s"); in every mode, how much audio was lost during it
+  ("0.5 s of audio lost").
 
 ### SSTV's images
 
@@ -3366,6 +3369,34 @@ the owner's request the same day:
   of a second at once, half a second ahead of push to talk's clock,
   rather than whole, which took 650 MB at 96 kS/s for Robot 36; behind
   the gate.
+
+### Where SSTV's lost audio stands (2026-12-24)
+
+Audio lost during an image, 33 ms of it even, cut the image in two: the
+lines after the loss came too soon, eight went by without their pulse,
+and the rest became a second image, found by its pulses and begun at the
+wrong row. Now the image goes on:
+
+- **Silence in its place**: the decoder hears as silence what
+  `Block.lost_s` says is missing ([Lost samples](#lost-samples-2026-12-24)),
+  14 s at most (`KEEP_S`), beyond which nothing heard before counts. The
+  lines after it keep their place, and the images their time.
+- **The pulses after it sought wider**: the clock tells some losses some
+  tens of milliseconds off, as a SoapySDR device's overflow, and 10 ms
+  were enough to cut the image all the same. After any loss, told as one
+  sample even, each pulse is sought within 50 ms, or a third of a line,
+  until two lie as far from the fit, within 1.5 ms: the pulses before the
+  loss then move by as much. One alone, as noise gives at times, moves
+  nothing.
+- **What it gives**, on the test modulator's images at 30, 10 and 6 dB
+  of S/N in 3 kHz, 33 ms to 1 s lost, told up to 45 ms off: the image
+  whole, the rows of the loss alone white, the others as straight as
+  without it.
+- **Eight lines lost end the image** (1.2 s in Robot 36, 3.6 s in Martin
+  1), as a transmitter that stops does: what came before is kept,
+  incomplete, and the rest comes as an image found by its pulses.
+- **The loss said** apart from the squelch's cut: `Image.lost_s`, "0.5 s
+  of audio lost" in the info line.
 
 ### SSTV's tests
 
