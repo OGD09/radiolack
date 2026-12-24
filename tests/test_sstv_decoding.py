@@ -2,8 +2,8 @@
 tests' modulator (tests/sstv_modulator.py), which lays the modes out apart
 from the decoder: the frequency track, the VIS, MMSSTV's 16-bit VIS
 included, each mode's lines, the pulses that name a mode without its VIS,
-the corrections of a clock and a tuning off, the ends of an image and the
-FSK ID."""
+the corrections of a clock and a tuning off, the ends of an image, the
+audio lost during one and the FSK ID."""
 
 import math
 import unittest
@@ -152,6 +152,19 @@ class FrequencyTrackTest(unittest.TestCase):
         track = sstv.FrequencyTrack(RATE_HZ)
         track.add(np.zeros(4000))
         self.assertTrue(np.all(track.values[-1000:] == sstv.SILENT_HZ))
+
+    def test_lost_audio_is_told_while_it_is_kept(self):
+        track = sstv.FrequencyTrack(RATE_HZ, keep_s=1.0)
+        track.add(np.sin(2 * np.pi * 1900.0 * np.arange(6_000) / RATE_HZ))
+        track.lose(1_200)
+        self.assertEqual(track.end, 7_200)
+        first = 6_000 + track.delay             # the frequencies lag the audio
+        self.assertEqual([track.lost(0, 9_000), track.lost(first + 200, first + 300), track.lost(0, first),
+                          track.lost(first + 1_000, 9_000), track.lost(first + 1_200, 9_000)], [1_200, 100, 0, 200, 0])
+        track.add(np.zeros(12_000))
+        self.assertGreater(track.lost(0, 20_000), 0)
+        track.add(np.zeros(1_000))
+        self.assertEqual(track.lost(0, 21_000), 0)
 
     def test_the_sums_hold_across_the_moves_back(self):
         """Fed in blocks long past what it keeps, its means are those of the
@@ -384,6 +397,93 @@ class EndsTest(unittest.TestCase):
         images = decode(modulator.audio("Robot 36", picture("Robot 36"), 30.0, count=12, before_s=1.0))
         # The VIS: 910 ms; the first line after it.
         self.assertAlmostEqual(images[0].start, (1.0 + 0.910) * RATE_HZ, delta=0.001 * RATE_HZ)
+
+
+class LostAudioTest(unittest.TestCase):
+    """Samples missing before a block, heard as silence: the rows after them
+    keep their place, though the clock may tell their number some tens of
+    milliseconds off."""
+
+    def received(self, name, holes, audio=None):
+        """The images of ``name``'s picture without the audio of ``holes``,
+        each a line it starts in, its seconds and how many more the decoder
+        is told; and the rows that the holes touch."""
+        mode = sstv.BY_NAME[name]
+        audio = modulator.audio(name, picture(name), 30.0) if audio is None else audio
+        before_s = 0.5 + (sstv.VIS_LONG_MS if mode.vis > 0xFF else sstv.VIS_MS) / 1000 + 0.61 + mode.lead_ms / 1000
+        decoder = sstv.SstvDecoder()
+        images, touched, at, lost = [], set(), 0, 0
+        for line, seconds, more_s in (*holes, (None, 0.0, 0.0)):
+            cut = len(audio) if line is None else round((before_s + line * mode.line_ms / 1000) * RATE_HZ)
+            for start in range(at, cut, 400):
+                images += decoder.process(audio[start:min(start + 400, cut)], lost)
+                lost = 0
+            at, lost = cut + round(seconds * RATE_HZ), round((seconds + more_s) * RATE_HZ)
+            if line is not None:
+                # The line's neighbours too: Robot 36's take its chrominance.
+                last = math.floor(line + seconds * 1000 / mode.line_ms)
+                touched.update(range(max(0, math.floor(line) - 1) * mode.rows_per_line,
+                                     (last + 2) * mode.rows_per_line))
+        return images + decoder.finish(), sorted(touched)
+
+    def check(self, image, name, touched, complete=True):
+        """An image whose rows but ``touched`` are as they were sent."""
+        self.assertEqual((image.mode.name, image.found, image.complete), (name, "VIS", complete))
+        sent = expected(name, picture(name))
+        image.pixels[touched] = sent[touched]
+        ModesTest.check(self, image, picture(name), None if complete else image.rows)
+
+    def test_it_takes_its_own_rows_alone(self):
+        # Scottie's first pulse comes after two scans: none is found yet when the first line loses its start.
+        for name, line, seconds, more_s in (("Robot 36", 40.3, 0.1, 0.0), ("Robot 36", 40.3, 0.5, 0.03),
+                                            ("Martin 4", 40.3, 0.1, -0.03), ("Scottie 4", 0.1, 0.05, 0.03),
+                                            ("PD 50", 40.3, 0.3, 0.004), ("Robot B&W 8", 40.3, 0.1, -0.02)):
+            with self.subTest(name=name, line=line, seconds=seconds, more_s=more_s):
+                images, touched = self.received(name, [(line, seconds, more_s)])
+                self.assertEqual(len(images), 1)
+                self.assertAlmostEqual(images[0].lost_s, seconds + more_s, delta=0.05)
+                self.assertLess(images[0].muted_s, 0.02)
+                self.check(images[0], name, touched)
+
+    def test_losses_all_along_an_image(self):
+        # A computer too busy: 40 ms in each ten lines, told now more, now less.
+        holes = [(line + 0.5, 0.04, 0.02 * (-1) ** (line // 10)) for line in range(5, 235, 10)]
+        images, touched = self.received("Robot 36", holes)
+        self.assertEqual(len(images), 1)
+        self.check(images[0], "Robot 36", touched)
+
+    def test_a_lone_pulse_after_it_moves_nothing(self):
+        # 12 ms at 1200 Hz, 40 ms before the pulse of the line after the hole: the next pulses disagree.
+        name = "Robot 36"
+        audio = modulator.audio(name, picture(name), 30.0)
+        line = sstv.BY_NAME[name].line_ms / 1000
+        start = round((0.5 + 0.91 + 41 * line - 0.04) * RATE_HZ)
+        length = round(0.012 * RATE_HZ)
+        audio[start:start + length] = np.sin(2 * np.pi * modulator.SYNC_HZ * np.arange(length) / RATE_HZ)
+        images, touched = self.received(name, [(40.2, 0.05, 0.0)], audio)
+        self.assertEqual(len(images), 1)
+        self.check(images[0], name, touched)
+
+    def test_eight_lines_lost_end_the_image(self):
+        name = "Robot 36"
+        images, touched = self.received(name, [(40.5, sstv.MISSED_LINES * 0.15, 0.0)])
+        # As a transmitter that stops: what came before, then the rest by its pulses.
+        self.assertEqual([image.found for image in images], ["VIS", "sync"])
+        self.assertIn(images[0].rows, (40, 41))
+        self.check(images[0], name, touched, complete=False)
+        self.assertGreater(images[1].rows, 180)
+        # A line less, and it goes on.
+        images, touched = self.received(name, [(40.5, (sstv.MISSED_LINES - 1) * 0.15, 0.0)])
+        self.assertEqual(len(images), 1)
+        self.check(images[0], name, touched)
+
+    def test_pulses_on_both_sides_of_it_name_a_mode(self):
+        audio = modulator.audio("Martin 2", picture("Martin 2"), 30.0, with_vis=False, first=5, count=12, after_s=3.0)
+        decoder = sstv.SstvDecoder()
+        cut, lost = round(1.6 * RATE_HZ), round(0.1 * RATE_HZ)
+        images = decoder.process(audio[:cut]) + decoder.process(audio[cut + lost:], lost) + decoder.finish()
+        self.assertEqual([(image.mode.name, image.found) for image in images], [("Martin 2", "sync")])
+        self.assertIn(images[0].rows, (11, 12))
 
 
 class FskIdTest(unittest.TestCase):

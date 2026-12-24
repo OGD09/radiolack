@@ -2538,8 +2538,11 @@ being received, large, its lines drawn as they come, with Live, then
 the info line, its mode and how it was found, its line, the time left
 and the tuning and slant corrected, and, in NFM, how long the squelch
 cut the audio during the image (or "audio silent" in another mode),
-whose rows read as white: open the squelch for a weak image. Then the
-tuning indicator, the
+whose rows read as white: open the squelch for a weak image. Audio lost
+on the way, by a computer held up or a receiver that drops out, leaves
+white rows too, which the line tells ("0.5 s of audio lost"); the image
+goes on after it, unless eight of its lines or more were lost, whose rest
+comes as another image. Then the tuning indicator, the
 audio's spectrum from 1000 to 2500 Hz with the sync's 1200 Hz, black's
 1500 Hz and white's 2300 Hz marked, so that a tuning by hand in SSB
 puts the sync on its mark. Gallery | Journal at its foot shows the

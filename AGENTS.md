@@ -846,7 +846,9 @@ the history under the tag `v0.1.0`.
   (`FskReader`), and `SstvDecoder`, a mode imposed or not, an image cut
   short kept incomplete, its `finish` too, the call sign sent after it
   attached (`Image.fsk_id`), the silent audio within its lines
-  (`Image.muted_s`), and the writer, behind the transmit gate
+  (`Image.muted_s`), the audio lost before a block heard as silence, its
+  seconds within the lines told (`Image.lost_s`) and the pulses after it
+  sought wider, and the writer, behind the transmit gate
   (plugins.md, Sending an image, greyed): `encode`, an image into
   SSTV's audio at any rate, its header, VIS, lines and FSK ID, B0
   first as MMSSTV sends it, continuous in phase; `sstvsend`, SSTV's transmit function, Send an
