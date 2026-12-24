@@ -5491,6 +5491,42 @@ class BrowserTest(unittest.TestCase):
                 page.get_by_role("button", name="Stop Pagers").click()
                 expect(page.locator("#pane")).to_be_hidden()
 
+    @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
+    def test_each_plugin_s_tab_keeps_the_view_chosen_in_it(self):
+        # APRS's tab opens on its stations under its map, or on the map alone on a phone, and the pagers' on its
+        # messages, whatever the other shows, and each comes back as it was left (plugins.md, Where Pagers' audit
+        # stands).
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
+        server = LocalServer(source=RtlSdrSource("pagers", program=FAKE_RTL_TCP, centre_hz=440_100_000,
+                                                 sample_rate_hz=1_024_000))
+        server.start()
+        self.addCleanup(server.stop)
+        server.start_plugin("aprs")
+        server.start_plugin("pagers")
+        for browser in BROWSERS:
+            for options, first in (({}, "table"), (PHONE, "map")):
+                with (self.subTest(browser=browser, phone=bool(options)),
+                      self.interfaces(browser, server.url, 1, **options) as [page]):
+                    page.keyboard.press("Escape")       # the Receivers menu
+                    if options:
+                        page.locator("#pane-handle").tap()
+                    tabs = page.locator('#pane-tabs [role="tab"]')
+                    pressed = page.locator('#pane-body [data-shows][aria-pressed="true"]')
+                    tabs.filter(has_text="APRS").click()
+                    expect(pressed).to_have_attribute("data-shows", first)
+                    tabs.filter(has_text="Pagers").click()
+                    expect(pressed).to_have_text("Messages")
+                    tabs.filter(has_text="APRS").click()
+                    expect(pressed).to_have_attribute("data-shows", first)
+                    page.locator('#pane-body [data-shows="journal"]').click()
+                    tabs.filter(has_text="Pagers").click()
+                    page.locator('#pane-body [data-shows="table"]').click()
+                    expect(pressed).to_have_text("Addresses")
+                    tabs.filter(has_text="APRS").click()
+                    expect(pressed).to_have_text("Journal")
+                    tabs.filter(has_text="Pagers").click()
+                    expect(pressed).to_have_text("Addresses")
+
     def test_ism_s_tab_groups_its_sensors_by_family_and_lists_its_protocols(self):
         # The ISM sensors on the fake receiver's probes at 433.92 MHz: their table under its family's heading,
         # Weather, without a Family column; its settings list the protocols under their family's heading, a box

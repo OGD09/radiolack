@@ -1905,11 +1905,11 @@ plan. Its results show as a table, one
 row per entity, such as an aircraft, its columns in an order that does
 not depend on which entity came first, sorted by a press on a column's
 heading, with how long ago each was heard, or as a journal of messages,
-the latest first, each with the frame as its standard format writes it
+the latest 200, the newest first, each with the frame as its standard format writes it
 under it, such as APRS's TNC2 line. A plugin with a map, a table and a
 journal shows one of the two under its map, chosen there, such as
 Stations | Journal, and both beside the map when the pane takes the
-whole window.
+whole window. Each tab keeps the view chosen in it.
 
 **Save**, in the tab's head of a plugin that runs and writes its frames
 in a standard format, such as APRS's TNC2 or ADS-B's AVR, saves its journal into the
@@ -2582,8 +2582,8 @@ given to the sensors: reserved, the receiver is centred 200 kHz above
 the Frequency, so that its DC line leaves the sensors' frequency, at its
 lowest rate of 1 MS/s or above that keeps the channel off the span's
 edges, 1.024 MS/s for 250 kHz on an RTL-SDR and 2 MS/s for 1 MHz, or
-2.5 MS/s for either on an Airspy R2, the
-channel filtered from it as before, and follows the Frequency, the
+2.5 MS/s for either on an Airspy R2, the channel filtered from it as
+before, and follows the Frequency, the
 Width and the band plan until Release or Stop brings it back, as ADS-B's
 does; `--decode ism` reserves it at start. So far it reads weather
 sensors: at 433.92 MHz, by on-off keying, Oregon Scientific's THGR810,
@@ -2856,8 +2856,8 @@ and 152.240 MHz, the lowest of the FCC's paging channels, in the
 Americas'; Asia-Pacific's names none. Decode's switch also offers "Receiver
 1, reserved": the receiver centred 256 kHz above the Frequency, at its
 lowest rate of 1 MS/s or above, 1.024 MS/s on an RTL-SDR, 2.5 MS/s on
-an Airspy R2, so that
-neither its DC nor its image falls on the channel, until Release or
+an Airspy R2, so that neither its DC nor its image falls on the channel,
+until Release or
 Stop brings it back, as AIS's does; `--decode pagers` reserves it at
 start, with the Frequency saved. Reserved, it decodes its channel:
 Listen goes to Its channel, and The VFO waits for the Release. Its tab

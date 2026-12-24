@@ -1554,7 +1554,8 @@ the history under the tag `v0.1.0`.
   share, the ISM sensors' once one is placed, where a row's press also
   opens its card, the map's tracks kept for each plugin while its results come,
   the switch of its views, named after its entities, Stations | Journal
-  under APRS's map, Messages | Addresses at the pagers' results' head, the map's foot that asks which entity a finger
+  under APRS's map, Messages | Addresses at the pagers' results' head,
+  each plugin's view kept as chosen in its tab, the map's foot that asks which entity a finger
   meant, and on one view Map | Aircraft, or Map | Stations | Journal,
   and the selected entity's details at the map's foot, Where the map's
   touch screens stand and Where APRS's tab stands; the satellites' tab,

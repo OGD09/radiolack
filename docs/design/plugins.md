@@ -275,7 +275,8 @@ second package ([`later-milestones.md`](later-milestones.md), section 6).
   repository. Where the views sit is in [Interface](#interface).
 - **Kept in memory, within limits** that each plugin sets: an entity
   leaves after a time without a frame (an aircraft after 60 s), and a
-  journal keeps its latest messages (1,000 by default).
+  journal keeps its latest messages (1,000 by default), of which a tab
+  shows the latest 200.
 - **What lasts is saved** when the user asks, or when a plugin's own
   setting asks (the satellite's images), into the recordings folder:
   journals and images, named after their start and their plugin, so that
@@ -5751,6 +5752,10 @@ far, each measured on the test modulators' transmissions:
   38.4 kS/s to 38.4 kS/s: its input comes at 38.2653 kS/s". It now says
   what to change (`core.rate_waits`): "its channel needs 38.4 kS/s:
   choose another sample rate than 2.34568 MS/s".
+- **The view of each tab** (PAGERS-16). One choice served every tab: the
+  pagers' opened on Addresses after a tab whose table showed, and on a
+  phone APRS's opened on its journal after the pagers' Messages. Each
+  plugin now keeps the view chosen in its tab, its first until one is.
 - **FLEX's measure** counts the pages that POCSAG's receiver returns on
   its scenes, which send none.
 
