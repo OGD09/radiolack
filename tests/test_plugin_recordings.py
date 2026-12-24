@@ -14,6 +14,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 import numpy as np
@@ -268,6 +269,27 @@ class RunTest(Folder):
         [entity] = run.results.since(0)[0]
         self.assertAlmostEqual(entity["fields"]["strongest_hz"], 145_052_000.0, delta=20.0)
 
+    def test_a_recording_loses_nothing_its_holes_show_by_the_times(self) -> None:
+        first, second = (round(seconds * RATE_HZ) for seconds in (0.5, 0.4))
+        name = written(self.folder, self.recording(), [
+            (cu8(tone(first, 52_000.0)), CENTRE_HZ, STARTED + 0.5, False),
+            # 2.5 s missing between them, and another centre, which makes the channel's filter again.
+            (cu8(tone(second, 42_000.0)), CENTRE_HZ + 10_000.0, STARTED + 3.4, False)])
+        for plugin in (probe_plugins.PLUGIN, probe_plugins.CHANNEL):
+            with self.subTest(plugin=plugin.id):
+                blocks: list[core.Block] = []
+                keeping = dataclasses.replace(
+                    plugin, make=lambda rate_hz, settings: SimpleNamespace(process=blocks.append))
+                run, _ = self.start(keeping, {**plugin.defaults(), "frequency_hz": 145_050_000.0},
+                                    recording=IQReader(self.folder, name))
+                eventually_sync(lambda: run.state == "stopped")
+                self.assertEqual((run.why, {block.lost_s for block in blocks}), (core.RECORDING_ENDED, {0.0}))
+                holes = [after.time_s - before.time_s - len(after.samples) / after.rate_hz
+                         for before, after in zip(blocks, blocks[1:])]
+                self.assertAlmostEqual(max(holes), 2.5, delta=1e-3)     # a capture's time is to the millisecond
+                holes.remove(max(holes))
+                self.assertLess(max(map(abs, holes)), 1e-5)
+
     def test_a_decoder_never_idles_on_a_recording(self) -> None:
         self.enterContext(mock.patch.object(core, "IDLE_EVERY_S", 0.0))
         calls: list[float] = []
@@ -313,10 +335,12 @@ class RunTest(Folder):
         shift["hz"] = 1234.5
         run.feed(tone(8192, 52_000.0), RATE_HZ, CENTRE_HZ, 2.0)
         eventually_sync(lambda: len(writer.writes) == 2)
+        # The filter keeps back those that do not make up whole outputs yet: a block's time is that of its last sample.
+        up, down = core.channel_ratio(RATE_HZ, 25_000.0)
         self.assertEqual([write[1:] for write in writer.writes],
-                         [(145_050_000.0, 1.0, False, None), (145_050_000.0, 2.0, True, 1234.5)])
-        # The filter keeps back its first few samples.
-        self.assertAlmostEqual(sum(write[0] for write in writer.writes), 2 * 8192 * channel_rate / RATE_HZ, delta=200)
+                         [(145_050_000.0, 1.0 - 8192 % down / RATE_HZ, False, None),
+                          (145_050_000.0, 2.0 - 2 * 8192 % down / RATE_HZ, True, 1234.5)])
+        self.assertEqual(sum(write[0] for write in writer.writes), 2 * 8192 // down * up)
         # A writer at another rate is let go, as one that can take no more.
         for other, why in ((Writer(channel_rate * 2), "rate"), (Writer(channel_rate, takes=0), "disk")):
             with self.subTest(why=why):

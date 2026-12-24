@@ -969,19 +969,21 @@ class PluginHost:
             self._stop(plugin.id)
 
     def feed_samples(self, samples: np.ndarray, centre_hz: float, rate_hz: float, rate_scale: float,
-                     time_s: float, vfo_hz: float | None = None) -> None:
+                     time_s: float, vfo_hz: float | None = None, lost_s: float = 0.0) -> None:
         """A block of the receiver's samples, as read, for the plugins that
-        take the receiver, a channel, channels or the VFO's channel, at ``vfo_hz``."""
+        take the receiver, a channel, channels or the VFO's channel, at
+        ``vfo_hz``; ``lost_s``, the seconds missing before it (engine.Source)."""
         for plugin_id, run in self._runs.items():
             if run.active and self._input(plugin_id) in ("receiver", "channel", "channels", "vfo"):
-                run.feed(samples, rate_hz, centre_hz, time_s, rate_scale, vfo_hz=vfo_hz)
+                run.feed(samples, rate_hz, centre_hz, time_s, rate_scale, vfo_hz=vfo_hz, lost_s=lost_s)
 
-    def feed_audio(self, pcm: np.ndarray, rate_hz: float, vfo_hz: float, mode: str, time_s: float) -> None:
+    def feed_audio(self, pcm: np.ndarray, rate_hz: float, vfo_hz: float, mode: str, time_s: float,
+                   lost_s: float = 0.0) -> None:
         """A block of the VFO's audio, in ``mode``, for the plugins that
-        take it."""
+        take it; ``lost_s``, the seconds missing before it."""
         for plugin_id, run in self._runs.items():
             if run.active and self._input(plugin_id) == "audio":
-                run.feed(pcm, rate_hz, vfo_hz, time_s, mode=mode)
+                run.feed(pcm, rate_hz, vfo_hz, time_s, mode=mode, lost_s=lost_s)
 
     def release(self) -> None:
         """Release the receiver, the plugin that held it running on,

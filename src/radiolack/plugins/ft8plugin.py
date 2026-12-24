@@ -14,23 +14,30 @@ channel is a USB receiver's audio from its dial: the channel ``WIDTH_HZ``
 wide centred ``AUDIO_CENTRE_HZ`` above the dial, at 12 kS/s, turned into
 the audio from 100 to 3,100 Hz (``_Stream``).
 
-Each channel's audio is kept against the clock, each sample placed in
-time from its block's, the radio's ``time.time()`` when it read it, and
-the samples counted since (``_Stream``): the clock followed slowly, a gap
-of a few seconds filled with silence, more starting again. Each slot of
-UTC, FT8's 15 s, FT4's 7.5 s and WSPR's even minutes, is decoded once its audio is
-whole, beginning ``search_s`` before its signals' start, as the blocks
-take it; the slots are decoded in a thread of their own, one after
-another, at most ``MAX_WAITING`` waiting, the oldest let go beyond
-(``_Work``), so that a busy slot holds no block back, but those of a
-recording, decoded at once in the plugin's thread, which waits for them.
-A message's time offset, ``dt_s``, is its start against the slot's by
-the computer's clock as the radio read the samples, which the tab shows
-(plugins.md, FT8 and WSPR's tab): their median over the latest two
-minutes, once five have been decoded, is the clock's offset
-(``Ft8Decoder.offset_s``), by which the next slots are moved, their
-signals sought ``search_s`` on either side of the slot's start so moved,
-never written to the computer's clock.
+Each channel's audio is kept against the clock (``_Stream``), each sample
+placed in time by its count and the blocks' times, the radio's
+``time.time()`` when it read them. The samples that the core says are
+missing before a block (``Block.lost_s``), or that a recording's times
+show, are replaced with as much silence, up to a few seconds, more
+starting again. A late block alone tells no loss: those that waited while
+the computer was held up are read one after another, late, and the next
+ones on time. So the audio's time follows the earliest blocks: at once one
+that comes earlier than the count says, and the other way, as once the
+clock was set, by the least lateness of a few seconds of audio alone.
+
+Each slot of UTC, FT8's 15 s, FT4's 7.5 s and WSPR's even minutes, is
+decoded once its audio is whole, beginning ``search_s`` before its
+signals' start, as the blocks take it; the slots are decoded in a thread
+of their own, one after another, at most ``MAX_WAITING`` waiting, the
+oldest let go beyond (``_Work``), so that a busy slot holds no block
+back, but those of a recording, decoded at once in the plugin's thread,
+which waits for them. A message's time offset, ``dt_s``, is its start
+against the slot's by the computer's clock as the radio read the
+samples, which the tab shows (plugins.md, FT8 and WSPR's tab): their
+median over the latest two minutes, once five have been decoded, is the
+clock's offset (``Ft8Decoder.offset_s``), by which the next slots are
+moved, their signals sought ``search_s`` on either side of the slot's
+start so moved, never written to the computer's clock.
 
 Each message decoded gives a message, its line as WSJT-X writes its band
 activity for FT8 and FT4 (``ft8_line``) and as wsprd writes its spots for WSPR
@@ -131,11 +138,12 @@ WSJTX_COMMIT = "967c85a6119110788b0df3782cf796485b2cee14"
 
 TURN = np.exp(2j * np.pi * AUDIO_CENTRE_HZ / RATE_HZ * np.arange(8))    # the channel's centre into the audio's
 
-# The clock: the time that a block's samples end at, against their count, followed by this share at each
-# block; beyond TOLERANCE_S apart, a gap up to GAP_S is filled with silence, anything else starts again.
-FOLLOW = 0.05
+# The clock (module docstring): the least lateness of the blocks over this much audio moves a stream's time; a move
+# beyond TOLERANCE_S, the clock having been set, finds the slots again.
+FOLLOW_S = 2.0
 TOLERANCE_S = 0.5
-GAP_S = 3.0
+GAP_S = 3.0                     # what is missing is replaced with silence up to this long; more starts again
+HOLE_S = 0.02                   # a recording's block later than the count says by more than this follows a hole
 LEAD_S = 0.5                    # a slot is decoded when its audio starts this long before its signals at least
 STREAM_S = 300.0                # a channel's audio let go after this long without a block
 MAX_WAITING = 24                # the slots waiting to be decoded, at most
@@ -315,6 +323,9 @@ class _Stream:
         self.start_s: float | None = None
         self.turn = 0                       # the channel's samples taken so far, modulo the turn's 8
         self.fed_s = -math.inf              # when the latest block came, by its time
+        self.missed_s = 0.0                 # the VFO's blocks since, which went to another dial's stream
+        self.least_s = math.inf             # the least lateness of the latest blocks,
+        self.followed = 0                   # over this many samples
         self.next: dict[str, float] = {}    # each mode's next slot, by its start
 
     @property
@@ -322,25 +333,44 @@ class _Stream:
         assert self.start_s is not None
         return self.start_s + len(self.audio) / RATE_HZ
 
-    def add(self, samples: np.ndarray, end_s: float) -> None:
+    def add(self, samples: np.ndarray, end_s: float, lost_s: float = 0.0, recorded: bool = False) -> None:
         """A block's channel, complex at 12 kS/s, whose last sample came at
-        ``end_s``, as USB's audio."""
+        ``end_s``, as USB's audio, ``lost_s`` missing before it; a
+        ``recorded`` one's time is exact, and tells what is missing."""
         turns = np.resize(np.roll(TURN, -self.turn), len(samples))
         self.turn = (self.turn + len(samples)) % len(TURN)
         audio = (np.asarray(samples, np.complex64) * turns).real.astype(np.float32)
         self.fed_s = end_s
-        if self.start_s is not None:
-            late_s = end_s - (self.end_s + len(audio) / RATE_HZ)
-            if abs(late_s) <= TOLERANCE_S:
-                self.start_s += FOLLOW * late_s
-            elif 0 < late_s <= GAP_S:
-                self.audio = np.concatenate([self.audio, np.zeros(int(round(late_s * RATE_HZ)), np.float32)])
-            else:
-                self.start_s = None
-        if self.start_s is None:
-            self.audio, self.start_s, self.next = audio, end_s - len(audio) / RATE_HZ, {}
+        lost_s, self.missed_s = lost_s + self.missed_s, 0.0
+        if recorded and self.start_s is not None:
+            late_s = end_s - self.end_s - len(audio) / RATE_HZ
+            lost_s = late_s if late_s > HOLE_S else 0.0
+        if self.start_s is None or lost_s > GAP_S:
+            self._begin(audio, end_s)
             return
-        self.audio = np.concatenate([self.audio, audio])
+        self.audio = np.concatenate([self.audio, np.zeros(round(lost_s * RATE_HZ), np.float32), audio])
+        self._follow(audio, end_s)
+
+    def _begin(self, audio: np.ndarray, end_s: float) -> None:
+        """Start again from a block's ``audio``, which ends at ``end_s``."""
+        self.audio, self.start_s, self.next = audio, end_s - len(audio) / RATE_HZ, {}
+        self.least_s, self.followed = math.inf, 0
+
+    def _follow(self, audio: np.ndarray, end_s: float) -> None:
+        """The stream's time follows the clock, by the time ``end_s`` of the
+        latest block, whose ``audio`` ends the stream's (module docstring)."""
+        assert self.start_s is not None
+        late_s = end_s - self.end_s
+        self.least_s, self.followed = min(self.least_s, late_s), self.followed + len(audio)
+        if late_s >= 0 and self.followed < FOLLOW_S * RATE_HZ:
+            return
+        move_s, self.least_s, self.followed = self.least_s, math.inf, 0
+        if move_s > GAP_S:
+            self._begin(audio, end_s)       # the clock set forward, or as long without a sample, the computer asleep
+            return
+        self.start_s += move_s
+        if abs(move_s) > TOLERANCE_S:
+            self.next = {}
 
     def slots(self, modes: Sequence[str], offset_s: float = 0.0) -> list[tuple[str, float, np.ndarray]]:
         """The slots of ``modes`` whose audio is whole, each its mode, start
@@ -493,7 +523,11 @@ class Ft8Decoder:
         modes = tuple(mode for mode in self._modes if not labelled or mode == block.channel.label)
         dial_hz = round(block.frequency_hz - AUDIO_CENTRE_HZ)
         stream = self._streams.setdefault((dial_hz, modes), _Stream())
-        stream.add(block.samples, block.time_s)
+        if block.channel is None:
+            for other in self._streams.values():
+                if other is not stream:
+                    other.missed_s += block.lost_s + len(block.samples) / RATE_HZ
+        stream.add(block.samples, block.time_s, block.lost_s, block.recorded)
         offset_s = self.offset_s(block.time_s)
         for mode, t0_s, audio in stream.slots(modes, offset_s):
             job = _Job(mode, dial_hz, t0_s, audio, offset_s, block.recorded)

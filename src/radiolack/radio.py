@@ -494,6 +494,8 @@ class Radio:
     async def run(self) -> None:
         """Produce frames until closed or cancelled; an error closes the
         engine."""
+        latest: tuple[Source, float] | None = None      # the source of the latest block, and when it was read
+        audio_lost_s = 0.0      # the signal missing since the latest block of the VFO's audio
         try:
             while True:
                 await self._wanted.wait()
@@ -517,6 +519,11 @@ class Radio:
                     self._check_peaks()
                     self._check_carrier()
                     continue        # or switched away from
+                length_s, lost_s, now = len(samples) / source.sample_rate_hz, source.lost_s, time.monotonic()
+                if latest is not None and latest[0] is not source:
+                    # From one source to the next, by the clock, one sample at least.
+                    lost_s = max(now - latest[1] - length_s, 1 / source.sample_rate_hz)
+                latest = (source, now)
                 # The centre asked tells the setting the samples come from;
                 # the one in use labels them.
                 capture = (source.centre_hz, source.sample_rate_hz)
@@ -527,7 +534,8 @@ class Radio:
                         self._keep_vfo_in(*label)
                     self.watch_bookmarks()      # in case the source retuned by itself, as when it connects
                 # The plugins take the samples as read, which nothing changes, in their own threads.
-                self._plugins.feed_samples(samples, *label, source.rate_scale, read_s, self._demod.frequency_hz)
+                self._plugins.feed_samples(samples, *label, source.rate_scale, read_s, self._demod.frequency_hz,
+                                           lost_s)
                 audio = (self._audio is not None or self._plugins.wants_audio
                          or any(subscription.audio for subscription in self.clients))
                 threshold_db = self._threshold_db if self._detection else None
@@ -555,9 +563,13 @@ class Radio:
                 self._check_carrier()
                 if self._audio is not None and pcm is not None and len(pcm):
                     self._record_audio(pcm)
+                audio_lost_s = audio_lost_s + lost_s if audio else 0.0
                 if pcm is not None and len(pcm):
                     self._plugins.feed_audio(pcm, self._demodulator.audio_rate_hz, self._demod.frequency_hz,
-                                             self._demod.mode, read_s)
+                                             self._demod.mode, read_s, audio_lost_s)
+                    audio_lost_s = 0.0
+                elif pcm is None and audio:
+                    audio_lost_s += length_s        # too slow a receiver for the VFO's channel
                 # Detection turned off, or another source, meanwhile: these signals are not news.
                 if detections is not None and self._detection and source is self.source:
                     found = self._signals.update(detections, time.monotonic())
