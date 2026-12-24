@@ -356,23 +356,29 @@ satellites plugin's passes
   is scheduled; on the timeline, a pass may be skipped, or one below
   the minimum scheduled by hand. Saved with the settings, kept until the
   user unticks it: the satellite by its catalogue number, the receiver
-  as the radios' list names it, the minimum elevation, for a satellite
-  without images its downlink and whether its audio is recorded, and
-  the passes skipped or added, each by its rise, forgotten once set.
+  as the radios' list names it, the minimum elevation, its downlink, for
+  a satellite without images whether its audio is recorded, and the
+  passes skipped or added, each by its rise, forgotten once set.
 - **A pass takes its receiver from its rise to its set**, above the
   horizon, as a reservation does
   ([Reserved receivers](#reserved-receivers)): nobody moves it, naming
   the pass, and its set brings back the receiver's settings and the
   VFO. A pass that the receiver does not tune to stops nothing: it is
   skipped, saying why. An imaging satellite's pass is Meteor-M's, started on
-  that radio if it does not run; any other satellite's pass is Follow by
+  that radio if it does not run, on the LRPT downlink chosen for that
+  satellite, by default its first that Meteor-M receives, as the two
+  Meteor-M that send do not always send on the same one (the owner,
+  2026-12-24); any other satellite's pass is Follow by
   itself, the satellites' plugin started on that radio if it does not run:
   the receiver tuned so that the downlink lies within the span, Follow on
   the downlink that the schedule names (by default the first by its use, as
   [Follow's downlink](#follows-downlink) orders them), the plugins that run
   on the radio decoding as they do during Follow (APRS's channel, SSTV's VFO
   audio), and, when its box asks, the VFO's audio recorded through the pass
-  as a user's recording is, off by default. The scheduler starts no other
+  as a user's recording is, off by default. A Follow that ends before the
+  set, stopped or the VFO tuned by hand, leaves the receiver to the pass:
+  the user takes it up again on that satellite alone, and Skip gives the
+  receiver back (the owner, 2026-12-24). The scheduler starts no other
   plugin, and a plugin that it started goes on once the pass has set,
   holding no receiver, its results kept, until the user stops it.
 - **A minute before**, every interface that shows the receiver says so,
@@ -6150,7 +6156,8 @@ Pull request 4a, the engine, `plugins/meteor.py`:
   why, the passes after it decoded all the same. A plugin stopped cancels it
   (the core's `Decoder.cancel`, new); a decoder made again for new
   settings carries it, and the pass under way when the Downlink stays
-  (`carry`). A pass ends at its set wherever the receiver is then, which
+  (`carry`), another Downlink ending that pass, which is decoded as it
+  stands. A pass ends at its set wherever the receiver is then, which
   a scheduled pass gives back at that moment: the core calls the
   decoder's `idle` while its channel does not come, which ends the pass
   and gives its images. A receiver that leaves the channel before the
@@ -6340,12 +6347,15 @@ the engine alone, its interface left to 7b:
   the pass, until the set (`PluginHost.suspend`, `resume`). An imaging
   pass reserves the receiver for Meteor-M on the satellite's LRPT
   downlink, started if it does not run, its channel following the
-  Doppler ten times a second; any other starts the satellites' plugin
+  Doppler ten times a second, its Downlink the pass's until the receiver
+  is given back, the settings saved meanwhile holding the user's
+  (2026-12-24); any other starts the satellites' plugin
   if it does not run and follows the pass's downlink above the horizon,
   tuning the receiver once, and records the VFO's audio when asked.
   Until the set, every refusal to move the receiver, start a scan,
-  follow by hand or reserve it names the pass; the set brings back the
-  receiver, the VFO, its mode and filter, and the plugin that held the
+  follow another satellite or reserve it names the pass; the set brings
+  back the receiver, the VFO, its mode and filter, Meteor-M's Downlink
+  and the plugin that held the
   receiver, a plugin that the pass started running on holding none;
   Radiolack stopped during the pass saves them as the pass found them. A
   recording that a client starts during the pass goes on after it, and a
@@ -6369,13 +6379,16 @@ the engine alone, its interface left to 7b:
 - **The tests**: `tests/test_schedule.py`, the plan and the scheduler on
   its own clock with stand-in radios: the minute's notice, a pass taken
   and given back, Skip, untick, a pass below the minimum scheduled by
-  hand, two passes overlapping, the second scheduled by hand, a receiver
+  hand, two passes overlapping, the second scheduled by hand, an imaging
+  satellite's downlink, a receiver
   missing, or back during the pass, a radio that refuses, a clock that goes
   back and the refused commands; `tests/test_scheduled_pass.py`, a pass on
-  the fake rtl_tcp: Follow by itself and its audio, a scan and a recording
+  the fake rtl_tcp: Follow by itself and its audio, Follow taken up again,
+  a scan and a recording
   stopped, a reserving plugin's wait, a receiver that does not tune to the
   pass, the VFO back as it was, the refusals, an imaging pass on its
-  Doppler, two that give their images after their sets with the receiver
+  Doppler, on a downlink of its own, the user's back after it, two that
+  give their images after their sets with the receiver
   back home, Meteor-M by hand and from `--decode`, the engine's scheduler
   and the saved settings; `tests/test_radioproc.py`, a pass given to a radio
   in its process; the three, what they log of a pass, out of the problem

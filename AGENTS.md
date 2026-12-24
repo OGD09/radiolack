@@ -423,7 +423,8 @@ the history under the tag `v0.1.0`.
   downlink), `schedule` (the engine's scheduler, plugins.md,
   Scheduling and Meteor-M's pull request 7a: the satellites received
   automatically, `Auto`, 20 at most, each on a receiver by its
-  settings' key with a minimum elevation, a downlink and Record the
+  settings' key with a minimum elevation, a downlink, an imaging
+  satellite's among its LRPT ones, and Record the
   audio, and its passes skipped or added by their rise, within
   `MATCH_S`, saved with the settings as `schedule`; `plan`, in a
   worker thread, each one's passes above the horizon over 24 hours;
@@ -444,10 +445,13 @@ the history under the tag `v0.1.0`.
   `check`), a scan, the recordings, kept, Follow by hand, a calibration and
   the driver's check stopped, a plugin that held the receiver suspended
   until the set (`PluginHost.suspend`, `resume`), an imaging pass Meteor-M's
-  reservation on its Doppler, any other Follow by itself with the
+  reservation on the pass's Downlink and its Doppler, any other Follow by
+  itself with the
   satellites' plugin and, when asked, the VFO's audio recorded, every
-  refusal to move the receiver naming the pass, the set bringing back the
-  receiver, the VFO, its mode and filter; Meteor-M's journal told of a pass
+  refusal to move the receiver naming the pass, but Follow of the pass's
+  own satellite, taken up again once it ended, the set bringing back the
+  receiver, the VFO, its mode and filter, and Meteor-M's Downlink, the
+  settings saved meanwhile holding the user's; Meteor-M's journal told of a pass
   of its satellites taken and, at its rise, of one skipped and why, on its
   receiver's radio or else every radio where it runs (`Scheduler._skip`,
   `Radio.pass_skipped`, through a radio's process too, and

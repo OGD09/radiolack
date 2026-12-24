@@ -3,8 +3,10 @@ end_pass, schedule.py): on the fake rtl_tcp, the fictitious satellite's
 pass under way, Follow by itself and its audio, a scan and a recording
 stopped, a reserving plugin's wait, LoRa's too, the refusals that
 name the pass, one that the receiver does not tune to stopping nothing,
-the VFO as the pass found it saved meanwhile, an imaging pass for Meteor-M
-with its Doppler, decoded after its set with the receiver back home,
+the VFO as the pass found it saved meanwhile, Follow taken up again on
+the pass once it ended, an imaging pass for Meteor-M with its Doppler, on
+the Downlink chosen for its satellite, the user's saved meanwhile and back
+after it, decoded after its set with the receiver back home,
 Meteor-M reserved by hand for a pass under way alone, which the scheduler
 leaves it, the set told by the clock, and the engine's scheduler taking
 the pass and giving it back, saved with the settings; no problem report
@@ -37,6 +39,7 @@ CENTRE_HZ = 144_000_000
 VFO_HZ = 144_200_000
 RATE_HZ = 1_024_000
 FAR_HZ = 2_400_100_000      # beyond the tuner of the fake receiver
+BOTH_HZ = (137_900_000, 137_100_000)    # Meteor-M's Downlinks
 NO_SPACE = "less than 2 GiB is free on its disk"
 
 
@@ -142,7 +145,7 @@ class FollowedPassTest(PassCase):
         taken = f"the receiver is taken by {satellite_sky.NAME}'s pass until "
         for refused in (lambda: self.radio.configure({"centre_hz": CENTRE_HZ}),
                         lambda: self.radio.configure_demod({"frequency_hz": 150_000_000}),
-                        lambda: self.radio.configure_follow({"number": satellite_sky.NUMBER}),
+                        lambda: self.radio.configure_follow({"number": satellite_sky.NUMBER + 1}),
                         lambda: self.radio.configure_scanner({"scan": "signals"}),
                         lambda: self.radio.configure_plugin({"id": "probe_reserving", "reserve": True})):
             with self.assertRaisesRegex(ValueError, taken):
@@ -162,6 +165,52 @@ class FollowedPassTest(PassCase):
 
     async def test_at_the_set_follow_says_that_the_pass_set(self):
         self.radio.take_pass(await self.taken(set_s=time.time() + 0.3))
+        self.assertEqual(self.radio.follow_state()["number"], satellite_sky.NUMBER)
+        await eventually(lambda: self.radio.summary()["pass"] is None)
+        self.assertEqual(self.radio.follow_state()["ended"], "set")
+        self.assert_home()
+
+    async def test_follow_ended_during_the_pass_starts_again_on_it(self):
+        described = await self.taken(frequency_hz=satellite_sky.DOWNLINKS[1])
+        on_the_pass = (satellite_sky.DOWNLINKS[1] - RATE_HZ / 4, RATE_HZ)
+        self.radio.take_pass(described)
+        for ended, stop in (("stopped", {"number": None}), ("tuned", None)):
+            with self.subTest(ended=ended):
+                if stop is None:
+                    self.radio.configure_demod({"frequency_hz": satellite_sky.DOWNLINKS[1] + 50_000, "mode": "USB"})
+                else:
+                    self.radio.configure_follow(stop)
+                self.assertEqual(self.radio.follow_state()["ended"], ended)
+                # The pass still holds the receiver, its own satellite's Follow alone starting again.
+                with self.assertRaisesRegex(ValueError, f"taken by {satellite_sky.NAME}'s pass until "):
+                    self.radio.configure_follow({"number": satellite_sky.NUMBER + 1})
+                self.radio.configure_follow({"number": satellite_sky.NUMBER, "offset_hz": 500})
+                follow = self.radio.follow_state()
+                self.assertEqual((follow["frequency_hz"], follow["mode"], follow["offset_hz"], follow["set_s"]),
+                                 (satellite_sky.DOWNLINKS[1], "NFM", 500, described["set_s"]))
+                self.assertEqual(self.span(), on_the_pass)
+        # On another of its downlinks, the receiver tuning once more; on none of them, nothing changes.
+        self.radio.configure_follow({"number": satellite_sky.NUMBER, "frequency_hz": satellite_sky.DOWNLINK_HZ})
+        self.assertEqual(self.span(), (satellite_sky.DOWNLINK_HZ - RATE_HZ / 4, RATE_HZ))
+        with self.assertRaises(ValueError):
+            self.radio.configure_follow({"number": satellite_sky.NUMBER, "frequency_hz": 150_000_000})
+        self.assertEqual(self.radio.follow_state()["frequency_hz"], satellite_sky.DOWNLINK_HZ)
+        self.assertEqual(self.radio.summary()["pass"]["set_s"], described["set_s"])
+        self.radio.end_pass()
+        self.assertEqual(self.radio.follow_state(), {"type": "follow", "number": None, "ended": "stopped"})
+        self.assert_home()
+
+    async def test_follow_started_again_during_a_low_pass_ends_at_its_set(self):
+        # A pass scheduled by hand, below the satellites' Minimum elevation, which refuses it to Follow by hand.
+        latitude, longitude = satellite_sky.POSITION
+        self.engine.configure_antenna_position({"latitude": latitude + 8, "longitude": longitude})
+        self.radio.configure_plugin({"id": "satellites", "run": True, "settings": {"min_elevation_deg": 60}})
+        described = await self.taken()
+        with self.assertRaisesRegex(ValueError, "is not up"):
+            self.radio.configure_follow({"number": satellite_sky.NUMBER})
+        self.radio.take_pass({**described, "set_s": time.time() + 0.5})
+        self.radio.configure_follow({"number": None})
+        self.radio.configure_follow({"number": satellite_sky.NUMBER})
         self.assertEqual(self.radio.follow_state()["number"], satellite_sky.NUMBER)
         await eventually(lambda: self.radio.summary()["pass"] is None)
         self.assertEqual(self.radio.follow_state()["ended"], "set")
@@ -417,13 +466,73 @@ class ImagingPassTest(PassCase):
         self.assertRegex(self.says("meteor")[0], f"^{satellite_sky.WEATHER_NAME}'s pass takes the receiver until "
                                                  r"\d\d:\d\d UTC, as scheduled$")
         # Its downlink is the pass's.
-        with self.assertRaisesRegex(ValueError, "taken by .*'s pass"):
-            self.radio.configure_plugin({"id": "meteor", "settings": {"downlink": "137100000"}})
+        for refused in (lambda: self.radio.configure_plugin({"id": "meteor", "settings": {"downlink": "137100000"}}),
+                        lambda: self.radio.configure_follow({"number": satellite_sky.NUMBER})):
+            with self.assertRaisesRegex(ValueError, "taken by .*'s pass"):
+                refused()
         self.radio.end_pass()
         self.assertIsNone(self.radio.summary()["reserved"])
         self.assertIn("meteor", self.radio.summary()["plugins"])
         self.assertEqual(self.radio._follow_shifts, {})
         self.assertEqual(self.span(), (CENTRE_HZ, RATE_HZ))
+
+    def downlink(self) -> str:
+        """Meteor-M's Downlink, as its settings show it."""
+        return self.plugin("meteor")["settings"]["downlink"]
+
+    async def on_another_downlink(self) -> dict:
+        """The pass under way of the satellite, sending on both of
+        Meteor-M's Downlinks, taken on the one that the user left."""
+        self.engine.edit_satellites({"action": "change", "number": satellite_sky.NUMBER, "frequencies": [
+            {"frequency_hz": each, "direction": "downlink", "mode": "OQPSK", "use": "lrpt"} for each in BOTH_HZ]})
+        self.assertEqual(self.downlink(), str(BOTH_HZ[0]))
+        described = await self.taken(frequency_hz=BOTH_HZ[1])
+        self.radio.take_pass(described)
+        self.assertEqual((self.downlink(), self.span()), (str(BOTH_HZ[1]), (BOTH_HZ[1] + 256_000, 1_024_000)))
+        # The settings saved meanwhile hold the user's.
+        self.assertEqual(self.radio.plugin_settings()["meteor"]["downlink"], str(BOTH_HZ[0]))
+        await eventually(lambda: self.radio._follow_shifts.get(BOTH_HZ[1], 0.0) != 0.0)
+        return described
+
+    async def test_an_imaging_pass_on_its_own_downlink_gives_the_user_s_back(self):
+        described = await self.on_another_downlink()
+        self.radio.end_pass()
+        self.assertEqual(self.downlink(), str(BOTH_HZ[0]))
+        self.assertEqual(self.radio.plugin_settings()["meteor"]["downlink"], str(BOTH_HZ[0]))
+        self.assert_home()
+        # Given back once: what the user then chooses stays.
+        self.radio.configure_plugin({"id": "meteor", "settings": {"downlink": str(BOTH_HZ[1])}})
+        self.radio.take_pass(described)
+        self.radio.end_pass()
+        self.assertEqual(self.downlink(), str(BOTH_HZ[1]))
+        # Without one of its own, the satellite's first; on one that it does not have, refused.
+        self.radio.take_pass({**described, "frequency_hz": None})
+        self.assertEqual(self.downlink(), str(BOTH_HZ[0]))
+        self.radio.end_pass()
+        self.assertEqual(self.downlink(), str(BOTH_HZ[1]))
+        with self.assertRaisesRegex(ValueError, f"does not receive {satellite_sky.WEATHER_NAME}'s images"):
+            self.radio.take_pass({**described, "frequency_hz": 137_500_000})
+        self.assertEqual((self.downlink(), self.radio.summary()["pass"]), (str(BOTH_HZ[1]), None))
+
+    async def test_meteor_m_stopped_during_a_pass_on_its_own_downlink_gives_the_user_s_back(self):
+        await self.on_another_downlink()
+        self.radio.configure_plugin({"id": "meteor", "run": False})
+        self.assertIsNone(self.radio.summary()["pass"])
+        self.assertEqual((self.downlink(), self.plugin("meteor")["state"]), (str(BOTH_HZ[0]), "off"))
+        self.assert_home()
+
+    async def test_an_imaging_pass_refused_once_begun_gives_the_user_s_downlink_back(self):
+        with mock.patch.object(self.radio._plugins, "_start", side_effect=ValueError("a test")):
+            with self.assertRaisesRegex(ValueError, "^a test$"):
+                await self.on_another_downlink()
+        self.assertEqual((self.downlink(), self.radio.summary()["reserved"]), (str(BOTH_HZ[0]), None))
+        self.assert_home()
+
+    async def test_radiolack_closed_during_an_imaging_pass_saves_the_user_s_downlink(self):
+        await self.on_another_downlink()
+        self.engine.close()
+        await self.engine.wait_closed()
+        self.assertEqual(self.store.load(SETTINGS_FILE)["plugins"]["meteor"]["downlink"], str(BOTH_HZ[0]))
 
     async def test_a_pass_skipped_is_said_in_meteor_m_s_journal_while_it_runs(self):
         self.radio.pass_skipped({"number": satellite_sky.NUMBER, "name": "Unseen", "rise_s": 0.0, "why": "nothing"})
