@@ -1350,18 +1350,22 @@ the history under the tag `v0.1.0`.
   either sense of the chirps (`Receiver`, `Frame`): the up-chirps found
   by five windows' power in one bin, `BATCH` chips at a time, the
   carrier's offset and the symbols' timing from them and the
-  down-chirps, the sender's clock from its carrier's offset, each chip
-  taken at its own time through a filter of the chirps' band, the soft
-  bits from the bins' amplitudes, a frame whose CRC fails dropped and
-  counted (`failed`), one without a CRC returned as such, the frames
-  waiting at a recording's end by `finish`; and `lora_coding`, the
-  symbols' soft bits into the explicit header and the payload: the
-  interleaving, the Hamming code decoded soft, the whitening, the
-  header's checksum and the CRC; samples whose rate on the air is a
-  little off twice the bandwidth, by the receiver's clock or its
-  filter's step, are brought to it first (`_Stretch`), as a long frame
-  is lost from about 30 ppm; `lora`, LoRa's plugin (plugins.md, Where
-  LoRa stands), of the open family, its errors shown by their type and
+  down-chirps, the sender's clock from its carrier's offset, then, for a
+  frame whose CRC fails or that has none, from its own symbols
+  (`_by_its_symbols`), each chip taken at its own time through a filter
+  of the chirps' band, the soft bits from the bins' amplitudes, a frame
+  whose CRC fails dropped and counted (`failed`), one without a CRC
+  returned as such, unless a loss cuts it, silence in the lost samples'
+  place (`process`'s `lost_s`), the frames received whole that wait at a
+  recording's end or a change of settings by `finish`, after which it may
+  go on, none given twice; and `lora_coding`, the symbols' soft bits into
+  the explicit header and the payload: the interleaving, the Hamming code
+  decoded soft, the whitening, the header's checksum and the CRC; samples
+  whose rate on the air is a little off twice the bandwidth, by the
+  receiver's clock or its filter's step, are brought to it first
+  (`_Stretch`), as a long frame's last symbols come out of place at a few
+  ppm; `lora`, LoRa's plugin (plugins.md, Where LoRa stands), of the open
+  family, its errors shown by their type and
   code lines alone, as the private family's (`Plugin.private_errors`):
   the known channels that the band plan names, every spreading factor at
   once, LoRa APRS's first, then the free channel typed in its settings,
@@ -1370,7 +1374,8 @@ the history under the tag `v0.1.0`.
   the air (`Block.rate_scale`), or the receiver reserved, Band's channels
   held clear of its centre (`_reservation`, `_held`, `_offered`, `BANDS`); LoRa
   APRS's text into an `ax25.Packet`
-  (`packet_of`), read by APRS's reader (`aprs.Stations`), Meshtastic's
+  (`packet_of`), read by APRS's reader (`aprs.Stations`), its channels'
+  receivers carried on by the decoder that new settings make, Meshtastic's
   packets by `meshtastic`, LoRaWAN's frames by `lorawan`, whose inverted
   chirps are sought while it is ticked, any other
   frame raw, an entity per channel, settings and sync word; its saved

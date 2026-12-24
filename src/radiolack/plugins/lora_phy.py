@@ -31,12 +31,16 @@ the symbols are transformed together, each chip taken at its own time
 through a filter of the chirps' band, as a chip taken late by a share of
 itself would set the two parts of a chirp that folds against each other;
 the soft bits take the bins' amplitudes, as a Bessel function's logarithm
-nears them at the levels where frames decode; and a frame is returned only when its header's checksum, its
-margin and its CRC pass.
+nears them at the levels where frames decode; a frame is returned only when
+its header's checksum, its margin and its CRC pass; one whose CRC fails, or
+that carries none, is read again by the clock that its own symbols tell, for
+a carrier and a clock that are off apart; and silence takes the place of the
+samples lost, a frame without a CRC that they cut being left out.
 """
 
 from __future__ import annotations
 
+import copy
 import functools
 import math
 from collections.abc import Sequence
@@ -56,15 +60,20 @@ DETECTION = 28.0                    # their power in one bin over the mean of th
 DETECTION_CAP = 10.0                # what one window counts for at most, so that a strong frame's symbol is no preamble
 DOWN_DETECTION = 17.0               # the same of the two down-chirps
 MAX_OFFSET = 0.13                   # the largest carrier's offset, a share of the bandwidth
-MAX_RATE_ERROR = 1e-2               # the samples' rate off twice the bandwidth, at most: the core's filters leave 0.5%
+MAX_RATE_ERROR = 1e-2               # the samples' rate off twice the bandwidth, at most: at a rate that no receiver
+                                    # offers, as a recording's may be, the core's filters leave 0.6%
 EXACT_RATE = 1e-6                   # and below this, taken as it
 MAX_TRACKS = 4                      # preambles followed at once at one spreading factor
 LOST_AFTER = 8                      # symbols without the up-chirps before their end is given up
 UPS_USED = 6                        # up-chirps that the synchronisation measures
+MAX_CLOCK = 5e-5                    # how far a sender's clock may be from what its carrier tells, a share
 SYNC_TOLERANCE = 2                  # bins, each symbol of the sync word a multiple of 8
 SAME_FRAME = 4.0                    # chips between two frames' starts, for one frame found twice: a strong one's
                                     # up-chirps show beside their bin
 HEADER_MARGIN = 0.75                # the header's soft bits that agree with its codewords, at least
+LONGEST_LOSS_S = 0.3                # the silence put in a loss's place, at most: no frame outlasts a longer one
+CUT_AFTER_S = 0.01                  # how long after a block's samples a loss may still lie, held by the core's filters
+LEAST_STORE = 1 << 17               # the samples that a path has room for, at least
 
 
 @dataclass(frozen=True)
@@ -185,14 +194,31 @@ class _Track:
     best: tuple[float, int, float] | None = None    # the down-chirps' power, first window and bin
 
 
+@dataclass(frozen=True)
+class _Timing:
+    """Where a frame's symbols lie: its first down-chirp's start, in chips,
+    its carrier's offset, in bins, and its symbols' length, in chips, a
+    little off 2^SF as its sender's clock is."""
+
+    origin: float
+    offset: float
+    length: float
+
+    @property
+    def begin(self) -> float:
+        """The first up-chirp measured, before the sync word's two symbols."""
+        return self.origin - (2 + UPS_USED) * self.length
+
+    def symbol(self, number: float) -> float:
+        """The start of a symbol after the preamble, the header's first 0."""
+        return self.origin + (2.25 + number) * self.length
+
+
 @dataclass
 class _Pending:
     """A frame synchronised, waiting for its samples."""
 
-    start: float                    # its first symbol after the preamble, in chips
-    begin: float                    # its preamble's start, as far as it was followed
-    offset: float                   # its carrier's, in bins
-    drift: float                    # its symbols' length against ours, a share
+    timing: _Timing
     sync_word: int
     snr_db: float
     level_dbfs: float
@@ -218,15 +244,15 @@ class Receiver:
 
     ``rate_hz`` is the samples' rate on the air, where the receiver's clock
     or its channel's filter leaves it a little off twice the bandwidth: they
-    are then brought to it, as a long frame loses its symbols' places at a
-    few tens of parts per million. ``process`` takes any number of samples
-    and returns the frames that end
-    in them, or up to ``BATCH`` chips before them; ``finish`` those left.
-    ``carrier_hz`` is the channel's frequency on the air, by which a
-    carrier's offset tells how far the sender's clock is; ``inverted`` also
-    seeks frames sent with I and Q swapped, as a LoRaWAN gateway's.
-    ``failed`` counts the frames whose header passed and whose payload's
-    CRC did not."""
+    are then brought to it, as a long frame's last symbols come out of place
+    at a few parts per million. ``process`` takes any number of samples
+    and returns the frames that end in them, or up to ``BATCH`` chips before
+    them; ``finish`` those left. ``carrier_hz`` is the channel's frequency
+    on the air, by which a carrier's offset tells how far the sender's clock
+    is; ``inverted`` also seeks frames sent with I and Q swapped, as a
+    LoRaWAN gateway's. ``failed`` counts the frames received whole whose
+    header passed and whose payload's CRC did not, for the measure
+    (tools/measure_plugins.py)."""
 
     def __init__(self, bandwidth_hz: float, carrier_hz: float, *,
                  spreading: Sequence[int] = SPREADING_FACTORS, inverted: bool = False,
@@ -234,6 +260,7 @@ class Receiver:
         self.bandwidth_hz = float(bandwidth_hz)
         self.carrier_hz = float(carrier_hz)
         self.failed = 0
+        self._given: list[Frame] = []           # those that ``finish`` gave, while their samples are held
         wanted_hz = OVERSAMPLING * self.bandwidth_hz
         self.rate_hz = wanted_hz if rate_hz is None else float(rate_hz)
         ratio = self.rate_hz / wanted_hz
@@ -244,16 +271,42 @@ class Receiver:
         if inverted:
             self._paths.append(_Path(self, spreading, True))
 
-    def process(self, samples: np.ndarray) -> list[Frame]:
+    def process(self, samples: np.ndarray, lost_s: float = 0.0) -> list[Frame]:
+        """The frames that ``samples`` complete, ``lost_s`` seconds missing
+        before them, or among them. Silence takes the loss's place, so that
+        the symbols after it keep theirs: a frame whose CRC passes all the
+        same is whole, and one without a CRC is left out, as nothing would
+        tell its wrong bytes."""
+        if not lost_s:
+            return self._frames(samples, False)
+        silence = np.zeros(round(min(lost_s, LONGEST_LOSS_S) * self.rate_hz), np.complex64)
+        return self._frames(np.concatenate((silence, samples)), True)
+
+    def _frames(self, samples: np.ndarray, cut: bool) -> list[Frame]:
         if self._stretch is not None:
             samples = self._stretch.process(np.asarray(samples, np.complex64))
-        frames = [frame for path in self._paths for frame in path.process(samples)]
+        frames = [frame for path in self._paths for frame in path.process(samples, cut)]
+        if self._given:
+            frames = [frame for frame in frames if not any(_same(frame, each) for each in self._given)]
+            held = OVERSAMPLING * min(path.first for path in self._paths)
+            self._given = [each for each in self._given if each.start >= held]
         return sorted(frames, key=lambda frame: frame.start)
 
     def finish(self) -> list[Frame]:
-        """The frames that wait for samples after the last ones, which a
-        recording's end does not give."""
-        return self.process(np.zeros(OVERSAMPLING * (BATCH + _AFTER), np.complex64))
+        """The frames received whole that wait for samples after the last
+        ones, which a recording's end does not give. The receiver may go on
+        after it, and gives none of them again."""
+        ended = copy.deepcopy(self)
+        frames = ended._frames(np.zeros(OVERSAMPLING * (BATCH + _AFTER), np.complex64), True)
+        self._given += frames
+        self.failed = ended.failed
+        return frames
+
+
+def _same(one: Frame, other: Frame) -> bool:
+    """Whether two are one frame, found twice."""
+    return ((one.spreading, one.inverted) == (other.spreading, other.inverted)
+            and abs(one.start - other.start) < SAME_FRAME * OVERSAMPLING)
 
 
 class _Stretch:
@@ -295,16 +348,24 @@ class _Path:
         self.searches = [_Search(each) for each in spreading]
         self.first = 0                              # the first chip held
         self.held = np.zeros(0, np.complex64)       # a view of the store
-        self._store = np.zeros(1 << 17, np.complex64)
+        self._store = np.zeros(LEAST_STORE, np.complex64)
         self._begin = 0                             # where the samples held begin in it
+        self._cuts: list[tuple[int, int]] = []      # the chips between which samples are missing
 
     @property
     def end(self) -> int:
         """The chips received whole."""
         return self.first + len(self.held) // OVERSAMPLING
 
-    def process(self, samples: np.ndarray) -> list[Frame]:
+    def process(self, samples: np.ndarray, cut: bool) -> list[Frame]:
+        first = self.end
         self._append(np.asarray(samples, np.complex64))
+        if cut:
+            # Anywhere among them (core.Block.lost_s), and a little after: consecutive ones make one.
+            last = self.end + math.ceil(CUT_AFTER_S * self.receiver.bandwidth_hz)
+            if self._cuts and first <= self._cuts[-1][1]:
+                first = self._cuts.pop()[0]
+            self._cuts.append((first, last))
         frames: list[Frame] = []
         for search in self.searches:
             self._detect(search)
@@ -324,9 +385,9 @@ class _Path:
             samples = np.where(np.isfinite(samples), samples, 0)
         length = len(self.held) + len(samples)
         if self._begin + length > len(self._store):
-            store = self._store
-            if 2 * length > len(store):             # room for as many again
-                store = np.zeros(max(2 * length, 1 << 17), np.complex64)
+            store, room = self._store, max(2 * length, LEAST_STORE)     # room for as many again
+            if not room <= len(store) <= 4 * room:                      # a long frame's is given back after it
+                store = np.zeros(room, np.complex64)
             store[:len(self.held)] = self.held.copy() if store is self._store else self.held
             self._store, self._begin = store, 0
         place = self._begin + len(self.held)
@@ -342,8 +403,9 @@ class _Path:
             needed = min(needed, search.next - (PREAMBLE + 2) * count)
             for track in search.tracks:
                 needed = min(needed, track.start + (track.window - UPS_USED - 6) * count)
-            for pending in search.pending:
-                needed = min(needed, math.floor(pending.start) - count)
+            for pending in search.pending:          # its preamble is measured again by its own clock
+                needed = min(needed, math.floor(pending.timing.begin) - count)
+        self._cuts = [each for each in self._cuts if each[1] > needed]
         drop = max(0, needed - self.first)
         if drop:
             self.held = self.held[drop * OVERSAMPLING:]
@@ -488,26 +550,13 @@ class _Path:
         ``down``."""
         spreading = search.spreading
         count = 1 << spreading
-        # A share of the symbols' length for each bin of offset: a clock too fast sends higher, and shorter symbols;
-        # inverted chirps show the offset the other way round.
-        clock = (1 if self.inverted else -1) * self.receiver.bandwidth_hz / count / self.receiver.carrier_hz
         # The windows follow the up-chirps, off by the carrier's offset, which a down-chirp shows twice.
         offset = down_bin / 2
-        origin = track.start + down * count + offset                # the first down-chirp's start
-        for _ in range(3):
-            length = count * (1 + offset * clock)
-            ups = self._chips(spreading, origin + np.arange(-2 - UPS_USED, -2) * length, offset)
-            downs = self._chips(spreading, origin + np.arange(2) * length, offset, down=True)
-            if ups is None or downs is None:
-                return
-            up = _peak((np.abs(ups @ _near_tones(spreading)) ** 2).sum(axis=0))
-            down_ = _peak((np.abs(downs @ _near_tones(spreading)) ** 2).sum(axis=0))
-            # A window late by d chips moves an up-chirp's tone d bins up, a down-chirp's d bins down.
-            offset += (up + down_) / 2
-            origin -= (up - down_) / 2
-        drift = offset * clock
-        length = count * (1 + drift)
-        chips = self._chips(spreading, origin + np.arange(-2 - UPS_USED, 0) * length, offset, narrow=True)
+        timing = self._measured(spreading, track.start + down * count + offset, offset)
+        if timing is None:
+            return
+        places = timing.origin + np.arange(-2 - UPS_USED, 0) * timing.length
+        chips = self._chips(spreading, places, timing.offset, narrow=True)
         if chips is None:
             return
         spectra = np.fft.fft(chips, axis=1)
@@ -522,56 +571,142 @@ class _Path:
         power = np.abs(ups) ** 2
         noise = float(power[:, 3:-2].mean())
         signal = max(float(power[:, 0].mean()) - noise, noise * 1e-3)
-        start = origin + 2.25 * length
+        start = timing.symbol(0)
         if any(abs(start - each) < SAME_FRAME for each in search.starts):
             return                                  # found by another of its bins already
         search.starts = [*search.starts[-MAX_TRACKS:], start]
         search.pending.append(_Pending(
-            start, origin - (2 + UPS_USED) * length, offset, drift,
-            int(nibbles[0]) << 4 | int(nibbles[1]), 10 * math.log10(signal / noise / count) if noise > 0 else 99.0,
+            timing, int(nibbles[0]) << 4 | int(nibbles[1]),
+            10 * math.log10(signal / noise / count) if noise > 0 else 99.0,
             10 * math.log10(max(signal, 1e-30) / count ** 2)))
 
-    def _amplitudes(self, search: _Search, pending: _Pending, first: int, symbols: int) -> np.ndarray | None:
-        length = (1 << search.spreading) * (1 + pending.drift)
-        starts = pending.start + (first + np.arange(symbols)) * length
-        chips = self._chips(search.spreading, starts, pending.offset, narrow=True)
-        return None if chips is None else np.abs(np.fft.fft(chips, axis=1))
+    def _measured(self, spreading: int, origin: float, offset: float, length: float | None = None) -> _Timing | None:
+        """A frame's timing, by the up-chirps before its sync word and its
+        two down-chirps, from where they show at first; its symbols'
+        ``length`` where it is known, else as its carrier's offset tells it,
+        both coming from one crystal."""
+        count = 1 << spreading
+        # A share of the symbols' length for each bin of offset: a clock too fast sends higher, and shorter symbols;
+        # inverted chirps show the offset the other way round.
+        clock = (1 if self.inverted else -1) * self.receiver.bandwidth_hz / count / self.receiver.carrier_hz
+        for _ in range(3):
+            step = count * (1 + offset * clock) if length is None else length
+            ups = self._chips(spreading, origin + np.arange(-2 - UPS_USED, -2) * step, offset)
+            downs = self._chips(spreading, origin + np.arange(2) * step, offset, down=True)
+            if ups is None or downs is None:
+                return None
+            up = _peak((np.abs(ups @ _near_tones(spreading)) ** 2).sum(axis=0))
+            down = _peak((np.abs(downs @ _near_tones(spreading)) ** 2).sum(axis=0))
+            # A window late by d chips moves an up-chirp's tone d bins up, a down-chirp's d bins down.
+            offset += (up + down) / 2
+            origin -= (up - down) / 2
+        return _Timing(origin, offset, count * (1 + offset * clock) if length is None else length)
+
+    def _symbols(self, spreading: int, timing: _Timing, first: int, last: int) -> np.ndarray | None:
+        """The symbols from ``first`` to ``last``, left out, each a tone, a
+        row each, or None when the samples held lack one."""
+        return self._chips(spreading, timing.symbol(0) + np.arange(first, last) * timing.length, timing.offset,
+                           narrow=True)
+
+    def _by_its_symbols(self, spreading: int, timing: _Timing, symbols: int, reduced: bool) -> _Timing | None:
+        """The timing that a frame's own symbols tell, for a sender whose
+        clock is not off by what its carrier is, as one whose carrier alone
+        was trimmed, or a channel typed beside its frequency: how late the
+        symbols come, measured on the header's, then on those after them,
+        twice as many as all those before each time, which the clock found
+        so far still places well. None where it is beyond ``MAX_CLOCK``."""
+        count = 1 << spreading
+        found: _Timing | None = timing
+        first, last = 0, HEADER_SYMBOLS
+        while found is not None and first < symbols:
+            chips = self._symbols(spreading, found, first, last)
+            if chips is None:
+                return None
+            late = _lateness(chips, reduced or not first)
+            # The timing holds halfway from the up-chirps measured to the down-chirps, 4.25 symbols before the header.
+            length = found.length - late / ((first + last) / 2 + 4.25)
+            if abs(length - timing.length) > MAX_CLOCK * count:
+                return None
+            found = self._measured(spreading, found.origin, found.offset, length)
+            first, last = last, min(3 * last, symbols)
+        return found
+
+    def _payload(self, spreading: int, timing: _Timing, pending: _Pending, reduced: bool) \
+            -> tuple[bytes, bool | None, float] | None:
+        """The payload read at ``timing``, whether its CRC passes, None
+        without one, and how surely, or None when the samples held lack it."""
+        assert pending.header is not None and pending.nibbles is not None
+        nibbles, margin = pending.nibbles, 0.0
+        if pending.symbols > HEADER_SYMBOLS:
+            chips = self._symbols(spreading, timing, HEADER_SYMBOLS, pending.symbols)
+            if chips is None:
+                return None
+            rest, margin = decode_blocks(soft_bits(np.abs(np.fft.fft(chips, axis=1)), spreading, reduced),
+                                         pending.header.parity_bits)
+            nibbles = np.concatenate((nibbles, rest))
+        return *read_payload(nibbles, pending.header), margin
+
+    def _received(self, pending: _Pending) -> bool:
+        """Whether a frame's samples are there, whatever its clock."""
+        length = pending.timing.length * (1 + MAX_CLOCK)
+        return pending.timing.symbol(0) + pending.symbols * length + _AFTER <= self.end
 
     def _decode(self, search: _Search, pending: _Pending) -> Frame | None:
         """The frame, once its samples are there."""
-        spreading = search.spreading
-        length = (1 << spreading) * (1 + pending.drift)
-        if pending.start + pending.symbols * length + _AFTER > self.end:
+        spreading, timing = search.spreading, pending.timing
+        if not self._received(pending):
             return None
         reduced = low_rate(spreading, self.receiver.bandwidth_hz)
         if pending.header is None:
-            amplitudes = self._amplitudes(search, pending, 0, HEADER_SYMBOLS)
-            nibbles, margin = (None, 0.0) if amplitudes is None else decode_blocks(
-                soft_bits(amplitudes, spreading, True), 4)
+            chips = self._symbols(spreading, timing, 0, HEADER_SYMBOLS)
+            nibbles, margin = (None, 0.0) if chips is None else decode_blocks(
+                soft_bits(np.abs(np.fft.fft(chips, axis=1)), spreading, True), 4)
             header = None if nibbles is None or margin < HEADER_MARGIN else read_header(nibbles)
             if header is None:
                 search.pending.remove(pending)
                 return None
             pending.header, pending.nibbles = header, nibbles[HEADER_NIBBLES:]
             pending.symbols += payload_symbols(header, spreading, reduced)
-            if pending.start + pending.symbols * length + _AFTER > self.end:
+            if not self._received(pending):
                 return None
         search.pending.remove(pending)
-        header, nibbles = pending.header, pending.nibbles
-        if pending.symbols > HEADER_SYMBOLS:
-            amplitudes = self._amplitudes(search, pending, HEADER_SYMBOLS, pending.symbols - HEADER_SYMBOLS)
-            if amplitudes is None:
-                return None
-            rest, _ = decode_blocks(soft_bits(amplitudes, spreading, reduced), header.parity_bits)
-            nibbles = np.concatenate((nibbles, rest))
-        payload, passed = read_payload(nibbles, header)
-        if passed is False:
-            self.receiver.failed += 1
+        found = self._payload(spreading, timing, pending, reduced)
+        if found is None:
             return None
-        return Frame(round(pending.begin * OVERSAMPLING), spreading, self.receiver.bandwidth_hz, header.parity_bits,
-                     pending.sync_word, payload, passed,
-                     (-1 if self.inverted else 1) * pending.offset * self.receiver.bandwidth_hz / (1 << spreading),
+        if not found[1] and pending.symbols > HEADER_SYMBOLS:
+            # Its CRC fails, or it has none: read it again by its own clock. Without a CRC, the surest is kept.
+            own = self._by_its_symbols(spreading, timing, pending.symbols, reduced)
+            again = None if own is None else self._payload(spreading, own, pending, reduced)
+            if again is not None and (again[1] or again[1] is None and again[2] > found[2]):
+                found, timing = again, own
+        payload, passed, _ = found
+        end = timing.symbol(pending.symbols)
+        cut = any(first < end and last > timing.begin for first, last in self._cuts)
+        if passed is False and not cut:
+            self.receiver.failed += 1
+        if passed is False or passed is None and cut:
+            return None
+        return Frame(round(timing.begin * OVERSAMPLING), spreading, self.receiver.bandwidth_hz,
+                     pending.header.parity_bits, pending.sync_word, payload, passed,
+                     (-1 if self.inverted else 1) * timing.offset * self.receiver.bandwidth_hz / (1 << spreading),
                      pending.snr_db, pending.level_dbfs, self.inverted, pending.symbols)
+
+
+def _lateness(chips: np.ndarray, reduced: bool) -> float:
+    """How late the chips of ``chips``, a symbol's tone a row, were taken,
+    in chips: the median of what each symbol tells. A chip taken late turns
+    by its own frequency, which sweeps the band once in a symbol, wherever
+    the symbol starts in it; and symbols ``reduced`` to every fourth bin
+    show whole chips too."""
+    count = chips.shape[1]
+    bins = _powers(np.fft.fft(chips, axis=1)).argmax(axis=1)
+    tones = chips * _turns(bins.astype(float), count)
+    band = (np.arange(count) + bins[:, np.newaxis]) % count / count - 0.5
+    whole = tones.sum(axis=1)
+    late = 6 / np.pi * ((tones * band).sum(axis=1) * whole.conj()).imag / np.maximum(np.abs(whole) ** 2, 1e-30)
+    if reduced:
+        late += (bins + 1) % 4 - 2
+    return float(np.median(late))
 
 
 def _powers(spectra: np.ndarray) -> np.ndarray:
