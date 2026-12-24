@@ -23,11 +23,13 @@ most: samples closed up over a loss would cost an 80k pass the 18 s that
 its interleaver spans; every ``LOOK_EVERY_S`` the line
 that its samples to the fourth power show tells whether a signal is
 locked (``lrpt_demod.line_db``) and its level. Of two satellites up at
-once on the Downlink, the first to rise keeps its pass until its set,
-whichever is higher (``_look``). At the set, the pass is decoded from its
-start in a thread of its own (``Decoding``), its progress shown, a new
-pass meanwhile recorded then decoded in turn; one that goes wrong gives a
-message that says so, and the next ones go on (``decode_or_tell``).
+once on the Downlink, the one whose pass holds the receiver, whose Doppler
+the channel follows, is recorded alone (``Sky.held``); without one, the
+first to rise keeps its pass until its set, whichever is higher
+(``_look``). At the set, the pass is decoded from its start in a thread of
+its own (``Decoding``), its progress shown, a new pass meanwhile recorded
+then decoded in turn; one that goes wrong gives a message that says so,
+and the next ones go on (``decode_or_tell``).
 Keep the pass's I/Q records the channel into the recordings folder too,
 from the rise to the set, as an interface's Save I/Q would
 (``Output.record``), or from when it is ticked until it no longer is.
@@ -107,7 +109,6 @@ RESERVED_OFFSET_HZ = 256_000.0
 IMAGES = 20                     # the gallery keeps the latest passes
 LOOK_EVERY_S = 5.0              # the satellites' elevations, the lock and the level, this often
 LOUDEST = 1e6                   # no signal is louder, a receiver's full scale being 1
-JUST_RISEN_DEG = 1.0            # a satellite under this that comes closer has just risen, about 17 s before
 PASSES_EVERY_S = 600.0          # the next rise searched again this often
 PASSES_HOURS = 24.0
 MAX_PASS_S = 1200.0             # a pass's channel written, at most: 20 minutes, above the longest pass
@@ -506,6 +507,7 @@ class MeteorDecoder:
         self._why: str | None = None                    # why no pass may be recorded
         self._next: tuple[float, tuple[str, float] | None] | None = None    # searched when, the next rise
         self._sky: Any = None
+        self._holder: int | None = None     # the satellite on its Downlink whose pass holds the receiver
         self._signal: dict[str, Any] = {}
         self._recorded = False
         self._kept: Spool | None = None     # the pass whose channel's recording was asked for
@@ -537,7 +539,7 @@ class MeteorDecoder:
             output.messages.append({"says": f"{up[0]} rose: recording its pass", "satellite": up[0],
                                     "frequency_hz": block.frequency_hz})
         elif self._spool is not None and self._over(self._spool, block.time_s):
-            self._end_pass(output)
+            self._end_pass(output, self._ending(self._spool))
         self._keep_channel(output)
         if self._spool is not None:
             self._spool.write(samples, block.time_s, block.lost_s)
@@ -561,7 +563,7 @@ class MeteorDecoder:
             self._looked_s = time_s
             self._look(context, time_s)
         if self._spool is not None and self._over(self._spool, time_s):
-            self._end_pass(output)
+            self._end_pass(output, self._ending(self._spool))
         self._keep_channel(output)
         self._give(output)
         output.live = Live(self._live(), None)
@@ -611,15 +613,23 @@ class MeteorDecoder:
 
     def _over(self, spool: Spool, now_s: float) -> bool:
         """Whether the pass that ``spool`` records is over: its satellite is
-        no longer up, or nothing came for longer than a pass lasts, as on a
-        computer that slept, its satellite being on a later pass."""
+        no longer up, or another's pass took the receiver, or nothing came
+        for longer than a pass lasts, as on a computer that slept, its
+        satellite being on a later pass."""
         return self._up is None or self._up[2] != spool.number or now_s - spool.ended_s > MAX_PASS_S
 
-    def _end_pass(self, output: Output) -> None:
+    def _ending(self, spool: Spool) -> str:
+        """What to say of the pass that ``spool`` records, now over: its
+        satellite set, unless another's pass took the receiver."""
+        return " set" if self._holder in (None, spool.number) else "'s pass ends"
+
+    def _end_pass(self, output: Output, ending: str) -> None:
+        """End the pass being recorded and decode it, as ``output`` tells:
+        its satellite's name, then ``ending``."""
         spool, self._spool = self._spool, None
         assert spool is not None
         self._decoding.add(Job(spool, self._rate, self._lines))
-        output.messages.append({"says": f"{spool.satellite or 'LRPT'} set: {spool.seconds:.0f} s recorded, decoding"
+        output.messages.append({"says": f"{spool.satellite or 'LRPT'}{ending}: {spool.seconds:.0f} s recorded, decoding"
                                         + (f" (stopped short: {spool.short})" if spool.short else ""),
                                 "satellite": spool.satellite, "recorded_s": round(spool.seconds, 1)})
 
@@ -654,10 +664,10 @@ class MeteorDecoder:
 
     def _look(self, sky: Any, now_s: float) -> None:
         """Which satellite is above the horizon on its Downlink, and why
-        none may be received, from ``sky``: the one whose pass is under way,
-        which keeps it until its set, else the one that has just risen, which
-        a scheduled pass begins with, else the highest."""
-        self._sky, self._up, self._why = sky, None, None
+        none may be received, from ``sky``: the one whose pass holds the
+        receiver alone, if any; else the one whose pass is under way, which
+        keeps it until its set, or the highest."""
+        self._sky, self._up, self._why, self._holder = sky, None, None, None
         if not isinstance(sky, Sky):
             self._why = "the satellites are not known yet"
             return
@@ -672,10 +682,12 @@ class MeteorDecoder:
         if not any(satellite.number in sky.elements for satellite in listed):
             self._why = f"it needs {listed[0].name}'s orbital elements: import a file of them, or turn on CelesTrak's"
             return
+        holders = [satellite for satellite in listed if satellite.number == sky.held]
+        self._holder = sky.held if holders else None
         under_way = None if self._spool is None else self._spool.number
-        first: tuple[bool, bool, float] | None = None
+        first: tuple[bool, float] | None = None
         placed, failed = False, None
-        for satellite in listed:
+        for satellite in holders or listed:
             elements = sky.elements.get(satellite.number)
             if elements is None:
                 continue
@@ -687,8 +699,7 @@ class MeteorDecoder:
             placed = True
             if look.elevation_deg < 0:
                 continue
-            just_risen = look.elevation_deg < JUST_RISEN_DEG and look.range_rate_km_s < 0
-            order = (satellite.number == under_way, just_risen, look.elevation_deg)
+            order = (satellite.number == under_way, look.elevation_deg)
             if first is None or order > first:
                 first, self._up = order, (satellite.name, look.elevation_deg, satellite.number)
         self._tracker.keep(sky.elements.values())

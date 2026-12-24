@@ -4,7 +4,8 @@ pass under way, Follow by itself and its audio, a scan and a recording
 stopped, a reserving plugin's wait, LoRa's too, the refusals that
 name the pass, one that the receiver does not tune to stopping nothing,
 the VFO as the pass found it saved meanwhile, an imaging pass for Meteor-M
-with its Doppler, decoded after its set with the receiver back home,
+with its Doppler, the one that it records whichever satellite is higher,
+decoded after its set with the receiver back home,
 Meteor-M reserved by hand for a pass under way alone, which the scheduler
 leaves it, the set told by the clock, and the engine's scheduler taking
 the pass and giving it back, saved with the settings; no problem report
@@ -13,6 +14,7 @@ says anything of a pass. No real receiver, no network."""
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import tempfile
 import time
 import unittest
@@ -432,6 +434,53 @@ class FollowedPassTest(PassCase):
 
 class ImagingPassTest(PassCase):
     WEATHER = True
+    SECOND, SECOND_NAME = satellite_sky.NUMBER + 1, "Fictitious second"
+
+    async def second_up(self, highest_in_s: float) -> None:
+        """Another satellite, listed after, on the same downlink, highest
+        ``highest_in_s`` from now."""
+        await self.elements_in()
+        self.engine.edit_satellites({"action": "add", **satellite_sky.weather_entry(), "number": self.SECOND,
+                                     "name": self.SECOND_NAME})
+        path = self.folder / "second.json"
+        path.write_bytes(satellite_sky.omm(dataclasses.replace(
+            satellite_sky.overhead(time.time() + highest_in_s), number=self.SECOND)))
+        self.engine.configure_satellite_elements({"path": str(path)}, self.subscription)
+        await eventually(lambda: self.SECOND in self.engine.sky.elements)
+
+    async def recorded(self) -> list[str]:
+        """The satellites whose passes Meteor-M recorded, once it records one."""
+        await eventually(lambda: any("rose: recording" in each for each in self.says("meteor")))
+        return [each.split(" rose: ")[0] for each in self.says("meteor") if "rose: recording" in each]
+
+    async def test_the_pass_scheduled_is_the_one_that_meteor_m_records(self):
+        # The first satellite, up since before, is by far the higher.
+        await self.second_up(270.0)
+        found, _ = plan([Auto(self.SECOND, self.radio.source.settings_key, 0.0)], self.engine.sky, time.time(),
+                        Tracker())
+        self.radio.take_pass(found[0].taken())
+        self.assertEqual(await self.recorded(), [self.SECOND_NAME])
+        # The plugins get one sky until it or the pass changes, as each new one has the satellites looked for again.
+        held = self.radio._plugins_sky()
+        self.assertEqual((held.held, held.copy()), (self.SECOND, self.engine.sky.copy()))
+        self.assertIs(self.radio._plugins_sky(), held)
+        self.engine.configure_antenna_position({"latitude": satellite_sky.POSITION[0] + 0.01,
+                                                "longitude": satellite_sky.POSITION[1]})
+        self.assertEqual((self.radio._plugins_sky().held, self.radio._plugins_sky().copy()),
+                         (self.SECOND, self.engine.sky.copy()))
+        self.radio.end_pass()
+        self.assertIs(self.radio._plugins_sky(), self.engine.sky)
+        self.radio.take_pass(await self.taken())
+        self.assertEqual(self.radio._plugins_sky().held, satellite_sky.NUMBER)
+
+    async def test_a_client_s_reservation_is_for_the_first_to_rise(self):
+        await self.second_up(-200.0)
+        for lookback_s in (3600.0, 400.0):      # its rise, 529 s ago, known or not
+            with self.subTest(lookback_s=lookback_s), mock.patch("radiolack.orbits.LOOKBACK_S", lookback_s):
+                self.radio.configure_plugin({"id": "meteor", "reserve": True})
+                self.assertEqual(self.radio.summary()["pass"]["number"], self.SECOND)
+                self.assertEqual(await self.recorded(), [self.SECOND_NAME])
+                self.radio.configure_plugin({"id": "meteor", "run": False})
 
     async def test_an_imaging_pass_reserves_the_receiver_for_meteor_m_on_its_doppler(self):
         self.radio.take_pass(await self.taken())

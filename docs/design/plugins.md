@@ -6136,8 +6136,12 @@ Pull request 4a, the engine, `plugins/meteor.py`:
   5 s and at each change of the sky, the plugin waiting, saying why,
   without them, their elements or the antenna's position, and naming
   the next rise within 24 hours, a satellite that SGP4 cannot place
-  leaving the others. Of two satellites up at once, the first to rise
-  keeps its pass until its set. From the rise above 0° to the set, the
+  leaving the others. Of two satellites up at once, the one whose pass
+  holds the receiver is recorded alone, whichever is higher, as the
+  channel is on its Doppler: the radio names it in the sky that it gives
+  its plugins (`Sky.held`), and a pass recorded meanwhile ends there,
+  decoded as it stands. From the span, without such a pass, the first to
+  rise keeps its pass until its set. From the rise above 0° to the set, the
   channel goes to a `Spool`, an unlinked temporary file in
   `$XDG_CACHE_HOME/radiolack/meteor`, about 1.2 MB a second, stopped
   after 20 minutes or short of 2 GiB free, deleted once decoded
@@ -6366,8 +6370,8 @@ the engine alone, its interface left to 7b:
   set, whatever the schedule says of it. The radios message gains `pass`.
 - **Meteor-M** no longer holds its receiver while it runs: `--decode
   meteor` starts it holding none, and a client's reservation holds the
-  receiver for a pass under way of one of its satellites alone, given
-  back at its set, refused otherwise.
+  receiver for a pass under way of one of its satellites alone, the
+  first to rise of several, given back at its set, refused otherwise.
 - **Out of the problem reports** (`report.unreported`, since 2026-12-24):
   what a thread logs within it stays on Radiolack's output alone, and a
   report says that such lines are left out. Within it run the scheduler's

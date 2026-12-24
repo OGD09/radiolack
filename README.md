@@ -2954,8 +2954,9 @@ of its own, about half the pass's length on one core, showing its
 progress; a pass that comes meanwhile is recorded, then decoded in turn.
 A pass whose receiver leaves earlier, given back or unplugged, is decoded
 at its set from what was recorded. Between passes it waits,
-naming the next rise in UTC. Of two satellites up at once, it keeps to
-the first that rose until its set. Its **Rate**, Automatic, 72k or 80k,
+naming the next rise in UTC. Of two satellites up at once, it records
+the one whose pass holds the receiver, or, from the span, keeps to the
+first that rose until its set. Its **Rate**, Automatic, 72k or 80k,
 is the satellite's: Automatic reads the 30 s of the pass where its
 signal shows the most.
 Each pass decoded is one image of several views: its colour composite,

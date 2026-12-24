@@ -376,12 +376,14 @@ class Radio:
         # start, or ``by_hand``, without them, for Meteor-M reserved by a
         # client during a pass; when it next looks whether it has set, the
         # Doppler's steps of an imaging pass, the audio recording that it
-        # started, and whether it reserves Meteor-M itself at that moment.
+        # started, and whether it reserves Meteor-M itself at that moment;
+        # and the engine's sky with the one that names its satellite.
         self._pass: dict[str, Any] | None = None
         self._pass_timer: asyncio.TimerHandle | None = None
         self._pass_step: asyncio.TimerHandle | None = None
         self._pass_audio: AudioRecording | None = None
         self._pass_reserving = False
+        self._pass_sky: tuple[sky.Sky, sky.Sky] | None = None
         # The plugins (plugins/host.py), from the engine's.
         self._plugins = PluginHost(engine.plugins, saved_plugins, on_state=self._plugins_changed,
                                    on_settings=engine.settings_changed, reserve=self._reserve_receiver,
@@ -390,7 +392,7 @@ class Radio:
                                    planned_frequencies=lambda plugin_id: self._engine.plan.decoder_frequencies(
                                        plugin_id),
                                    open_journal=self._open_journal, radio=self.id,
-                                   context=lambda: self._engine.sky, keys=lambda: self._engine.keys,
+                                   context=self._plugins_sky, keys=lambda: self._engine.keys,
                                    shift=lambda frequency_hz: self._follow_shifts.get(round(frequency_hz), 0.0),
                                    save_image=self._save_image, open_recording=self._open_recording,
                                    open_channel_iq=self._open_channel_iq,
@@ -1314,10 +1316,22 @@ class Radio:
         self._follow_shifts = shifts
         self._pass_step = asyncio.get_running_loop().call_later(sky.FOLLOW_STEP_S, self._step_pass)
 
+    def _plugins_sky(self) -> sky.Sky:
+        """The satellites' sky for the plugins, each in its thread: the
+        engine's, naming the satellite whose pass holds the receiver, which
+        Meteor-M then records; the same object until either changes."""
+        shared, taken, latest = self._engine.sky, self._pass, self._pass_sky
+        if taken is None:
+            return shared
+        if latest is None or latest[0] is not shared or latest[1].held != taken["number"]:
+            latest = self._pass_sky = (shared, shared.holding(taken["number"]))
+        return latest[1]
+
     def _pass_under_way(self, plugin: Plugin, settings: Mapping[str, Value]) -> dict[str, Any]:
         """The pass under way of a satellite whose LRPT downlink lies at
         Meteor-M's channel, which a client's reservation holds the receiver
-        for; raises ValueError without one."""
+        for, of several the first to rise, as Meteor-M records it already
+        where it ran; raises ValueError without one."""
         assert plugin.channel is not None
         channel = plugin.channel(settings)
         frequency_hz = None if channel is None else channel.frequency_hz
@@ -1326,6 +1340,7 @@ class Radio:
                    "the scheduler for the passes to come")
         if frequency_hz is None or current.observer is None:
             raise ValueError(refused)
+        up: list[tuple[float, Any, orbits.Pass]] = []
         for satellite in current.satellites:
             elements = current.elements.get(satellite.number)
             if elements is None or not any(each.use == IMAGING_USE and each.frequency_hz == round(frequency_hz)
@@ -1340,11 +1355,14 @@ class Radio:
             except (PredictionError, ValueError):
                 continue
             if found is not None:
-                return {"number": satellite.number, "name": satellite.name,
-                        "rise_s": now_s if found.rise_s is None else found.rise_s, "set_s": found.set_s,
-                        "imaging": True, "frequency_hz": None, "record_audio": False,
-                        "downlink_hz": round(frequency_hz), "by_hand": True, "heard": False}
-        raise ValueError(f"{refused}: none of its satellites is up on {frequency_hz / 1e6:.3f} MHz")
+                up.append((-math.inf if found.rise_s is None else found.rise_s, satellite, found))
+        if not up:
+            raise ValueError(f"{refused}: none of its satellites is up on {frequency_hz / 1e6:.3f} MHz")
+        _, satellite, first = min(up, key=lambda each: each[0])
+        return {"number": satellite.number, "name": satellite.name,
+                "rise_s": now_s if first.rise_s is None else first.rise_s, "set_s": first.set_s,
+                "imaging": True, "frequency_hz": None, "record_audio": False,
+                "downlink_hz": round(frequency_hz), "by_hand": True, "heard": False}
 
     def _taken(self) -> str:
         """What a refusal says while a pass holds the receiver."""

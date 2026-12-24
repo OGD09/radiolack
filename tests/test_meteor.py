@@ -481,19 +481,57 @@ class DecoderTest(unittest.TestCase):
         self.assertGreater(said[1][0], satellite_sky.SETS_AFTER_S - 10)
         decoder.cancel()
 
-    def test_a_pass_that_begins_at_a_rise_is_the_one_that_rose(self) -> None:
-        # A scheduled pass gives the receiver at its rise, another satellite being high already.
-        context = both(HIGHEST_S + 180)
-        assert context.observer is not None
-        [each] = [each for each in orbits.propagator(context.elements[SECOND.number]).passes(
-            context.observer, HIGHEST_S - 400, 0.3, 0.0) if each.rise_s is not None]
-        assert each.rise_s is not None
-        for after_s, name in ((2.0, "Meteor-M N9-8"), (40.0, "Meteor-M N9-9")):
-            decoder = meteor.MeteorDecoder(RATE_HZ, SETTINGS)
-            rose = decoder.process(Block(np.zeros(5000, np.complex64), RATE_HZ, DOWNLINK_HZ, each.rise_s + after_s,
-                                         None, context))
-            self.assertEqual(rose.messages[0]["satellite"], name)
-            decoder.cancel()
+    def test_the_pass_that_holds_the_receiver_is_recorded_alone(self) -> None:
+        # The first satellite is high already, recorded from the span, when the second's pass takes the receiver.
+        self.enterContext(mock.patch.object(meteor, "decode_pass", lambda *_: (None, {"says": "decoded"})))
+        shared, silence = both(HIGHEST_S + 180), np.zeros(5000, np.complex64)
+        assert shared.observer is not None
+        [each] = [each for each in orbits.propagator(shared.elements[SECOND.number]).passes(
+            shared.observer, HIGHEST_S - 400, 0.3, 0.0) if each.rise_s is not None]
+        assert each.rise_s is not None and each.set_s is not None
+        held = shared.holding(SECOND.number)
+        # Whether the receiver takes a moment to come, and whether the pass gives it back before its set is seen.
+        for idle, last in ((False, held), (True, shared)):
+            with self.subTest(idle=idle):
+                decoder = meteor.MeteorDecoder(RATE_HZ, SETTINGS)
+                said = []
+                for context, time_s in ((shared, each.rise_s - 20), (held, each.rise_s - 10), (held, each.rise_s - 5),
+                                        (held, each.rise_s + 2), (held, each.set_s - 5), (last, each.set_s + 5)):
+                    if idle and time_s == each.rise_s - 10:
+                        output = decoder.idle(time_s, context)
+                    else:
+                        output = self.outputs(decoder, Block(silence, RATE_HZ, DOWNLINK_HZ, time_s, None, context))
+                    if isinstance(output, Output):
+                        said += [message["says"].split(":")[0] for message in output.messages
+                                 if message["says"] != "decoded"]
+                self.assertEqual(said, ["Meteor-M N9-9 rose", "Meteor-M N9-9's pass ends", "Meteor-M N9-8 rose",
+                                        "Meteor-M N9-8 set"])
+                decoder.cancel()
+
+    def test_a_pass_goes_on_to_its_set_while_another_kind_of_satellite_s_holds_the_receiver(self) -> None:
+        self.enterContext(mock.patch.object(meteor, "decode_pass", lambda *_: (None, {"says": "decoded"})))
+        context, silence = sky().holding(OTHER.number), np.zeros(5000, np.complex64)
+        decoder = meteor.MeteorDecoder(RATE_HZ, SETTINGS)
+        decoder.process(Block(silence, RATE_HZ, DOWNLINK_HZ, HIGHEST_S, None, context))
+        ended = decoder.process(Block(silence, RATE_HZ, DOWNLINK_HZ, HIGHEST_S + satellite_sky.SETS_AFTER_S + 5, None,
+                                      context))
+        self.assertRegex(ended.messages[0]["says"], "^Meteor-M N9-9 set: ")
+        decoder.cancel()
+
+    def test_a_decoder_that_begins_during_a_pass_records_the_one_that_holds_the_receiver(self) -> None:
+        # The first satellite is the higher at first, then the second; without a pass, or with that of a satellite that
+        # sends no LRPT there, the higher is recorded.
+        shared = both(HIGHEST_S + 180)
+        for number, names in ((SECOND.number, ("Meteor-M N9-8", "Meteor-M N9-8")),
+                              (WEATHER.number, ("Meteor-M N9-9", "Meteor-M N9-9")),
+                              (OTHER.number, ("Meteor-M N9-9", "Meteor-M N9-8"))):
+            for after_s, name in zip((0.0, 200.0), names):
+                with self.subTest(number=number, after_s=after_s):
+                    decoder = meteor.MeteorDecoder(RATE_HZ, SETTINGS)
+                    rose = decoder.process(Block(np.zeros(5000, np.complex64), RATE_HZ, DOWNLINK_HZ,
+                                                 HIGHEST_S + after_s, None, shared.holding(number)))
+                    self.assertEqual(rose.messages[0]["satellite"], name)
+                    decoder.cancel()
 
     def test_a_satellite_that_sgp4_cannot_place_leaves_the_others(self) -> None:
         silence = np.zeros(5000, np.complex64)

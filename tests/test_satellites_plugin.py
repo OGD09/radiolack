@@ -153,6 +153,12 @@ class SkyTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             Sky.from_copy({"satellites": [], "elements": [], "position": "here"})
 
+    def test_a_radio_s_names_the_satellite_whose_pass_holds_its_receiver(self):
+        sky = sky_at(time.time() + 60)
+        held = sky.holding(satellite_sky.NUMBER)
+        self.assertEqual((sky.held, held.held), (None, satellite_sky.NUMBER))
+        self.assertEqual((held.copy(), held.observer), (sky.copy(), sky.observer))
+
     def test_what_the_predictions_need(self):
         self.assertEqual(sky_at(time.time(), position=False).needs(), NO_POSITION)
         self.assertEqual(sky_at(time.time(), elements=False).needs(), NO_ELEMENTS)

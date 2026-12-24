@@ -419,7 +419,9 @@ the history under the tag `v0.1.0`.
   127.0.0.1), `sky` (what the radios share of the satellites, plugins.md,
   Where the satellites' plugin stands: `Sky`, the satellites listed,
   their elements and the antenna's position, replaced whole at each
-  change and sent to the radios' processes; `Tracker`, a radio's SGP4
+  change and sent to the radios' processes, the one that a radio gives its
+  plugins naming the satellite whose pass holds its receiver (`held`);
+  `Tracker`, a radio's SGP4
   propagators; Follow's checks, refusals and Doppler, `Followed`, a
   downlink followed with the user's offset, scaled to each other
   downlink), `schedule` (the engine's scheduler, plugins.md,
@@ -1216,11 +1218,13 @@ the history under the tag `v0.1.0`.
   copied; `meteor`, Meteor-M's plugin (plugins.md, Where Meteor-M
   stands): a channel of 140 kHz at 150 kS/s at its Downlink, 137.900
   or 137.100 MHz, from the span or the receiver reserved for a pass,
-  the scheduler's or one under way that a client reserves it for,
+  the scheduler's or one under way that a client reserves it for, of
+  several the first to rise,
   centred `RESERVED_OFFSET_HZ` above it at 1.024 MS/s, its channel on
   the pass's Doppler (`radio`'s `take_pass`), `--decode meteor`
   holding none; the listed satellites whose `lrpt` downlink is on it, up
-  by the radio's sky, the first to rise keeping its pass until its set,
+  by the radio's sky, the one whose pass holds the receiver alone, or
+  else the first to rise, which keeps its pass until its set,
   their passes from the rise to the set written to an unlinked file of
   the cache, silence in the place of samples lost (`Spool`,
   `cache_folder`), the lock by `lrpt_demod`'s line,
