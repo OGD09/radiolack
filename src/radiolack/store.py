@@ -12,14 +12,15 @@ interfaces' preferences, ``bookmarks.json`` the bookmarks,
 no note nor log line says anything but the file's name.
 
 A file is written whole to a temporary file beside it, which the user alone
-can read from its first byte, then renamed over it:
-a crash leaves the previous file or the new one, never half of one. A file
-that this version cannot read is renamed aside, never overwritten, and
-Radiolack starts from its defaults; a file that cannot be opened, or that
-comes from a newer Radiolack, is left alone and not written until the next
-start. The store notes these problems, and failed writes, for the interfaces
-to show: disk errors stay apart from receiver errors. A failed write is tried
-again at the next save.
+can read from its first byte, then renamed over it: a crash leaves the
+previous file or the new one, never half of one. Old temporary files are
+cleaned up, and a file that others may read becomes the user's alone as the
+store reads it. A file that this version cannot read is renamed aside, never
+overwritten, and Radiolack starts from its defaults; a file that cannot be
+opened, or that comes from a newer Radiolack, is left alone and not written
+until the next start. The store notes these problems, and failed writes, for
+the interfaces to show: disk errors stay apart from receiver errors. A failed
+write is tried again at the next save.
 """
 
 from __future__ import annotations
@@ -28,6 +29,8 @@ import contextlib
 import json
 import logging
 import os
+import re
+import stat
 import tempfile
 import time
 from collections.abc import Mapping
@@ -43,6 +46,7 @@ SATELLITES_FILE = "satellites.json"     # the user's satellites (satellites.py)
 ELEMENTS_FILE = "elements.json"         # the satellites' orbital elements (elements.py)
 KEYS_FILE = "lora-keys.json"            # the keys typed for LoRa (plugins/lorakeys.py)
 _MAX_FILE_BYTES = 4 * 1024 * 1024       # far more than Radiolack writes
+_OLD_S = 60.0                           # a temporary file untouched for this long: no write goes on
 
 log = logging.getLogger(__name__)
 
@@ -98,8 +102,11 @@ class Store:
         """The content of file ``name`` without its version: empty when the
         file does not exist or cannot be read, which the store then notes."""
         path = self.directory / name
+        if name == KEYS_FILE:
+            self._clean_up(name)
         try:
             with path.open("rb") as file:
+                _make_private(file.fileno())
                 data = file.read(_MAX_FILE_BYTES + 1)
         except FileNotFoundError:
             return {}
@@ -158,7 +165,29 @@ class Store:
                 with contextlib.suppress(OSError):
                     os.unlink(temporary)
         self._errors.pop(name, None)
+        if name == KEYS_FILE:
+            self._clean_up(name)
         return True
+
+    def _clean_up(self, name: str) -> None:
+        """Remove the old temporary files of ``name``: those that ``save``
+        names alone, and none so recent that another Radiolack may still be
+        writing it."""
+        temporary = re.compile(re.escape(f".{name}.") + r"[a-z0-9_]{8}\.tmp")     # as tempfile.mkstemp names them
+        try:
+            found = [self.directory / each for each in os.listdir(self.directory) if temporary.fullmatch(each)]
+        except OSError:
+            return      # no folder yet, or one that cannot be read, as its files then tell
+        for path in found:
+            try:
+                status = path.lstat()
+                # Dated after now, it is old too: the clock went back since.
+                if stat.S_ISREG(status.st_mode) and abs(time.time() - status.st_mtime) > _OLD_S:
+                    path.unlink()
+            except FileNotFoundError:
+                pass    # another Radiolack cleaned it up
+            except OSError as error:
+                log.warning("the settings folder cannot be cleaned up: %s", _reason(error))
 
     def _set_aside(self, name: str, reason: str) -> None:
         """Rename an unreadable file, so that saving does not lose it."""
@@ -182,6 +211,17 @@ class Store:
     def _note(self, name: str, message: str) -> None:
         log.warning("%s", message)
         self._notes[name] = message
+
+
+def _make_private(descriptor: int) -> None:
+    """Leave an open file to the user alone, as ``save`` makes them, where
+    the system allows: one copied or restored may be open to others."""
+    if os.name != "posix":
+        return
+    with contextlib.suppress(OSError):
+        mode = stat.S_IMODE(os.fstat(descriptor).st_mode)
+        if mode & 0o077:
+            os.fchmod(descriptor, mode & 0o700)
 
 
 def sync_directory(directory: Path) -> None:
