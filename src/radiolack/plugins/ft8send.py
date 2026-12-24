@@ -170,8 +170,8 @@ def pack_call(call: str) -> int:
     if call in TOKENS:
         return TOKENS.index(call)
     six = _base(call)
-    if six.startswith("3DA0") or (six[0] == "Q" and six[1].isalpha()):
-        raise ValueError("a call sign of 3DA0 or 3X is packed otherwise, and not sent")
+    if six[0] == "Q" and six[1].isalpha():
+        raise ValueError("a Q and a letter are how 3X's call signs are packed, which are not sent")
     n = ft8_message.ALPHANUM_SPACE.index(six[0])
     n = n * 36 + ft8_message.ALPHANUM.index(six[1])
     n = n * 10 + ft8_message.DIGITS.index(six[2])
@@ -358,7 +358,7 @@ class Qso:
         ValueError, changing nothing, for any other message."""
         if mode not in MODES:
             raise ValueError(f"a mode is {' or '.join(MODES)}")
-        if message.kind != ft8_message.STANDARD or not message.to.startswith("CQ"):
+        if message.kind != ft8_message.STANDARD or not ft8_message.calls_cq(message.to):
             raise ValueError("Reply answers a CQ")
         them = checked_call(message.de)
         self.them, self.report_db, self.heard_db = them, _report(snr_db), None
