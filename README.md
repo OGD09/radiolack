@@ -3199,7 +3199,8 @@ shows by its address, with its frames' counter, port and size,
 "encrypted"; the network's answers show too, and a request to join gives
 the device's identifiers. The frequencies that a network adds, and its
 channels of 500 kHz, go through the free channel, which reads LoRaWAN too
-while it is ticked.
+while it is ticked. A private network's frames, sent with LoRa APRS's sync
+word, 0x12, show raw under Other, even with their device's keys typed.
 
 Under **Keys**, **Add a key…** takes the keys of your own channels and
 devices. **Meshtastic**: a channel's name and key, both as its
@@ -3212,12 +3213,15 @@ hexadecimal, and as text where it is one. Or, under **AppKey**, its
 **DevEUI** and its **AppKey**: Radiolack reads the device from the next
 time that it joins its network, once it has heard its request and the
 network's answer, a few seconds later, and keeps the session's keys until
-the device joins again. A device may go months without joining: switch it
-off and on. In the Americas', Australia's and China's plans the answer
-comes on other frequencies, most often beyond the receiver's span: type
-the session keys there. Once saved, a
-key is never shown again: its name alone stays, to replace or remove it.
-Keys are typed on the computer that runs Radiolack alone, 50 at most;
+the device joins again, or until you remove the AppKey or type it again. A
+device may go months without joining: switch it off and on. In the
+Americas', Australia's and China's plans the answer comes on other
+frequencies, most often beyond the receiver's span: type the session keys
+there. In the line of a device read, "counter back from 57" says that its
+frames' counter, which only goes up, went down: someone sent an old frame
+again, or the device started again. Once saved, a key is never shown again:
+its name alone stays, to replace or remove it. Keys are typed on the
+computer that runs Radiolack alone, 50 at most;
 paired devices see their names, and what they decrypt. They stay in a
 file that only you can read ([Settings and bookmarks](#settings-and-bookmarks)), as they are: whoever
 can read your files can read them.
@@ -3234,7 +3238,8 @@ sender and what it says, or LoRa APRS's packet as TNC2 writes it. Two
 local outputs, off at first, serve this computer's programs: **KISS, LoRa
 APRS alone**, on port 8002, for the programs that read APRS's packets,
 which refuses and counts what they send to transmit, and leaves out the
-call signs that AX.25 cannot carry; and **JSON, every frame**, on port
+packets that AX.25 cannot carry and those sent without a CRC, whose bytes
+nothing proves right; and **JSON, every frame**, on port
 8439, an object a line with the frame's bytes as received (`nc 127.0.0.1
 8439`). What your keys decrypt is in the clear in the journal and in
 JSON: what you save or serve so is yours to protect.

@@ -1369,11 +1369,13 @@ the history under the tag `v0.1.0`.
   (`packet_of`), read by APRS's reader (`aprs.Stations`), its channels'
   receivers carried on by the decoder that new settings make, Meshtastic's
   packets by `meshtastic`, LoRaWAN's frames by `lorawan`, whose inverted
-  chirps are sought while it is ticked, any other
+  chirps are sought while it is ticked, on its channels and the free one,
+  a known one's place included, any other
   frame raw, an entity per channel, settings and sync word; its saved
   journal, a line per frame (`journal_line`), and its local outputs, KISS
   on port 8002 (`KISS_PORT`), LoRa APRS's packets alone as AX.25's
-  (`ax25.packet_frame`), those that it does not carry left out and counted
+  (`ax25.packet_frame`), those that it does not carry and those sent
+  without a CRC left out and counted
   (`LeftOut`), its clients `aprs.KissClient`s, and JSON on port 8439
   (`JSON_PORT`), an object per frame (`json_line`), each frame handed to
   them as a `Heard`; an
@@ -1398,9 +1400,11 @@ the history under the tag `v0.1.0`.
   decoder; `meshtastic`, Meshtastic's packets, its firmware's facts,
   nothing copied: the header in the clear (`packet_of`), a channel's
   hash, AES by `python3-cryptography`, imported when a packet needs it,
-  the default channel's published key (`DEFAULT_KEY`), the one key that
+  the default channel under its preset's name or `CUSTOM`
+  (`default_channels`), its published key (`DEFAULT_KEY`), the one key that
   Radiolack ships, a key as typed (`channel_key`), a small reader of Protocol Buffers (`parse`), a
-  content shown only where it reads whole (`message_of`, `read`), and
+  content shown only where it reads whole (`message_of`, `read`), a text as
+  sent but for what would turn or break its line (`_text`), and
   the nodes, a packet repeated told once (`Nodes`); `lorawan`, LoRaWAN
   1.0's frames, from the LoRa Alliance's TS001-1.0.4 and RP002-1.0.5:
   the header in the clear, its direction's chirps and CRC checked
@@ -1411,7 +1415,9 @@ the history under the tag `v0.1.0`.
   gives its session keys, kept once a frame has passed under them
   (`Told.learned`, the core's `Output.learned`, the engine's
   `learn_lora_key`, through a radio's process too, never from a
-  recording), and the devices, a frame sent again told once (`Devices`);
+  recording), forgotten with an AppKey removed or typed again
+  (`forget_sessions`), and the devices, a frame sent again told once, a
+  counter that goes back said so (`Devices`);
   `lorakeys`, the keys
   that the user types for LoRa (plugins.md, LoRa's keys), held by the
   engine and handed to a plugin that declares `Plugin.keys` with each

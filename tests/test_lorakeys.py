@@ -18,18 +18,22 @@ import re
 import stat
 import sys
 import tempfile
+import threading
 import unittest
 import unittest.mock
 from pathlib import Path
 
+import numpy as np
+
 from radiolack.engine import Engine
 from radiolack.plugins import PLUGINS, core, lorawan, meshtastic
+from radiolack.plugins.host import PluginHost
 from radiolack.plugins.lorakeys import LIMIT, Keys, LoraKeys, from_joined_copy, joined_copy
 from radiolack.radioproxy import RadioProcess
 from radiolack.report import RecentMessages
 from radiolack.sources import Sources
 from radiolack.store import KEYS_FILE, SETTINGS_FILE, Store
-from tests import lora_modulator
+from tests import lora_modulator, probe_plugins
 from tests.fakes import FAKE_RTL_TCP, FakeRtlTcpRuns, FakeSource
 from tests.lora_modulator import (MESH_KEY, WAN_ADDRESS, WAN_APP_KEY, WAN_APPLICATION_KEY, WAN_DEV_EUI, WAN_NETWORK_KEY,
                                   wan_session_keys)
@@ -231,6 +235,41 @@ class KeysFileTest(unittest.TestCase):
                     self.assertNotIn("0xff", text)
                 self.assertFalse((self.directory / KEYS_FILE).exists())
         self.assertEqual(len(list(self.directory.glob(f"{KEYS_FILE}.invalid-*"))), 3)
+
+
+class KeptAtTheStopTest(unittest.IsolatedAsyncioTestCase):
+    """A session completed in the block that a plugin decodes as a client
+    stops it: kept, whether or not the plugin starts again meanwhile."""
+
+    async def test_the_latest_block_s_session_is_kept(self) -> None:
+        for again in (False, True):
+            with self.subTest(again=again):
+                decoding, release, kept = threading.Event(), threading.Event(), []
+
+                class Joining:
+                    def __init__(self, rate_hz: float, settings: object) -> None:
+                        pass
+
+                    def process(self, block: core.Block) -> core.Output:
+                        decoding.set()
+                        release.wait(WAIT_S)
+                        return core.Output(learned=[JOINED])
+                plugin = dataclasses.replace(probe_plugins.HELD, make=Joining, keys=True)
+                ignored = unittest.mock.Mock()
+                host = PluginHost({plugin.id: plugin}, None, on_state=ignored, on_settings=ignored, reserve=ignored,
+                                  release=ignored, learned=kept.append)
+                self.addCleanup(host.close)
+                self.addCleanup(release.set)
+                host.configure({"id": plugin.id, "run": True}, None)
+                host.feed_samples(np.zeros(1_000, np.complex64), 0.0, 100_000.0, 1.0, 1.0)
+                self.assertTrue(await asyncio.to_thread(decoding.wait, WAIT_S))
+                host.configure({"id": plugin.id, "run": False}, None)
+                self.assertEqual(kept, [])
+                release.set()
+                if again:       # before the event loop hears of the block
+                    host.configure({"id": plugin.id, "run": True}, None)
+                await until(lambda: kept, WAIT_S)
+                self.assertEqual(kept, [JOINED])
 
 
 class NeverGivenBackTest(unittest.IsolatedAsyncioTestCase):

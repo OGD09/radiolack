@@ -1,7 +1,7 @@
 """Tests for LoRaWAN's frames (radiolack/plugins/lorawan.py) and what
 LoRa's plugin does with them, on frames of fictitious devices that
 tests/lora_modulator.py lays out apart from the reader, under made-up
-keys."""
+keys, and on published examples, which check both (``PublishedTest``)."""
 
 from __future__ import annotations
 
@@ -125,6 +125,48 @@ class FrameTest(unittest.TestCase):
             self.assertEqual(lorawan.content_text(content), shown)
 
 
+class PublishedTest(unittest.TestCase):
+    """The examples that github.com/anthonykirby/lora-packet (MIT) gives with
+    their keys in its README and its ``__tests__``, read on 2026-12-24:
+    what neither the reader nor the test modulator wrote."""
+
+    APP_KEY = bytes.fromhex("98929B92C49EDBA9676D646D3B612456")
+
+    def test_a_data_frame(self) -> None:        # parse_test.ts, decrypt_test.ts, mic_test.ts
+        sent = bytes.fromhex("40F17DBE4900020001954378762B11FF0D")
+        keys = {"network_key": bytes.fromhex("44024241ED4CE9A68C6A8BC055233FD3"),
+                "application_key": bytes.fromhex("EC925802AE430CA77FD3DD73CB2CC588")}
+        found = data(sent)
+        self.assertEqual((lorawan.address_text(found.address), found.counter, found.port), ("49BE7DF1", 2, 1))
+        self.assertEqual(lorawan.opened(found, lorawan.Device("Example", found.address, **keys)), (2, b"test"))
+        self.assertEqual(wan_frame(2, b"test", 1, address=0x49BE7DF1, **keys), sent)
+
+    def test_a_request_to_join(self) -> None:       # mic_test.ts
+        sent = bytes.fromhex("0039363463336913AA05693574323831330489C65B1304")
+        request = lorawan.frame_of(sent, False, True)
+        assert isinstance(request, lorawan.JoinRequest)
+        self.assertEqual((lorawan.eui_text(request.join_eui), lorawan.eui_text(request.dev_eui), request.nonce),
+                         ("AA-13-69-33-63-34-36-39", "33-31-38-32-74-35-69-05", 0x8904))
+        self.assertTrue(lorawan.asked(request, lorawan.Joiner("Example", request.dev_eui, self.APP_KEY)))
+        with mock.patch.object(made, "WAN_JOIN_EUI", request.join_eui):
+            self.assertEqual(made.wan_join_request(0x8904, self.APP_KEY, request.dev_eui), sent)
+
+    def test_the_session_that_an_answer_opens(self) -> None:        # parse_test.ts, mic_test.ts, key_gen_test.ts
+        clear = bytes.fromhex("386337CCBBAAE7CD2C010000D9D0A6E7")       # given before AES seals it
+        answer = lorawan.JoinAccept(made.aes_block(self.APP_KEY, clear, backwards=True))
+        keys = bytes.fromhex("4E3D6E6AFBCC67AF2BA3C8E8EC4ACF4B"), bytes.fromhex("610897AA6F1460623443B527D3AC6A9D")
+        self.assertEqual(lorawan.session(answer, lorawan.Joiner("Example", 0, self.APP_KEY), 0xF18E),
+                         lorawan.Device("Example", 0x012CCDE7, *keys))
+        with mock.patch.object(made, "WAN_ANSWER", clear[:6]):
+            self.assertEqual(made.wan_session_keys(0xF18E, self.APP_KEY), keys)
+
+    def test_an_answer_as_sealed(self) -> None:         # join_accept_encrypt.ts, whose fields and key are zeros
+        answer = lorawan.frame_of(bytes.fromhex("20E3DE108795F776B8037610EF7869B5B3"), True, False)
+        assert isinstance(answer, lorawan.JoinAccept)
+        found = lorawan.session(answer, lorawan.Joiner("Example", 0, bytes(16)), 0)
+        self.assertEqual(None if found is None else found.address, 0)
+
+
 class PluginTest(unittest.TestCase):
     def read(self, decoder: LoraDecoder, payload: bytes, *devices: lorawan.Device, now_s: float = 100.0,
              channel: core.ChannelInput = KNOWN, joiners: tuple[lorawan.Joiner, ...] = ()) -> Output:
@@ -201,6 +243,59 @@ class PluginTest(unittest.TestCase):
         self.assertEqual((found.messages[0]["says"][:16], found.learned), ("Uplink 4, port 2", []))
         # Its AppKey removed, nothing reads it any more.
         self.assertIn("encrypted", self.read(decoder, uplink(5), now_s=140.0).messages[0]["says"])
+
+    def test_a_removed_appkey_typed_again_waits_for_a_join(self) -> None:
+        network_key, application_key = made.wan_session_keys(7)
+        other = lorawan.Joiner("Other", 7, bytes(range(16)),
+                               lorawan.Device("Other", made.WAN_STRANGER, bytes(16), bytes(16)))
+
+        def typed(decoder: LoraDecoder, *joiners: lorawan.Joiner) -> None:
+            """The next block comes with the keys as the user left them."""
+            quiet = np.zeros(2_500, np.complex64)
+            self.assertIsNone(decoder.process(Block(quiet, 250_000.0, made.WAN_HZ, 130.0, channel=KNOWN,
+                                                    keys=Keys(joiners=joiners))))
+
+        def uplink(decoder: LoraDecoder, counter: int, *joiners: lorawan.Joiner) -> str:
+            sent = wan_frame(counter, b"0.9 m", 2, network_key=network_key, application_key=application_key)
+            return self.read(decoder, sent, joiners=joiners, now_s=130.0 + counter).messages[0]["says"]
+        for changes, forgotten in (((), False), (((JOINED, other),), False),       # kept, its session saved beside it
+                                   (((JOINED,), (), (JOINER,)), True), (((JOINED,), (JOINER, other)), True)):
+            with self.subTest(changes=changes):
+                decoder = LoraDecoder(1e6, settings())
+                typed(decoder, JOINER, other)
+                self.read(decoder, made.wan_join_request(7), joiners=(JOINER,))
+                self.read(decoder, made.wan_join_accept(), joiners=(JOINER,), now_s=106.0)
+                self.assertIn("0.9 m", uplink(decoder, 1, JOINER))
+                for joiners in changes:
+                    typed(decoder, *joiners)
+                again = LoraDecoder(1e6, settings())        # and through a change of settings
+                again.carry(decoder)
+                self.assertEqual("encrypted" in uplink(again, 2, JOINER), forgotten)
+
+    def test_a_counter_that_goes_back_says_so(self) -> None:
+        decoder = LoraDecoder(1e6, settings())
+        sent = [(57, UPLINK), (12, UPLINK), (13, UPLINK), (0x1_0002, UPLINK), (0xFFFE, UPLINK), (3, DOWNLINK),
+                (3, DOWNLINK), (2, DOWNLINK)]
+        said = [each["says"] for counter, kind in sent
+                for each in self.read(decoder, wan_frame(counter, b"\x01", 2, kind=kind), TIDE).messages]
+        self.assertEqual(said, [
+            "Uplink 57, port 2: 01", "Uplink 12, counter back from 57, port 2: 01", "Uplink 13, port 2: 01",
+            "Uplink 65538, port 2: 01", "Uplink 65534, counter back from 65538, port 2: 01",
+            "Downlink 3, port 2: 01 (no CRC)", "Downlink 2, counter back from 3, port 2: 01 (no CRC)"])
+        # Without its keys, nothing proves which device sent it, nor its whole counter.
+        said = [self.read(decoder, wan_frame(counter, b"\x01", 2, address=made.WAN_STRANGER), TIDE).messages[0]["says"]
+                for counter in (57, 12)]
+        self.assertEqual(said, [f"Uplink {counter}, port 2, 1 byte, encrypted" for counter in (57, 12)])
+
+    def test_a_device_that_joins_again_counts_from_the_start(self) -> None:
+        decoder = LoraDecoder(1e6, settings())
+        for nonce, counter, now_s in ((7, 400, 100.0), (8, 1, 900.0)):
+            network_key, application_key = made.wan_session_keys(nonce)
+            sent = wan_frame(counter, b"\x01", 2, network_key=network_key, application_key=application_key)
+            self.read(decoder, made.wan_join_request(nonce), joiners=(JOINER,), now_s=now_s)
+            self.read(decoder, made.wan_join_accept(), joiners=(JOINER,), now_s=now_s + 5)
+            self.assertEqual(self.read(decoder, sent, joiners=(JOINER,), now_s=now_s + 9).messages[0]["says"],
+                             f"Uplink {counter}, port 2: 01")
 
     def test_two_devices_on_one_appkey(self) -> None:
         # As development kits often are: the answer's MIC passes under both, and the latest that asked is let in.
@@ -284,7 +379,10 @@ class PluginTest(unittest.TestCase):
                 devices.read(data(wan_frame(1, address=number + 1)), (), 100.0)
             devices.forget(100.0, 3_600.0)
             self.assertEqual((len(devices._known), len(devices._latest)), (3, 3))
+            devices.read(data(wan_frame(2, address=8)), (), 3_000.0)       # heard again: the others leave alone
         devices.forget(100.0 + 3_601, 3_600.0)
+        self.assertEqual(list(devices._known), [f"{8:08X}"])
+        devices.forget(3_000.0 + 3_601, 3_600.0)
         self.assertEqual(devices._known, {})
         first, second = LoraDecoder(1e6, settings()), LoraDecoder(1e6, settings())
         self.read(first, wan_frame(1))
