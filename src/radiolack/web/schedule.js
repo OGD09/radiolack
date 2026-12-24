@@ -163,8 +163,8 @@ export function passCard(name, pass, auto, scheduled, nowS) {
 }
 
 /**
- * The pass whose minute's notice runs on a radio: scheduled, rising
- * within the notice, the first to rise; null without one.
+ * The pass whose minute's notice runs on a radio: scheduled, taking the
+ * receiver within the notice, the first to take it; null without one.
  * @param {ScheduleState} schedule
  * @param {number | null} radio
  * @param {number} nowS
@@ -174,10 +174,9 @@ export function noticedPass(schedule, radio, nowS) {
   if (radio === null) return null;
   let best = null;
   for (const one of schedule.passes) {
-    if (one.state !== 'scheduled' || one.radio !== radio || one.riseS <= nowS || one.riseS > nowS + schedule.noticeS) {
-      continue;
-    }
-    if (!best || one.riseS < best.riseS) best = one;
+    if (one.state !== 'scheduled' || one.radio !== radio || one.takesS <= nowS
+      || one.takesS > nowS + schedule.noticeS) continue;
+    if (!best || one.takesS < best.takesS) best = one;
   }
   return best;
 }
@@ -189,17 +188,19 @@ export function noticedPass(schedule, radio, nowS) {
  * @returns {string}
  */
 export function noticeText(pass, nowS) {
-  return `${pass.name} takes ${receiverText(pass.radio)} in ${durationText(pass.riseS - nowS)}, `
+  return `${pass.name} takes ${receiverText(pass.radio)} in ${durationText(pass.takesS - nowS)}, `
     + `until ${clockText(pass.setS)}`;
 }
 
 /**
- * The satellites' tab's notice: "Meteor-M N2-4 rises in 58 s, NE, max 54°: Receiver 1 is taken until 14:46".
+ * The satellites' tab's notice: "Meteor-M N2-4 rises in 58 s, NE, max 54°: Receiver 1 is taken until 14:46"; the
+ * status line's for a pass that is up before it takes the receiver.
  * @param {SchedulePass} pass
  * @param {number} nowS
  * @returns {string}
  */
 export function bannerText(pass, nowS) {
+  if (pass.takesS > pass.riseS) return noticeText(pass, nowS);
   return `${pass.name} rises in ${durationText(pass.riseS - nowS)}, ${compassPoint(pass.riseAzimuthDeg)}, `
     + `max ${Math.round(pass.highestDeg)}°: ${receiverText(pass.radio)} is taken until ${clockText(pass.setS)}`;
 }

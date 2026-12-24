@@ -399,6 +399,21 @@ class SettingsTest(SourceTest):
         self.assertEqual(self.fake.commands, commands)
         self.assertEqual(self.changes, changes)
 
+    async def test_checks_changes_as_it_would_make_them_and_changes_nothing(self):
+        source = await self.start()
+        await self.read(source)
+        before, commands, changes = source.describe(), list(self.fake.commands), self.changes
+        source.check({"centre_hz": 433e6, "sample_rate_hz": 2_048_000})
+        for change in ({"centre_hz": 1800e6}, {"centre_hz": 433e6, "sample_rate_hz": 900_000}, {"volume": 3}):
+            with self.subTest(change=change):
+                with self.assertRaises(ValueError) as checked:
+                    source.check(change)
+                with self.assertRaises(ValueError) as made:
+                    source.configure(change)
+                self.assertEqual(str(checked.exception), str(made.exception))
+        await asyncio.sleep(0.05)
+        self.assertEqual((source.describe(), self.fake.commands, self.changes), (before, commands, changes))
+
     async def test_a_tuner_without_gains_offers_automatic_gain_only(self):
         for fake in (FakeRtlTcp(tuner_type=5, gain_count=12), FakeRtlTcp(tuner_type=9, gain_count=29)):
             with self.subTest(tuner=fake.tuner_type, gains=fake.gain_count):

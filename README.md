@@ -2946,7 +2946,9 @@ sends LRPT on that Downlink is above the horizon, by its orbital
 elements and the antenna's position, which the satellites' settings
 hold, it writes the channel to a file of its own in Radiolack's cache
 folder, about 1.2 MB a second, deleted once decoded whatever ends it,
-and shows whether a signal is locked and its level every 5 seconds. At
+with silence in the place of any samples that a busy computer loses, so
+that the image lacks no more than these, and shows whether a signal is
+locked and its level every 5 seconds. At
 the set, the receiver given back or not, it decodes the pass in a thread
 of its own, about half the pass's length on one core, showing its
 progress; a pass that comes meanwhile is recorded, then decoded in turn.
@@ -3273,12 +3275,14 @@ does: a scan stops, a recording stops and is kept, Follow by hand ends,
 and a decoder that held the receiver waits, saying why, until the set
 gives it back; until then, every change that would move the receiver
 is refused, naming the pass. At the set, the receiver and the VFO come
-back where they were; a decoder that the pass started runs on, holding
+back where they were, with its mode and filter; a decoder that the pass
+started runs on, holding
 no receiver. Any pass may be skipped, or one below the minimum
 scheduled, from any interface, remote devices included. Of two passes
 that overlap on one receiver, the first to rise keeps it, and the
-other is skipped; a pass whose receiver is not there at its rise is
-skipped too, both of which Radiolack's output says. The satellites
+other is skipped, its end included; a pass whose receiver is not there
+at its rise, or does not tune to it, is skipped too and stops nothing.
+Radiolack's output says each pass skipped so. The satellites
 ticked are saved with the settings, each with its receiver, and need
 the satellites' orbital elements and the antenna's position, which
 CelesTrak's option fetches while one is ticked too.

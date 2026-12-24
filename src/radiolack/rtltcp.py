@@ -714,6 +714,11 @@ class RtlTcpSource:
             self._new_setting()
         self._notify()
 
+    def check(self, changes: Mapping[str, object]) -> None:
+        """Raise ValueError where ``configure`` would refuse ``changes``, the
+        address apart; changes nothing."""
+        _changed(self._settings, changes, self.tuner)
+
     def close(self) -> None:
         """Hang up and stop for good. Safe to repeat: a repeat changes
         nothing, and lets a stop in progress finish."""

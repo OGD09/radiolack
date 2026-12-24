@@ -32,13 +32,14 @@ constants (demod.h). Its notice::
 What differs from meteor_demod, so that NumPy runs it: a recording is
 cut into chunks of ``CHUNK_S``, each with ``WARMUP_S`` before it and
 ``SPLICE_S`` after it, and the loops run on every chunk at once, half
-a symbol of each at each step (``run_chunks``, ``demodulate``); each chunk's gain starts
-at its own level and its carrier at the line that its samples to the
-fourth power show (``coarse_offsets``), where meteor_demod sweeps from
-zero, a chunk being too short for the sweep; the clock's error is held
-within ``TIMING_LIMIT``, which no signal reaches, so that a chunk whose
-gain starts far off, as one of a few samples and then silence, never
-runs ahead of the others or behind them; the sine and cosine are
+a symbol of each at each step (``run_chunks``, ``demodulate``); each
+chunk's gain starts at its own level and its carrier at the line that its
+samples to the fourth power show (``coarse_offsets``), where meteor_demod
+sweeps from zero, a chunk being too short for the sweep, the zeros that
+stand for samples lost left out of both (``heard``); the clock's error is
+held within ``TIMING_LIMIT``, which no signal reaches, so that a chunk
+whose gain starts far off, as one of a few samples and then silence,
+never runs ahead of the others or behind them; the sine and cosine are
 NumPy's rather than its fixed-point ones; the interpolated filter's
 outputs are computed for a block of samples at once; and the chunks'
 symbols are joined where they overlap (``Splicer``), each chunk's
@@ -83,7 +84,7 @@ COARSE_S = 0.2                  # the samples to the fourth power's FFT, per chu
 COARSE_SIZE = 1 << 16
 BLOCK = 2048                    # samples filtered at once
 SOFT_SCALE = 64.0 / TARGET_MAGNITUDE   # a symbol at the target's magnitude as 64 in int8
-SHIFTS = range(-4, 5)
+SHIFTS = (0, -1, 1, -2, 2, -3, 3, -4, 4)     # bits, the nearest first: alike in silence, they add none
 TIMING_LIMIT = 5 * TARGET_MAGNITUDE     # a chunk's clock drifts by 1,200 samples at most, less than SPLICE_S
 LINE_SAMPLES = 4096             # 27 ms at 150 kS/s: noise alone shows 11 dB at most, a signal at 4 dB of C/N 18
 LOCK_DB = 14.0                  # the line over the spectrum's median that tells a signal locked
@@ -162,6 +163,17 @@ def coarse_offsets(chunks: np.ndarray, rate_hz: float) -> np.ndarray:
     return frequencies[peak] + np.clip(delta, -0.5, 0.5) * step
 
 
+def heard(chunks: np.ndarray, count: int) -> np.ndarray:
+    """The first ``count`` samples of each chunk but its zeros, which stand
+    for samples lost, then zeros where it holds fewer."""
+    start = chunks[:, :count].copy()
+    for row in np.flatnonzero((start == 0).any(axis=1)):
+        samples = chunks[row][chunks[row] != 0][:count]
+        start[row] = 0
+        start[row, :len(samples)] = samples
+    return start
+
+
 def line_db(samples: np.ndarray, rate_hz: float) -> float:
     """The line that the first ``LINE_SAMPLES`` to the fourth power show
     within ``MAX_OFFSET_HZ``, over its spectrum's median, in dB."""
@@ -216,7 +228,8 @@ def run_chunks(chunks: np.ndarray, starts: np.ndarray, rate_hz: float, symbol_ra
     # The carrier's increment is per half symbol, as each of pll_mix_i and pll_mix_q advances it.
     limit = MAX_OFFSET_HZ * 2 * math.pi / (2 * symbol_rate)
 
-    frequency = coarse_offsets(chunks[:, measured:], rate_hz) * 2 * math.pi / (2 * symbol_rate)
+    started = heard(chunks[:, measured:], max(BLOCK, round(COARSE_S * rate_hz)))
+    frequency = coarse_offsets(started, rate_hz) * 2 * math.pi / (2 * symbol_rate)
     phase = np.zeros(n_chunks)
     error = np.full(n_chunks, 1000.0)
     locked = np.zeros(n_chunks, bool)
@@ -230,7 +243,7 @@ def run_chunks(chunks: np.ndarray, starts: np.ndarray, rate_hz: float, symbol_ra
     # sample comes once the sample is in the filter.
     step = np.full(n_chunks, -1, np.int64)
 
-    first = filtered(chunks[:, measured:min(length, measured + BLOCK)], rows)
+    first = filtered(started[:, :BLOCK], rows)
     level = np.sqrt(np.mean(np.abs(first[:, 0, taps:]) ** 2, axis=1)) if first.shape[2] > taps \
         else np.zeros(n_chunks)
     gain = np.where(level > 0, TARGET_MAGNITUDE / np.maximum(level, 1e-30), 1.0)

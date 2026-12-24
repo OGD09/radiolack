@@ -16,7 +16,7 @@ import time
 import unittest
 
 from radiolack import schedule
-from radiolack.schedule import Auto, plan
+from radiolack.schedule import Auto, plan, settled
 from radiolack.server import WEB_DIR
 from radiolack.sky import Tracker
 from tests import satellite_sky
@@ -32,7 +32,7 @@ const s = await import(process.argv[2]);
 const v = await import(process.argv[3]);
 const engine = JSON.parse(process.argv[4]);
 const NOW = NOW_S;
-const wire = (rise, fields) => ({ number: 7, name: 'Wx 1', radio: 1, rise_s: rise, set_s: rise + 840,
+const wire = (rise, fields) => ({ number: 7, name: 'Wx 1', radio: 1, rise_s: rise, set_s: rise + 840, takes_s: rise,
   highest_s: rise + 420, highest_deg: 54, rise_azimuth_deg: 40, set_azimuth_deg: 220, imaging: true,
   frequency_hz: null, record_audio: false, state: 'scheduled', why: null, added: false, noticed: false, ...fields });
 const message = { type: 'schedule', notice_s: 60,
@@ -46,9 +46,10 @@ const message = { type: 'schedule', notice_s: 60,
            wire(NOW + 18000, { state: 'skipped', why: 'overlap' }),
            wire(NOW + 24000, { state: 'skipped', why: 'refused', refused: 'a plugin holds the receiver' }),
            wire(NOW + 30000, { added: true }), wire(NOW + 36000, { state: 'later' }),
-           wire(NOW + 40000, { set_s: NOW + 39000 })] };
+           wire(NOW + 40000, { set_s: NOW + 39000 }), wire(NOW + 42000, { takes_s: null }),
+           wire(NOW + 48000, { radio: 2, takes_s: NOW + 48300, added: true })] };
 const schedule = stream.decodeSchedule(message);
-const [notice, skipped, below, overlap, refused, added] = schedule.passes;
+const [notice, skipped, below, overlap, refused, added, second] = schedule.passes;
 // The satellites' plugin's own pass of the first, its rise a few seconds off.
 const own = { riseS: NOW + 70, riseAzimuthDeg: 41, highestS: NOW + 480, highestElevationDeg: 54.2, setS: NOW + 900,
   setAzimuthDeg: 219 };
@@ -84,6 +85,9 @@ console.log(JSON.stringify({
     s.noticedPass(schedule, null, NOW), s.noticedPass(schedule, 1, NOW + 60)],
   noticeText: s.noticeText(notice, NOW),
   bannerText: s.bannerText(notice, NOW),
+  // Scheduled by hand though another pass holds the receiver at its rise.
+  secondNoticed: [NOW + 47970, NOW + 48270, NOW + 48300].map((now) => s.noticedPass(schedule, 2, now)?.takesS - now),
+  secondTexts: [s.noticeText(second, NOW + 48270), s.bannerText(second, NOW + 48270)],
   held: radios ? [s.heldText(radios.radios[0].pass), s.upText(radios.radios[0].pass, 1, true),
     s.upText(radios.radios[0].pass, 1, false)] : null,
   rows: s.autoRows(schedule, satellites),
@@ -123,7 +127,7 @@ class ScheduleViewTest(unittest.TestCase):
             [58, "scheduled", None, None, False], [6000, "skipped", "skipped", None, False],
             [12000, "unscheduled", "below", None, False], [18000, "skipped", "overlap", None, False],
             [24000, "skipped", "refused", "a plugin holds the receiver", False],
-            [30000, "scheduled", None, None, True]])
+            [30000, "scheduled", None, None, True], [48000, "scheduled", None, None, True]])
 
     def test_the_radios_pass_decoded(self):
         self.assertEqual(self.found["radiosPass"], [
@@ -158,6 +162,11 @@ class ScheduleViewTest(unittest.TestCase):
         self.assertEqual(found["noticeText"], "Wx 1 takes Receiver 1 in 58 s, until 08:14")
         self.assertEqual(found["bannerText"], "Wx 1 rises in 58 s, NE, max 54°: Receiver 1 is taken until 08:14")
 
+    def test_the_notice_of_a_pass_that_takes_the_receiver_once_another_has_set(self):
+        # A minute before it takes the receiver, not before its rise; NaN reads as null.
+        self.assertEqual(self.found["secondNoticed"], [None, 30, None])
+        self.assertEqual(self.found["secondTexts"], ["Wx 1 takes Receiver 2 in 30 s, until 21:34"] * 2)
+
     def test_the_pass_that_holds_a_receiver(self):
         self.assertEqual(self.found["held"], [
             "Wx 1's pass until 08:13", "Wx 1 is up: Meteor-M records it on Receiver 1 until 08:13",
@@ -191,13 +200,14 @@ class ScheduleViewTest(unittest.TestCase):
 class EngineScheduleTest(unittest.TestCase):
     def test_the_engine_s_schedule_message_decodes_whole(self):
         highest_s = round(time.time()) + 3600
-        found, _ = plan([Auto(satellite_sky.NUMBER, "rtl_sdr:00000001")], a_sky(highest_s, weather=True),
-                        highest_s - 1800, Tracker())
+        auto = Auto(satellite_sky.NUMBER, "rtl_sdr:00000001")
+        found, _ = plan([auto], a_sky(highest_s, weather=True), highest_s - 1800, Tracker())
+        found = settled(found, {auto.number: auto}, {})
         message = {"type": "schedule", "notice_s": schedule.NOTICE_S,
                    "auto": [{"number": satellite_sky.NUMBER, "name": satellite_sky.WEATHER_NAME, "radio": 1,
                              "min_elevation_deg": 20.0, "frequency_hz": None, "record_audio": False,
                              "imaging": True, "problem": None}],
-                   "passes": [each.describe(1, highest_s - 1800) for each in found]}
+                   "passes": [each.describe(1, False) for each in found]}
         decoded = run(message)["engine"]
         self.assertEqual(len(decoded["passes"]), len(found))
         self.assertEqual([one["state"] for one in decoded["passes"]], [each.state for each in found])
