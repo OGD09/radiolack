@@ -13,7 +13,7 @@ import unittest
 
 from radiolack.devicenames import NAME_MAX
 from radiolack.plugins import PLUGINS, adsb, aprs, ism, pagers
-from radiolack.plugins.core import load_plugins
+from radiolack.plugins.core import MAX_DECODED, ChannelInput, channel_waits, first_decoded, load_plugins
 from radiolack.server import WEB_DIR
 
 NODE = shutil.which("node")
@@ -487,6 +487,14 @@ console.log(JSON.stringify({
     .map((a) => a.detail),
   metricDetails: v.entityDetails(sky[0], v.columns(sky), 130.4, METRIC).map((d) => d.value),
   possessives: ['ADS-B', 'APRS', 'Satellites', 'SSTV'].map(v.possessive),
+  decodedAtOnce: (() => {
+    const channel = ([frequencyHz, widthHz, rateHz, cost]) => ({ frequencyHz, widthHz, rateHz, label: 'L', cost });
+    return { most: v.MAX_DECODED, none: v.channelsWithin([channel([1, 1, 1, 1])], null),
+      taken: JSON.parse(process.argv[2] ?? '[]').map(([channels, centreHz, rateHz]) => {
+        const within = v.channelsWithin(channels.map(channel), { centreHz, rateHz });
+        return [within, v.firstDecoded(within)].map((some) => some.map((one) => one.frequencyHz));
+      }) };
+  })(),
   recordings: (() => {
     // The recordings list's files: I/Q at 2.4 MS/s around 145 MHz, APRS's channel at 24 kS/s, AIS's at 144 kS/s,
     // one at 1.024 MS/s on 433.92 MHz, one that runs, an audio recording and a journal.
@@ -504,6 +512,9 @@ console.log(JSON.stringify({
       reserves: false, settings: [frequency] });
     const held = (e, st) => { const out = v.recordingsHeld(e, st, files); return out && { ...out,
       files: out.files.map((f) => f.name) }; };
+    const ft8Entry = entry({ id: 'ft8', name: 'FT8, FT4 and WSPR', input: 'channels', inputs: ['channels', 'vfo'],
+      reserves: true, settings: [] });
+    const ft8Channel = (frequencyHz) => ({ frequencyHz, widthHz: 3200, rateHz: 12000, label: 'FT8', cost: 1 });
     return {
       // Its channel, 12.5 kHz wide at 24 kS/s: within 2.4 MS/s around 145 MHz and at 24 kS/s on its frequency.
       channel: held(aprsEntry, state({ id: 'aprs', frequencyHz: 144800000, input: 'channel',
@@ -518,12 +529,23 @@ console.log(JSON.stringify({
       // A receiver's plugin that reserves: the recordings whose span holds its frequency; one that does not: any.
       reserving: held(entry({}), state({ frequencyHz: 145100000 })),
       anySpan: held(entry({ reserves: false }), state({ frequencyHz: null })),
+      // Several channels: the recordings whose span holds one of them, whole, at its rate; every one while the
+      // plugin listens to the VFO, as its state gives no channel then; none while it names no channel. Where a
+      // reserved receiver would be tuned does not count.
+      several: held(ft8Entry, state({ id: 'ft8', frequencyHz: 434000000, input: 'channels', channels: [
+        ft8Channel(144175500), ft8Channel(433921500)] })),
+      severalEdge: held(ft8Entry, state({ id: 'ft8', frequencyHz: null, input: 'channels', channels: [
+        ft8Channel(146199000), { ...ft8Channel(162000000), rateHz: 250000 }] })),
+      severalVfo: held(ft8Entry, state({ id: 'ft8', frequencyHz: null, input: 'vfo', channels: null })),
+      severalNone: held(ft8Entry, state({ id: 'ft8', frequencyHz: null, input: 'channels', channels: [] })),
       // The VFO's audio alone, or no samples: none.
       none: [held(entry({ input: 'audio', inputs: ['audio'] }), undefined),
         held(entry({ input: 'none', inputs: ['none'] }), undefined)],
       inputs: [v.recordingInput(aprsEntry, state({ input: 'audio' })),
         v.recordingInput(entry({ input: 'vfo', inputs: ['vfo', 'channel'] }), state({ input: 'vfo' })),
-        v.recordingInput(entry({}), undefined), v.recordingInput(entry({ input: 'audio', inputs: ['audio'] }))],
+        v.recordingInput(entry({}), undefined), v.recordingInput(entry({ input: 'audio', inputs: ['audio'] })),
+        v.recordingInput(ft8Entry, undefined), v.recordingInput(ft8Entry, state({ input: 'vfo' })),
+        v.recordingInput(entry({ input: 'channel', inputs: ['channel', 'channels'] }), state({ input: 'channels' }))],
       rows: [v.recordingRow(files[0]), v.recordingRow(files[1]), v.recordingRow(files[3])],
       named: [v.recordingNamed('2026-12-19_13-03-00Z_145.000000MHz_2.400000MSps.sigmf-data'),
         v.recordingNamed('2026-12-19_13-03-00Z_145.000000MHz_0.024000MSps-2.sigmf-data'),
@@ -626,8 +648,8 @@ class PluginsViewTest(unittest.TestCase):
     """plugins.js and the plugins' messages, run in Node.js."""
 
     @staticmethod
-    def run_script(script: str, module: str):
-        done = subprocess.run([NODE, "--input-type=module", "-e", script, (WEB_DIR / module).as_uri()],
+    def run_script(script: str, module: str, *arguments: str):
+        done = subprocess.run([NODE, "--input-type=module", "-e", script, (WEB_DIR / module).as_uri(), *arguments],
                               capture_output=True, text=True, timeout=60, check=True)
         return json.loads(done.stdout)
 
@@ -1196,7 +1218,40 @@ class PluginsViewTest(unittest.TestCase):
         self.assertEqual(out["reserving"], {"files": ["a.sigmf-data"], "others": 3, "frequencyHz": 145100000})
         self.assertEqual(out["anySpan"]["files"], ["a.sigmf-data", "b.sigmf-data", "c.sigmf-data", "d.sigmf-data"])
         self.assertEqual(out["none"], [None, None])
-        self.assertEqual(out["inputs"], ["channel", "channel", "receiver", None])
+        self.assertEqual(out["inputs"], ["channel", "channel", "receiver", None, "channels", "channels", "channels"])
+
+    def test_the_recordings_that_a_decoder_of_several_channels_may_decode(self):
+        out = self.run_script(VIEW_SCRIPT, "plugins.js")["recordings"]
+        # One of its channels within the span is enough, whole and at its rate; the list's heading names none.
+        self.assertEqual(out["several"], {"files": ["a.sigmf-data", "d.sigmf-data"], "others": 2, "frequencyHz": None})
+        self.assertEqual(out["severalEdge"], {"files": [], "others": 4, "frequencyHz": None})
+        # On the VFO, the engine takes its channels, which the state does not give: the engine says why it refuses.
+        self.assertEqual(out["severalVfo"], {"files": ["a.sigmf-data", "b.sigmf-data", "c.sigmf-data", "d.sigmf-data"],
+                                             "others": 0, "frequencyHz": None})
+        self.assertEqual(out["severalNone"], {"files": [], "others": 4, "frequencyHz": None})
+
+    def test_the_channels_decoded_are_those_that_the_engine_takes(self):
+        # Centre, width, rate and cost: a costly one left out alone, one that needs a higher rate, those at the
+        # span's edges.
+        apart = [(433_100_000 + 200_000 * index, 125_000, 250_000, 1) for index in range(9)]
+        cases = [
+            (apart, 433_900_000, 2_400_000), (apart, 433_900_000, 1_000_000), (apart, 433_900_000, 249_999),
+            ([*apart[:5], (434_000_000, 250_000, 500_000, 2), *apart[5:]], 433_900_000, 2_400_000),
+            ([(433_900_000, 250_000, 500_000, 2), (433_775_000, 125_000, 250_000, 1)], 433_875_000, 325_000),
+            ([*[(1_000_000, 100_000, 100_001, 2.5)] * 4, (1_000_000, 90_000, 100_001, 1)], 1_000_000, 200_000),
+            ([(1_050_000, 100_000, 100_001, 6), (950_000, 100_000, 100_001, 1), (949_999, 100_000, 100_001, 1),
+              (1_050_001, 100_000, 100_001, 1)], 1_000_000, 200_000),
+            # A recording of that channel alone, at the rate that it needs.
+            ([(433_900_000, 250_000, 500_000, 2)], 433_900_000, 500_000)]
+        out = self.run_script(VIEW_SCRIPT, "plugins.js", json.dumps(cases))["decodedAtOnce"]
+        self.assertEqual((out["most"], out["none"]), (MAX_DECODED, []))
+        expected = []
+        for channels, centre_hz, rate_hz in cases:
+            within = [one for one in (ChannelInput(hz, width, rate, cost=cost) for hz, width, rate, cost in channels)
+                      if channel_waits(one, centre_hz, rate_hz) is None]
+            expected.append([[one.frequency_hz for one in some] for some in (within, first_decoded(within))])
+        self.assertEqual(out["taken"], expected)
+        self.assertEqual([len(taken) for _, taken in expected], [6, 5, 0, 6, 1, 3, 1, 1])
 
     def test_a_recording_as_its_row_and_the_head_say_it(self):
         out = self.run_script(VIEW_SCRIPT, "plugins.js")["recordings"]
