@@ -29,19 +29,21 @@ const state = (fields) => ({ id: 'ft8', state: 'running', why: null, settings: {
 const hopping = { listen: 'channels', ft8: true, wspr: true, hopping: true };
 const held = (fields) => ({ band: '40 m', next: '20 m', nextS: Date.UTC(2026, 11, 21, 12, 10) / 1000, skipped: null,
   why: null, reserveWhy: null, ...fields });
-const message = (timeS, dt) => ({ sequence: 0, timeS, fields: { dt_s: dt } });
-const signals = [0.5, 0.3, 0.4, 0.2, 0.6, 9].map((dt, i) => message(NOW - 10 - i, dt));
+const message = (timeS, dt, callsign) => ({ sequence: 0, timeS, fields: { dt_s: dt, callsign } });
+const signals = [9, 0.6, 0.2, 0.4, 0.3, 0.5].map((dt, i) => message(NOW - 15 + i, dt, `Q${i}AB`));
 const entity = (key, fields) => ({ key, firstS: 1, lastS: 2, news: 1, fields });
 console.log(JSON.stringify({
   constants: { id: t.FT8_ID, slots: t.SLOT_S, window: t.CLOCK_WINDOW_S, count: t.CLOCK_COUNT,
     centre: t.AUDIO_CENTRE_HZ },
   slots: [t.slotAt('FT8', NOW), t.slotAt('WSPR', NOW), t.slotAt('FT8', NOW - 4), t.slotAt('FT4', NOW),
     t.slotAt('FT4', NOW + 4)],
-  offsets: [t.clockOffset(signals, NOW), t.clockOffset(signals.slice(0, 4), NOW),
-    t.clockOffset([...signals.slice(0, 4), message(NOW - 200, 0.1), { sequence: 0, timeS: NOW, fields: {} }], NOW),
-    t.clockOffset(signals.slice(0, 5), NOW)],
-  clocks: [{ offsetS: 0.4, count: 31 }, { offsetS: -0.36, count: 5 }, { offsetS: 2.6, count: 9 },
-    { offsetS: -2.04, count: 9 }, { offsetS: 2, count: 1 }].map(t.clockText),
+  offsets: [t.clockOffset(signals, NOW), t.clockOffset(signals.slice(4), NOW),
+    t.clockOffset([message(NOW - 200, 0.1, 'Q7OLD'), ...signals.slice(4), message(NOW, 0.1, 'Q4AB'),
+      message(NOW, 0.1), message(NOW, NaN, 'Q8NO'), { sequence: 0, timeS: NOW, fields: { callsign: 'Q9NO' } },
+      message(NOW + 3600, 0.1, 'Q6SET')], NOW),
+    t.clockOffset([message(NOW - 30, 5, 'Q5AB'), message(NOW - 20, 5, 'Q5AB'), ...signals.slice(3)], NOW)],
+  clocks: [{ offsetS: 0.4, count: 12 }, { offsetS: -0.36, count: 5 }, { offsetS: 2.6, count: 9 },
+    { offsetS: -2.04, count: 9 }, { offsetS: 2, count: 3 }].map(t.clockText),
   within: t.channelsWithin(CHANNELS, SPAN).map((one) => one.frequencyHz),
   lines: [
     t.slotsLine(state({}), signals, SPAN, NOW),
@@ -103,32 +105,34 @@ class Ft8TabTest(unittest.TestCase):
             {"mode": "FT4", "text": "FT4 12:04:45", "share": 4 / 7.5, "left": "4 s"},
             {"mode": "FT4", "text": "FT4 12:04:52.5", "share": 0.5 / 7.5, "left": "7 s"}])
 
-    def test_the_clock_s_offset_is_the_median_of_the_latest_signals(self):
+    def test_the_clock_s_offset_is_the_median_of_the_stations_latest(self):
         offsets = self.found["offsets"]
-        # Six signals: the median of the two in the middle, the one far off weighing no more than another.
+        # Six stations: the median of the two in the middle, the one far off weighing no more than another.
         self.assertAlmostEqual(offsets[0]["offsetS"], 0.45)
         self.assertEqual(offsets[0]["count"], 6)
-        # Fewer than five, an old one and one without a time offset leave none.
+        # Two stations, however many messages they sent: none. An old one, one without a call sign or a time
+        # offset, and one dated an hour after now, before the clock was set, add nothing.
         self.assertEqual(offsets[1:3], [None, None])
-        self.assertEqual(offsets[3], {"offsetS": 0.4, "count": 5})
+        # Three stations, one heard three times: its latest alone.
+        self.assertEqual(offsets[3], {"offsetS": 0.4, "count": 3})
 
     def test_the_clock_in_words_amber_beyond_two_seconds(self):
         self.assertEqual(self.found["clocks"], [
-            {"text": "Clock +0.4 s on 31 signals", "warn": False},
-            {"text": "Clock −0.4 s on 5 signals", "warn": False},
+            {"text": "Clock +0.4 s on 12 stations", "warn": False},
+            {"text": "Clock −0.4 s on 5 stations", "warn": False},
             {"text": "Clock +2.6 s, corrected · set the computer's time", "warn": True},
             {"text": "Clock −2.0 s, corrected · set the computer's time", "warn": True},
-            {"text": "Clock +2.0 s on 1 signal", "warn": False}])
+            {"text": "Clock +2.0 s on 3 stations", "warn": False}])
 
     def test_the_channels_within_the_span(self):
         self.assertEqual(self.found["within"], [50_294_500, 50_314_500, 50_319_500])
 
     def test_the_line_under_the_head(self):
         lines = self.found["lines"]
-        # Every mode within the span, and the clock once enough signals came.
+        # Every mode within the span, and the clock once enough stations are heard.
         self.assertEqual([slot["text"] for slot in lines[0]["slots"]], ["FT8 12:04:45", "FT4 12:04:45", "WSPR 12:04"])
         self.assertEqual((lines[0]["clock"], lines[0]["advice"]),
-                         ({"text": "Clock +0.5 s on 6 signals", "warn": False}, None))
+                         ({"text": "Clock +0.5 s on 6 stations", "warn": False}, None))
         # None of its frequencies within the span: what to do instead.
         self.assertEqual(lines[1], {"slots": [], "clock": None, "hop": None, "advice": (
             "No FT8, FT4 or WSPR frequency of the band plan within the span: tune to one, or Listen to the VFO.")})
