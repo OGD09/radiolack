@@ -6913,9 +6913,7 @@ Taken with the owner after the spike, one question at a time:
   waits, saying so.
   Listen's The VFO takes the VFO's channel, its frequency the dial, both
   modes ticked sought there. Each channel's samples become USB's audio,
-  kept against the clock from each block's time, followed by a twentieth
-  of each block's lateness, a gap of 3 s at most filled with silence,
-  more starting again (`_Stream`); each slot of UTC, FT8's 15 s and
+  kept against the clock (`_Stream`); each slot of UTC, FT8's 15 s and
   WSPR's even minutes, is cut once whole, from `SEARCH_S` before its
   signals, and decoded by `ft8` and `wspr` in a thread of its own,
   24 slots waiting at most, the oldest let go and logged (`_Work`), a
@@ -7135,6 +7133,32 @@ Taken with the owner after the spike, one question at a time:
   the log names. Tests read it back through the plugin's FT4 decoder,
   alone and through the voice's USB and demod's, and compare its
   codewords and tones with the test modulator's.
+
+### Where FT8 and WSPR's audit stands (2026-12-24)
+
+The plugin's audit found seventeen points. Fixed so far:
+
+- **Slots after a loss** (FT8-02). A channel's audio followed the clock
+  by a twentieth of each block's lateness, whatever made the block late:
+  after a loss under half a second, or a computer held up for longer,
+  whose blocks come late with nothing missing, the audio stood in the
+  wrong place for seconds, and so did the slots cut meanwhile. Now the
+  samples' count places it (`_Stream`): what `Block.lost_s` says is
+  missing ([Lost samples](#lost-samples-2026-12-24)), or what the times
+  of a recording's blocks show beyond 20 ms (`HOLE_S`), is filled with
+  silence up to 3 s (`GAP_S`), more starting again. The clock moves it by
+  the earliest blocks alone, never by a late one: at once for a block
+  earlier than the count says, and the other way by the least lateness
+  over 2 s of audio (`FOLLOW_S`); a move beyond half a second
+  (`TOLERANCE_S`), the clock having been set, finds the slots again. Of
+  the test modulator's stations, 20 in a slot, FT8 found none after a
+  loss of 0.2 to 0.4 s and FT4 none after one of 0.1 to 0.4 s, nor
+  either after the computer was held up for 0.55 to 2 s; both now find
+  the 20 after any loss up to 1 s and any hold-up up to 2 s, live and
+  from a recording.
+- **Rates without FT8** (FT8-01): at 5, 7 and 8 MS/s the channels came
+  0.8% off 12 kS/s, and the plugin waited; they now come at that rate
+  ([Inputs](#inputs)).
 
 ### FT8 and WSPR's pull requests
 

@@ -1254,7 +1254,8 @@ the history under the tag `v0.1.0`.
   a channel each
   `WIDTH_HZ` wide centred `AUDIO_CENTRE_HZ` above the dial at 12 kS/s,
   labelled by its mode, or The VFO, its frequency the dial; each
-  channel's USB audio kept against the clock (`_Stream`), each slot of
+  channel's USB audio kept against the clock (`_Stream`), what is
+  missing filled with silence, the blocks that come late moving nothing, each slot of
   UTC, FT4's of 7.5 s (`SLOTS`), cut once whole and decoded in a thread
   of its own, FT4's by `ft4.Decoder` on FT8's call signs heard, `MAX_WAITING`
   waiting at most (`_Work`), a recording's at once; each message's
