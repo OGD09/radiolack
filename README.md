@@ -3018,9 +3018,7 @@ the receiver; or **The VFO**, the VFO's frequency taken as a dial,
 whatever its mode. The band plans name the conventional dial
 frequencies of FT8 and WSPR from 160 m to 6 m, the same in every
 region, such as 14.074 MHz for FT8 and 14.0956 MHz for WSPR on 20 m,
-and FT4's from 80 m to 2 m, those that its authors suggested in 2019,
-such as 14.140 MHz on 20 m, 40 m's on the SSB QRP centre's 7.090 MHz,
-which the band plan's line names as "SSB QRP centre, FT4"; on the
+and FT4's from 80 m to 2 m, such as 14.080 MHz on 20 m; on the
 bands that they do not name, such as 60 m, tune the VFO to the dial
 frequency and choose The VFO. While one of them lies within the span,
 **Decode FT8, FT4 and WSPR** follows the chips under the frequency: a

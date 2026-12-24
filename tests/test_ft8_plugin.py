@@ -200,18 +200,18 @@ class ChannelsTest(unittest.TestCase):
     def test_settings_saved_before_ft4_decode_it_too(self) -> None:
         # Settings saved by a Radiolack before FT4, without its box: FT4 counts as ticked, its default.
         saved = {"ft8": True, "wspr": False, "listen": "channels", "hopping": False}
-        planned = ((14_074_000, "FT8"), (14_095_600, "WSPR"), (14_140_000, "FT4"))
+        planned = ((14_074_000, "FT8"), (14_080_000, "FT4"), (14_095_600, "WSPR"))
         self.assertEqual(ft8plugin.ticked(saved), (FT8, FT4))
         self.assertEqual([one.label for one in PLUGIN.channels_for(saved, planned)], [FT8, FT4])
         self.assertEqual(PLUGIN.restored(saved), {**PLUGIN.defaults(), "wspr": False})
 
     def test_its_channels_are_the_band_plan_s_dials_of_the_modes_ticked(self) -> None:
-        planned = ((14_074_000, "FT8"), (14_095_600, "WSPR"), (14_140_000, "FT4"), (144_800_000, "APRS"),
+        planned = ((14_074_000, "FT8"), (14_080_000, "FT4"), (14_095_600, "WSPR"), (144_800_000, "APRS"),
                    (14_074_000, "FT8 again"))
         channels = PLUGIN.channels_for(PLUGIN.defaults(), planned)
         self.assertEqual([(one.frequency_hz, one.label, one.width_hz, one.rate_hz) for one in channels],
-                         [(14_075_500, FT8, 3_200.0, 12_000.0), (14_097_100, WSPR, 3_200.0, 12_000.0),
-                          (14_141_500, FT4, 3_200.0, 12_000.0)])
+                         [(14_075_500, FT8, 3_200.0, 12_000.0), (14_081_500, FT4, 3_200.0, 12_000.0),
+                          (14_097_100, WSPR, 3_200.0, 12_000.0)])
         unticked = PLUGIN.channels_for({**PLUGIN.defaults(), "wspr": False, "ft4": False}, planned)
         self.assertEqual([one.label for one in unticked], [FT8])
         self.assertEqual(PLUGIN.channels_for({**PLUGIN.defaults(), "ft8": False, "ft4": False, "wspr": False},
@@ -284,7 +284,7 @@ class HoppingTest(unittest.TestCase):
                           28_126_100, 50_294_500),
                    FT8: (1_841_500, 3_574_500, 7_075_500, 10_137_500, 14_075_500, 18_101_500, 21_075_500, 24_916_500,
                          28_075_500, 50_314_500),
-                   FT4: (3_596_500, 7_091_500, 10_141_500, 14_141_500, 18_105_500, 21_141_500, 24_920_500, 28_181_500,
+                   FT4: (3_576_500, 7_049_000, 10_141_500, 14_081_500, 18_105_500, 21_141_500, 24_920_500, 28_181_500,
                          50_319_500, 144_171_500)}
         expected = [{"frequency_hz": float(frequency_hz), "width_hz": 3_200.0, "rate_hz": 12_000.0, "label": mode,
                      "cost": 1.0}
@@ -322,11 +322,11 @@ class HoppingTest(unittest.TestCase):
                         self.assertLessEqual(offset_hz + channel.width_hz / 2, reservation.min_bandwidth_hz / 2)
 
     def test_the_wider_window_holds_ft4_where_40_khz_left_it_out(self) -> None:
-        # FT4's dials of 40 m, 20 m, 15 m and 10 m lie more than 40 kHz above WSPR's, the window before FT4: their
-        # channels' far edges now within RESERVED_ABOVE_HZ, the bandwidth asked and half the hop's first rate, beside
-        # FT8's and WSPR's, in every band plan; the other bands' FT4 already within 40 kHz.
+        # FT4's dials of 15 m and 10 m lie more than 40 kHz above WSPR's, the window before FT4: their channels' far
+        # edges now within RESERVED_ABOVE_HZ, the bandwidth asked and half the hop's first rate, beside FT8's and
+        # WSPR's, in every band plan; the other bands' FT4 already within 40 kHz.
         span_hz = ft8plugin.RESERVED_RATES_HZ[0]
-        beyond = {"40 m", "20 m", "15 m", "10 m"}
+        beyond = {"15 m", "10 m"}
         for plan_id in bandplan.PLANS:
             planned = bandplan.load_plan(plan_id).decoder_frequencies(ft8plugin.ID)
             for band, (name, dial_hz) in enumerate(ft8plugin.HOPPING_BANDS):
