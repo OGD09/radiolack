@@ -177,8 +177,8 @@ class Spool:
         return (self.started_s + self.ended_s) / 2
 
     def write(self, samples: np.ndarray, time_s: float | None = None) -> None:
-        """Write the samples read at ``time_s``, or that follow those
-        written before."""
+        """Write the samples, the last of them read at ``time_s``, or that
+        follow those written before."""
         with self._lock:
             if self._file is None or self.short is not None:
                 return
@@ -196,7 +196,7 @@ class Spool:
                 self.short = f"a disk error ({error.strerror or error})"
                 return
             self.count += len(data)
-            self.ended_s = (self.ended_s if time_s is None else time_s) + len(data) / self.rate_hz
+            self.ended_s = self.ended_s + len(data) / self.rate_hz if time_s is None else time_s
 
     def samples(self) -> np.ndarray:
         """What was written, read back from the disk."""

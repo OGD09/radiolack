@@ -161,10 +161,10 @@ class SpoolTest(unittest.TestCase):
         self.addCleanup(spool.close)
         spool.write(np.ones(1500, np.complex64), 1000.0)
         spool.write(np.ones(1500, np.complex64))        # right after those before
-        self.assertAlmostEqual(spool.ended_s, 1000.02)
+        self.assertAlmostEqual(spool.ended_s, 1000.01)
         spool.write(np.ones(1500, np.complex64), 1180.0)        # its channel left, then came back
-        self.assertAlmostEqual(spool.ended_s, 1180.01)
-        self.assertAlmostEqual(spool.middle_s, 1090.005)
+        self.assertAlmostEqual(spool.ended_s, 1180.0)
+        self.assertAlmostEqual(spool.middle_s, 1090.0)
         self.assertAlmostEqual(spool.seconds, 0.03)
 
     def test_its_folder_is_the_cache_s(self) -> None:
