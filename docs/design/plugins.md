@@ -5184,7 +5184,8 @@ Taken with the owner, in this order:
   outside the span, as APRS's.
 - **The channel**: about 20 kHz wide, as POCSAG's deviation is
   ±4.5 kHz, its rate at a whole number of samples per bit at 2400
-  bauds; the spike settles both.
+  bauds; the spike settles both. 17 kHz since the audit
+  ([Where Pagers' audit stands](#where-pagers-audit-stands-2026-12-24)).
 - **Reserved**, from Start… or `--decode pagers`: the receiver centred
   near Frequency, the channel clear of its DC and of its image, as
   AIS's; it decodes its channel, The VFO needing no reservation, as
@@ -5419,13 +5420,14 @@ clock up to 50 ppm off.
   ([Pagers' spike's result](#pagers-spikes-result-2026-12-17)).
 - Pull request 3, the plugin: `plugins/pagers.py`, in `PLUGINS` and
   `--decode pagers`, of the private family; its channel of the span,
-  20 kHz at 38.4 kS/s, at its Frequency, planned, which no band plan
+  20 kHz at 38.4 kS/s, 17 kHz since the audit, at its Frequency,
+  planned, which no band plan
   names until pull request 5: it waits, "its channel's frequency is not
   set", until one is typed, and `--decode pagers` reserves with the
   Frequency saved, or says that none is. Reserved, the receiver is
   centred 256 kHz above the channel at the first of AIS's rates that it
   takes, 1.024 MS/s on an RTL-SDR (`RESERVED_RATES_HZ`), the channel's
-  20 kHz within 65% of its half band, as AIS's 80 kHz.
+  width within 65% of its half band, as AIS's 80 kHz.
 - Read messages as, Automatic by default, reads a message's words both
   ways and keeps the reading whose characters make text: the
   alphanumeric one when every character is printable ASCII, a line feed
@@ -5460,7 +5462,7 @@ clock up to 50 ppm off.
   which `tests/test_pagers.py` compares.
 - Pull request 4, Listen: "The VFO", its default, or "Its channel" at
   its Frequency. The core's input `vfo`, the VFO's channel
-  (`Plugin.vfo_channel`): the same 20 kHz at 38.4 kS/s, filtered from
+  (`Plugin.vfo_channel`): the same width and rate, filtered from
   the receiver's samples, the filter made once and shifted to the VFO
   at each block, so that changing the VFO's mode, filter or squelch, or
   moving it by up to 1 kHz, neither stops nor restarts the decoding, and
@@ -5602,7 +5604,8 @@ Pagers' eight pull requests.
 - **Every mode, by itself**: 1600 bit/s in 2-FSK, 3200 bit/s in 2-FSK
   or 4-FSK and 6400 bit/s in 4-FSK, which each frame's
   synchronisation names, every phase, A to D, read; on Pagers' channel,
-  20 kHz at 38.4 kS/s, POCSAG and FLEX searched at once, no setting.
+  20 kHz at 38.4 kS/s, 17 kHz since Pagers' audit, POCSAG and FLEX
+  searched at once, no setting.
   Set aside: 2-FSK alone; 1600 bit/s alone.
 - **The same tab**: Messages | Addresses unchanged, a field Protocol,
   POCSAG or FLEX, and FLEX's mode, such as 3200/4. A message split
@@ -5827,6 +5830,35 @@ far, each measured on the test modulators' transmissions:
   plugin now keeps the view chosen in its tab, its first until one is.
 - **FLEX's measure** counts the pages that POCSAG's receiver returns on
   its scenes, which send none.
+- **The channel's filter** (PAGERS-15) was 20 kHz wide, its edges as
+  gentle as the rate allows, 9.2 kHz (the core's default), so that a
+  channel 12.5 kHz away came in. It is 17 kHz wide with edges of 6 kHz
+  (`pocsag.CHANNEL_WIDTH_HZ`, `CHANNEL_TRANSITION_HZ`, the core's
+  `ChannelInput.transition_hz`): half gain 8.5 kHz off, nothing from
+  11.5 kHz. The same transmissions through both, at 25 dB, 32 pages at
+  least in each case, beside a neighbour 12.5 kHz away:
+
+  | Neighbour | Pages | 20 kHz | 17 kHz |
+  | --- | --- | --- | --- |
+  | NFM voice, 20 dB stronger | POCSAG 512, 1200, 2400 | 69, 3, 0% | 100, 100, 94% |
+  | | FLEX 1600/2, 1600/4, 3200/2, 3200/4 | 0% | 100, 75, 91, 78% |
+  | 4-FSK data, 10 dB stronger | POCSAG 512, 1200, 2400 | 100, 100, 69% | 100% |
+  | | FLEX 1600/2, 1600/4, 3200/2, 3200/4 | 88, 34, 38, 6% | 100% |
+
+  Near the threshold it finds as many pages or more: 86% rather than 69%
+  at 1200 bauds and 3 dB, 92% rather than 86% at 2400 bauds and 6 dB.
+  What it costs: a carrier may be 3.5 kHz off, the 2.5 kHz of the
+  spike's rule and the VFO's 1 kHz, where 96% at least of the pages
+  still come at 12 dB, 14 dB in FLEX, rather than 4 to 5 kHz. Three
+  limits: another pager transmission 12.5 kHz away and 10 dB stronger
+  still hides the pages, whatever the filter; a voice neighbour 30 dB
+  stronger, beside which hardly a page is read at 2400 bauds, gave 3
+  wrong pages in 250 transmissions, 7 minutes of signal, each tone-only,
+  to an address never sent, one bit corrected (PAGERS-07), none in as
+  many at 20 dB, where the former filter gave one; and a transmission 4
+  to 10 kHz off gives a wrong page about once in 2,000, as before.
+  Steeper edges, 18 kHz with 4 kHz, gave one in 30 at 2400 bauds,
+  tone-only pages to addresses never sent, and were set aside for that.
 
 On 400 transmissions drawn at random, of both codes, at every rate and
 mode, each cut by one such event or by none, the former code gave 69

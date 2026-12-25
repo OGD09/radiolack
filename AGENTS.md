@@ -636,7 +636,8 @@ the history under the tag `v0.1.0`.
   `MAX_DECODED` decoded at most, the first that the plugin names, each
   counting by its cost (`ChannelInput.cost`, `first_decoded`), never
   recorded, a channel's rate exactly the one asked whatever the
-  receiver's (`channel_ratio`), a setting's group,
+  receiver's (`channel_ratio`), its filter's edges as steep as the plugin
+  asks (`ChannelInput.transition_hz`), a setting's group,
   the heading that it shows under (`Setting.group`), the sections of its
   table by its entities' `family` (`Plugin.groups`, `GROUP_FIELD`),
   whether the user may name its entities, each by its `name_key`
@@ -1100,7 +1101,7 @@ the history under the tag `v0.1.0`.
   or two bits corrected, the parity bit counted, three never taken for
   another codeword (`correct`), the numeric and alphanumeric contents
   (`numeric`, `alphanumeric`), and `Receiver`, a channel at 38.4 kS/s,
-  20 kHz wide, its FM discriminator summed over each rate's bit at
+  17 kHz wide, its FM discriminator summed over each rate's bit at
   every sample, 512, 1200 and 2400 bauds and both polarities at once,
   the synchronisation codeword found a few bits wrong at most, a
   transmission opened by the preamble before it or by the next batch's
@@ -1131,7 +1132,7 @@ the history under the tag `v0.1.0`.
   in two or four levels, the symbols summed from the FM discriminator,
   their timing followed block after block, the phases' bits;
   `pagers`, the pagers' plugin (plugins.md, Where Pagers stands), the
-  first of the private family: a channel of the span, 20 kHz wide at
+  first of the private family: a channel of the span, 17 kHz wide at
   38.4 kS/s, as Listen chooses, the VFO's, its default, the core's
   `vfo` input (`_vfo_channel`), or its own at its Frequency, planned, the
   band plan's `decoder: "pagers"` entries' until one is typed, waiting

@@ -3,7 +3,7 @@ plugin, pull requests 3 to 8, and FLEX in Pagers): the pages that paging
 networks send to pagers, POCSAG's (``pocsag``), at 512, 1200 and 2400
 bauds at once, and FLEX's (``flex``), at 1600 and 3200 symbols a second
 in two or four levels, all of them searched at once, in either polarity,
-on a channel of the span 20 kHz wide at 38.4 kS/s, as
+on a channel of the span 17 kHz wide at 38.4 kS/s, as
 Listen chooses: "The VFO", its default, the channel at the VFO's
 frequency wherever it moves, whatever the VFO's mode (``_vfo_channel``,
 the core's "vfo" input), or "Its channel", at its Frequency, which the
@@ -421,10 +421,16 @@ class PagersDecoder:
         return not self._only or any(low <= address <= high for low, high in self._only)
 
 
+def _channel_at(frequency_hz: float) -> ChannelInput:
+    """The channel that POCSAG's and FLEX's receivers take."""
+    return ChannelInput(frequency_hz, pocsag.CHANNEL_WIDTH_HZ, pocsag.CHANNEL_RATE_HZ,
+                        transition_hz=pocsag.CHANNEL_TRANSITION_HZ)
+
+
 def _vfo_channel(settings: Mapping[str, Value]) -> ChannelInput:
     """The VFO's channel, Listen's "The VFO": the channel's width and rate,
     centred on the VFO wherever it moves."""
-    return ChannelInput(0.0, pocsag.CHANNEL_WIDTH_HZ, pocsag.CHANNEL_RATE_HZ)
+    return _channel_at(0.0)
 
 
 def _channel(settings: Mapping[str, Value]) -> ChannelInput | None:
@@ -433,7 +439,7 @@ def _channel(settings: Mapping[str, Value]) -> ChannelInput | None:
     frequency_hz = float(settings.get(FREQUENCY.key, 0))
     if frequency_hz <= 0:
         return None
-    return ChannelInput(frequency_hz, pocsag.CHANNEL_WIDTH_HZ, pocsag.CHANNEL_RATE_HZ)
+    return _channel_at(frequency_hz)
 
 
 def _reservation(settings: Mapping[str, Value]) -> Reservation:
