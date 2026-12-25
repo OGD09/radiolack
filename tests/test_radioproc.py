@@ -44,7 +44,7 @@ from tests.test_adsb import beast_frames
 from tests.test_engine import ready_messages
 from tests.test_satellites_plugin import needs_sgp4
 from tests.fakes import (FAKE_RTL_TCP, STAND_IN_SOAPYSDR, CapturedLog, FakeRtlTcpRuns, FakeSource, captured_log,
-                         stand_in_soapysdr, watch_report)
+                         plug_usb_device, stand_in_soapysdr, watch_report)
 
 WAIT_S = 20.0       # for a radio's process to start and answer, on a busy computer
 
@@ -708,6 +708,22 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(log.left_out), 1)
         self.assertRegex(log.left_out[0], f"^{satellite_sky.NAME}'s pass at .* is skipped: the receiver tunes from")
         self.assertIsNone(radio.summary()["pass"])
+
+    @needs_sgp4
+    async def test_the_first_receiver_takes_the_passes_ticked_on_it_by_its_serial_number(self):
+        self.engine.close()
+        await asyncio.wait_for(self.engine.wait_closed(), WAIT_S)
+        self.store.save(SETTINGS_FILE, {"schedule": {"auto": [
+            Auto(satellite_sky.NUMBER, "rtl_sdr 00000042", 0.0).stored()]}})
+        plug_usb_device(self.root / "usb", "1-1", serial="00000042")
+        self.engine = self.started(plugins=PLUGINS)
+        radio = self.engine.add_radio({"kind": "rtl_sdr", "device": "0"})       # as --rtl-sdr alone
+        await self.satellite_up(self.engine.subscribe())
+        await self.engine.scheduler.planned_now()
+        self.assertIsNone(self.engine.scheduler.state()["auto"][0]["radio"])
+        self.engine.scheduler.tick()
+        await until(lambda: (radio.summary()["pass"] or {}).get("number") == satellite_sky.NUMBER)
+        self.assertEqual(self.engine.scheduler.state()["auto"][0]["radio"], radio.id)
 
     @needs_sgp4
     async def test_a_device_that_its_process_opens_for_a_pass_tells_its_receiver_then(self):
