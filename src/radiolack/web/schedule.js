@@ -5,10 +5,10 @@
  * skipped or neither; a pass's card, its times, highest elevation and
  * directions, what will happen and Skip or Schedule; the minute's notice
  * in the status line and the satellites' tab, and the pass that holds the
- * receiver; the satellites received automatically in the satellites'
- * settings, each with its receiver, minimum elevation and, without
- * images, its downlink and Record the audio; and the schedule commands
- * that they send. pane.js and main.js draw them.
+ * receiver, its Follow stopped or not; the satellites received
+ * automatically in the satellites' settings, each with its receiver,
+ * minimum elevation, downlink and, without images, Record the audio; and
+ * the schedule commands that they send. pane.js and main.js draw them.
  */
 
 import { DOWNLINK_USES, byUse, clockText, compassPoint, downlinkText, durationText } from './satellitetab.js';
@@ -47,7 +47,7 @@ export const MIN_ELEVATION_RANGE = Object.freeze([0, 80]);
  * @property {number | null} radio
  * @property {number} minElevationDeg
  * @property {boolean} imaging
- * @property {{frequencyHz: number, text: string}[]} downlinks   those that Follow takes, without images
+ * @property {{frequencyHz: number, text: string}[]} downlinks   those that Follow takes, or Meteor-M with images
  * @property {number | null} frequencyHz   the one chosen; null: the default, the first by its use
  * @property {boolean} recordAudio
  * @property {string} problem    why it has no passes, or ''
@@ -150,13 +150,15 @@ export function passCard(name, pass, auto, scheduled, nowS) {
   const gone = scheduled.setS <= nowS;
   if (scheduled.state === 'scheduled') {
     const how = scheduled.added ? 'Scheduled by hand' : 'Scheduled';
-    return { title: name, when, words: `${how} on ${receiverText(scheduled.radio)}: ${doing(scheduled)}.`,
+    const from = scheduled.takesS > scheduled.riseS
+      ? `, from ${clockText(scheduled.takesS)}, once the other pass has set` : '';
+    return { title: name, when, words: `${how} on ${receiverText(scheduled.radio)}${from}: ${doing(scheduled)}.`,
       action: gone ? null : 'skip' };
   }
   if (scheduled.state === 'skipped') {
-    // Skipped by hand, scheduled again by the same hand; the others' reasons stand.
+    // Skipped by hand or for an overlap, scheduled by hand; the others' reasons stand.
     return { title: name, when, words: skippedWords(scheduled),
-      action: !gone && scheduled.why === 'skipped' ? 'schedule' : null };
+      action: !gone && (scheduled.why === 'skipped' || scheduled.why === 'overlap') ? 'schedule' : null };
   }
   return { title: name, when, words: `Below the minimum elevation of ${Math.round(auto.minElevationDeg)}°.`,
     action: gone ? null : 'schedule' };
@@ -226,6 +228,16 @@ export function upText(held, radio, imaging) {
 }
 
 /**
+ * The status line and the satellites' tab while a pass whose Follow stopped holds a receiver: "Follow stopped:
+ * ISS's pass holds Receiver 1 until 14:46".
+ * @param {RadioPass} held
+ * @param {number} radio
+ * @returns {string}
+ */
+export const unfollowedText = (held, radio) => `Follow stopped: ${held.name}'s pass holds ${receiverText(radio)} until `
+  + clockText(held.setS);
+
+/**
  * The satellites received automatically, as the satellites' settings show
  * them, in the satellites' order by name; their downlinks from the
  * satellites listed.
@@ -236,8 +248,9 @@ export function upText(held, radio, imaging) {
 export function autoRows(schedule, satellites) {
   return schedule.auto.map((auto) => {
     const satellite = satellites.find((one) => one.number === auto.number);
-    const downlinks = auto.imaging || !satellite ? [] : byUse(satellite.frequencies
-      .filter((one) => one.direction === 'downlink' && DOWNLINK_USES.includes(one.use))
+    const downlinks = !satellite ? [] : byUse(satellite.frequencies
+      .filter((one) => one.direction === 'downlink'
+        && (auto.imaging ? one.use === 'lrpt' : DOWNLINK_USES.includes(one.use)))
       .map((one) => ({ frequencyHz: one.frequencyHz, mode: one.mode, use: one.use, dopplerHz: 0 })))
       .map((one) => ({ frequencyHz: one.frequencyHz, text: downlinkText(one) }));
     return { number: auto.number, name: auto.name ?? satellite?.name ?? `Satellite ${auto.number}`, radio: auto.radio,

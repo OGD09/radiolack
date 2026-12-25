@@ -423,7 +423,8 @@ the history under the tag `v0.1.0`.
   downlink), `schedule` (the engine's scheduler, plugins.md,
   Scheduling and Meteor-M's pull request 7a: the satellites received
   automatically, `Auto`, 20 at most, each on a receiver by its
-  settings' key with a minimum elevation, a downlink and Record the
+  settings' key with a minimum elevation, a downlink, an imaging
+  satellite's among its LRPT ones, and Record the
   audio, and its passes skipped or added by their rise, within
   `MATCH_S`, saved with the settings as `schedule`; `plan`, in a
   worker thread, each one's passes above the horizon over 24 hours;
@@ -444,10 +445,13 @@ the history under the tag `v0.1.0`.
   `check`), a scan, the recordings, kept, Follow by hand, a calibration and
   the driver's check stopped, a plugin that held the receiver suspended
   until the set (`PluginHost.suspend`, `resume`), an imaging pass Meteor-M's
-  reservation on its Doppler, any other Follow by itself with the
+  reservation on the pass's Downlink and its Doppler, any other Follow by
+  itself with the
   satellites' plugin and, when asked, the VFO's audio recorded, every
-  refusal to move the receiver naming the pass, the set bringing back the
-  receiver, the VFO, its mode and filter; Meteor-M's journal told of a pass
+  refusal to move the receiver naming the pass, but Follow of the pass's
+  own satellite, taken up again once it ended, the set bringing back the
+  receiver, the VFO, its mode and filter, and Meteor-M's Downlink, the
+  settings saved meanwhile holding the user's; Meteor-M's journal told of a pass
   of its satellites taken and, at its rise, of one skipped and why, on its
   receiver's radio or else every radio where it runs (`Scheduler._skip`,
   `Radio.pass_skipped`, through a radio's process too, and
@@ -1650,18 +1654,19 @@ the history under the tag `v0.1.0`.
   the form that adds or changes one, its checks the engine's, Remove's
   second press, the elements' file, CelesTrak's option and the
   antenna's position, and those Received automatically, `AutoSettings`,
-  each one's receiver, minimum elevation and, without images, downlink
-  and Record the audio),
+  each one's receiver, minimum elevation, downlink and, without images,
+  Record the audio),
   `schedule.js` (the schedule's interface, plugins.md, Scheduling and
   Meteor-M's pull request 7b: a pass of the satellites' plugin matched
   with the schedule's, its kind on the timeline, scheduled, skipped or
   neither, its card's words and Skip or Schedule, the minute's notice on
   the receiver shown, for the status line and the satellites' tab, the
-  pass that holds a receiver, the satellites received automatically as
-  their settings show them, the minimum elevation typed and the
-  `schedule` commands; `pane.js` draws the Auto column, the card, a
-  sheet on one view, and the tab's notice, `main.js` the status line's
-  with its Skip),
+  pass that holds a receiver, its Follow stopped or not, the satellites
+  received automatically as their settings show them, the minimum
+  elevation typed and the `schedule` commands; `pane.js` draws the Auto
+  column, the card, a sheet on one view, and the tab's notice, `main.js`
+  the status line's, with Skip, and Follow for a pass whose Follow
+  stopped),
   `shapes.js` (plugins.md, Where the aircraft's shapes stand and Where
   APRS's tab stands: the maps' shapes, the aircraft's, APRS's stations'
   and AIS's vessels' and stations', FT8's dot, FT4's square and WSPR's diamond, which

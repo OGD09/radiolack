@@ -27,13 +27,18 @@ from tests.test_satellites_plugin import needs_sgp4
 RECEIVER = "rtl_sdr:00000001"
 ANOTHER = "rtl_sdr:00000002"
 OTHER = 900_000_002         # a second fictitious satellite, on the first's orbit two minutes later
+SECOND_HZ = 137_100_000     # a weather satellite's second LRPT downlink
 
 
 def a_sky(highest_s: float, *, weather: bool = False, second: bool = False, position: bool = True) -> Sky:
     """The fictitious satellite, highest over the antenna at ``highest_s``,
-    as a weather satellite with ``weather``, and with ``second`` another
-    on its orbit two minutes later."""
+    as a weather satellite with ``weather``, on two LRPT downlinks and a
+    voice one, and with ``second`` another on its orbit two minutes later."""
     entry = satellite_sky.weather_entry() if weather else satellite_sky.satellite_entry()
+    if weather:
+        entry["frequencies"] += [
+            {"frequency_hz": SECOND_HZ, "direction": "downlink", "mode": "OQPSK", "use": "lrpt"},
+            {"frequency_hz": satellite_sky.DOWNLINK_HZ, "direction": "downlink", "mode": "NFM", "use": "voice"}]
     satellites = [checked_satellite(entry)]
     elements = {satellite_sky.NUMBER: satellite_sky.overhead(highest_s)}
     if second:
@@ -100,6 +105,10 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(first.taken(), {"number": satellite_sky.NUMBER, "name": satellite_sky.WEATHER_NAME,
                                          "rise_s": first.rise_s, "set_s": first.set_s, "imaging": True,
                                          "frequency_hz": None, "record_audio": False})
+        # On the LRPT downlink chosen for its satellite.
+        first = self.planned(Auto(satellite_sky.NUMBER, RECEIVER, frequency_hz=SECOND_HZ),
+                             sky=a_sky(self.highest_s, weather=True))[0]
+        self.assertEqual((first.imaging, first.taken()["frequency_hz"]), (True, SECOND_HZ))
 
     def test_a_pass_skipped_and_one_below_the_minimum_scheduled_by_hand(self):
         first = self.planned(Auto(satellite_sky.NUMBER, RECEIVER))[0]
@@ -133,6 +142,13 @@ class PlanTest(unittest.TestCase):
         found, problems = plan(autos[:1], Sky([checked_satellite(satellite_sky.satellite_entry())], {},
                                               satellite_sky.POSITION), self.now_s, Tracker())
         self.assertEqual((found, problems), ([], {satellite_sky.NUMBER: "it needs its orbital elements"}))
+        # The downlink chosen for it no longer among those that it sends images on, or at all.
+        for weather, why in ((True, "it sends no images on 145.880 MHz"),
+                             (False, "it has no downlink that Follow takes")):
+            autos = [Auto(satellite_sky.NUMBER, RECEIVER,
+                          frequency_hz=satellite_sky.DOWNLINK_HZ if weather else SECOND_HZ)]
+            self.assertEqual(plan(autos, a_sky(self.highest_s, weather=weather), self.now_s, Tracker()),
+                             ([], {satellite_sky.NUMBER: why}))
 
     def test_the_schedule_message_names_the_radio_and_the_notice(self):
         first = self.planned(Auto(satellite_sky.NUMBER, RECEIVER))[0]
@@ -637,13 +653,25 @@ class SchedulerTest(unittest.IsolatedAsyncioTestCase):
                 self.scheduler.configure(changes, self.radio)
         self.assertEqual(self.scheduler.stored(), before)
 
-    async def test_an_imaging_satellite_takes_neither_a_downlink_nor_audio(self):
+    async def test_an_imaging_satellite_takes_one_of_its_lrpt_downlinks_and_no_audio(self):
         self.sky = a_sky(self.highest_s, weather=True)
-        with self.assertRaisesRegex(ValueError, "Meteor-M takes its passes"):
-            self.scheduler.configure({"auto": {"number": satellite_sky.NUMBER, "radio": 1, "record_audio": True}},
-                                     self.radio)
+        for asked, why in (({"record_audio": True}, "Meteor-M takes its passes, without audio"),
+                           ({"frequency_hz": satellite_sky.DOWNLINK_HZ}, "sends no images on that frequency"),
+                           ({"frequency_hz": 137_500_000}, "sends no images on that frequency"),
+                           ({"frequency_hz": "137.1"}, "a frequency in Hz")):
+            with self.subTest(asked=asked), self.assertRaisesRegex(ValueError, why):
+                self.scheduler.configure({"auto": {"number": satellite_sky.NUMBER, "radio": 1, **asked}}, self.radio)
+        self.assertEqual(self.scheduler.stored()["auto"], [])
         first = await self.ticked()
         self.assertEqual((first["imaging"], first["frequency_hz"], first["record_audio"]), (True, None, False))
+        # Its own, given to the radio at the pass's rise, kept as something else changes, and None the default again.
+        first = await self.ticked(frequency_hz=SECOND_HZ)
+        self.assertEqual(first["frequency_hz"], SECOND_HZ)
+        await self.ticked(min_elevation_deg=30)
+        self.assertEqual(self.scheduler.state()["auto"][0]["frequency_hz"], SECOND_HZ)
+        await self.at(first["rise_s"] + 1)
+        self.assertEqual([each["frequency_hz"] for each in self.radios[0].taken], [SECOND_HZ])
+        self.assertEqual((await self.ticked(frequency_hz=None))["frequency_hz"], None)
 
     async def test_an_imaging_pass_skipped_is_told_to_meteor_m_s_journal_once_at_its_rise(self):
         self.sky = a_sky(self.highest_s, weather=True)

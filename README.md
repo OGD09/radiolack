@@ -3282,7 +3282,8 @@ satellite of the satellites' list is ticked on a receiver, with a
 minimum elevation, 20° by default, and every pass whose highest point
 reaches it takes that receiver from its rise to its set. An imaging
 satellite's pass, Meteor-M's, reserves the receiver for Meteor-M,
-started if it does not run, its channel following the Doppler; any
+started if it does not run, on the satellite's first LRPT downlink or the
+one chosen, its channel following the Doppler; any
 other satellite's pass starts the satellites' plugin if it does not
 run, tunes the receiver once and follows the satellite's downlink, the
 first by its use or the one chosen, recording the audio that the VFO
@@ -3290,13 +3291,17 @@ plays if asked, off by default. A pass takes the receiver whatever it
 does: a scan stops, a recording stops and is kept, Follow by hand ends,
 and a decoder that held the receiver waits, saying why, until the set
 gives it back; until then, every change that would move the receiver
-is refused, naming the pass. At the set, the receiver and the VFO come
-back where they were, with its mode and filter; a decoder that the pass
+is refused, naming the pass. A Follow stopped during its pass, or ended
+as you tuned the VFO, starts again on that satellite alone. At the set,
+the receiver and the VFO come
+back where they were, with its mode and filter, and Meteor-M's Downlink
+with them; a decoder that the pass
 started runs on, holding
 no receiver. Any pass may be skipped, or one below the minimum
 scheduled, from any interface, remote devices included. Of two passes
 that overlap on one receiver, the first to rise keeps it, and the
-other is skipped, its end included; a pass whose receiver is not there
+other is skipped, its end included, unless you schedule it: the
+receiver then takes it once the first has set. A pass whose receiver is not there
 at its rise, or does not tune to it, is skipped too and stops nothing.
 Radiolack's output says each pass skipped so. The satellites
 ticked are saved with the settings, each with its receiver, and need
@@ -3311,15 +3316,21 @@ A press on a pass opens its card: its times, highest elevation and
 directions, what will happen ("Scheduled on Receiver 1: Meteor-M
 decodes it.", "Below the minimum elevation of 20°."), with **Skip** or
 **Schedule**; on a phone, the card rises from the bottom edge, with
-**Skip this pass**. The satellites' settings list the satellites
+**Skip this pass**. A pass skipped because another holds the receiver
+first takes it, once scheduled, from the other's set. The satellites'
+settings list the satellites
 **Received automatically**, each with its **Receiver**, its minimum
-elevation (**Above 20° of elevation**) and, without images, the
-downlink that Follow takes and **Record the audio**. A minute before a
+elevation (**Above 20° of elevation**), the downlink that Follow takes
+(**Follows**) or that Meteor-M decodes (**Decodes**) and, without
+images, **Record the audio**. A minute before a
 pass takes the receiver shown, the status line says so, "Meteor-M N2-4
 takes Receiver 1 in 58 s, until 14:46", with **Skip**, as does the
 satellites' tab; during the pass, the status line says until when it
 holds the receiver, and the tab what it does with it, with **Show**
-for Meteor-M's. Meteor-M's journal says when a pass of its satellites
+for Meteor-M's. Once its Follow stopped, both say "Follow stopped:
+ISS's pass holds Receiver 1 until 14:46", with **Follow**, which takes
+it up again, and **Skip**, which gives the receiver back. Meteor-M's
+journal says when a pass of its satellites
 takes the receiver, and when one is skipped and why.
 
 ## Recording
