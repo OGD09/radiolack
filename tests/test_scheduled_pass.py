@@ -8,8 +8,9 @@ the pass once it ended, an imaging pass for Meteor-M with its Doppler, the
 one that it records whichever satellite is higher, on the Downlink chosen
 for its satellite, the user's saved meanwhile and back after it, decoded
 after its set with the receiver back home,
-Meteor-M reserved by hand for a pass under way alone, which the scheduler
-leaves it, the set told by the clock, and the engine's scheduler taking
+its receiver then closed while no interface is open and nothing of the
+user's runs, Meteor-M reserved by hand for a pass under way alone, which
+the scheduler leaves it, the set told by the clock, and the engine's scheduler taking
 the pass and giving it back, saved with the settings; no problem report
 says anything of a pass. No real receiver, no network."""
 
@@ -18,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -27,7 +29,7 @@ import numpy as np
 
 from radiolack import recordings, schedule
 from radiolack.engine import Engine, Source, Subscription
-from radiolack.plugins import PLUGINS, core, meteor
+from radiolack.plugins import PLUGINS, core, host, meteor
 from radiolack.radio import may_read
 from radiolack.rtltcp import RtlTcpSource
 from radiolack.schedule import Auto, plan
@@ -37,6 +39,7 @@ from radiolack.store import SETTINGS_FILE, Store
 from tests import probe_plugins, satellite_sky
 from tests.fakes import LOOPBACK, FakeRtlTcp, captured_log, stand_in_soapysdr, watch_report
 from tests.test_engine import eventually
+from tests.test_radioproc import message_where, state
 from tests.test_satellites_plugin import needs_sgp4
 
 CENTRE_HZ = 144_000_000
@@ -56,7 +59,7 @@ class PassCase(unittest.IsolatedAsyncioTestCase):
     WEATHER = False
     HIGHEST_IN_S = 60.0
     # The engine's scheduler takes back within a second a pass that it did not give, as those that these tests give
-    # the radio themselves: it ticks by itself in SetPassTest alone, elsewhere when a test calls its ``tick``.
+    # the radio themselves: it ticks by itself in SetPassCase alone, elsewhere when a test calls its ``tick``.
     TICK_S = 3600.0
 
     async def asyncSetUp(self):
@@ -746,7 +749,7 @@ class ImagingPassTest(PassCase):
         self.assertIsNone(self.radio.summary()["reserved"])
 
 
-class SetPassTest(PassCase):
+class SetPassCase(PassCase):
     """Imaging passes that the engine's scheduler takes and that set seconds
     later, the receiver then back at 144 MHz, Meteor-M's channel out of its
     span."""
@@ -785,6 +788,10 @@ class SetPassTest(PassCase):
 
     def files(self, pattern: str) -> list[Path]:
         return sorted((self.folder / "recordings").glob(pattern))
+
+
+class SetPassTest(SetPassCase):
+    """While an interface is open."""
 
     async def test_each_pass_gives_its_image_after_its_set_with_the_receiver_back_home(self):
         self.engine.configure_schedule({"auto": {"number": satellite_sky.NUMBER, "radio": self.radio.id,
@@ -833,6 +840,105 @@ class SetPassTest(PassCase):
                                         "an image of meteor was not saved: "
                                         "less than 2 GiB would stay free on its disk"])
         self.assertEqual(self.files("*"), [])
+
+
+class ClosedReceiverTest(SetPassCase):
+    """Imaging passes while no interface is open: the receiver opened for
+    each, then closed once its image is decoded and saved."""
+
+    async def asyncSetUp(self):
+        self.enterContext(mock.patch.object(host, "REST_AFTER_S", 0.3))
+        self.decodes = threading.Event()        # what a pass's decoding waits for
+        self.addCleanup(self.decodes.set)
+        await super().asyncSetUp()
+        await self.elements_in()
+        self.engine.configure_schedule({"auto": {"number": satellite_sky.NUMBER, "radio": self.radio.id,
+                                                 "min_elevation_deg": 0}})
+        self.engine.unsubscribe(self.subscription)
+        await self.closed()
+
+    def source(self) -> Source:
+        return RtlTcpSource(LOOPBACK, self.fake.port, centre_hz=CENTRE_HZ, sample_rate_hz=RATE_HZ, settle_s=0.1,
+                            idle_s=0.3)
+
+    def decoded(self, spool, rate, tell, lines):
+        self.decodes.wait(20)
+        return super().decoded(spool, rate, tell, lines)
+
+    async def closed(self) -> None:
+        await eventually(lambda: self.fake.open_connections == 0)
+
+    async def stays_open(self) -> None:
+        """Longer than the plugin's rest and the source's wait together."""
+        await eventually(lambda: self.fake.open_connections == 1)
+        connections = self.fake.connections
+        for _ in range(30):
+            await asyncio.sleep(0.05)
+            self.assertEqual((self.fake.open_connections, self.fake.connections), (1, connections))
+
+    async def pass_over(self) -> None:
+        await self.pass_begins()
+        await eventually(lambda: self.fake.open_connections == 1)
+        await eventually(lambda: self.radio.summary()["pass"] is None)
+
+    def images(self) -> list[dict]:
+        return self.radio._plugins._runs["meteor"].results.images()
+
+    async def test_the_receiver_closes_once_the_image_is_saved_and_the_next_pass_opens_it(self):
+        await self.pass_over()
+        await eventually(lambda: self.says("meteor")[-1].endswith("decoding"))
+        await self.stays_open()         # while the image is being decoded
+        self.assertEqual(self.files("*_meteor_*.png"), [])
+        self.decodes.set()
+        await self.closed()
+        self.assertEqual([image["saved"] for image in self.images()], [True])
+        self.assertEqual(len(self.files("*_meteor_*.png")), 1)
+        self.assertEqual(self.span(), (CENTRE_HZ, RATE_HZ))
+        # An interface opened since finds the image in Meteor-M's tab, and closes the receiver again as it goes.
+        interface = self.engine.subscribe()
+        self.radio.configure_plugin({"results": ["meteor"]}, interface)
+        results = await message_where(interface, state("plugin_results", lambda message: message.get("images")))
+        self.assertEqual([image["number"] for image in results["images"]], [self.images()[0]["number"]])
+        self.radio.configure_plugin({"id": "meteor", "image": results["images"][0]["number"]}, interface)
+        image = await message_where(interface, state("plugin_image"))
+        self.assertTrue(image["data"])
+        await self.stays_open()
+        self.engine.unsubscribe(interface)
+        await self.closed()
+        # The next pass opens it by itself, decoded and saved too, then it closes.
+        await self.pass_over()
+        await self.closed()
+        self.assertEqual([image["saved"] for image in self.images()], [True, True])
+        self.assertEqual(len(self.files("*_meteor_*.png")), 2)
+
+    async def test_an_image_not_saved_closes_the_receiver_too(self):
+        self.decodes.set()
+        self.radio.configure_plugin({"id": "meteor", "settings": {"save_all": False}})
+        await self.pass_over()
+        await self.closed()
+        self.assertEqual([image["saved"] for image in self.images()], [False])
+
+    async def test_what_the_user_runs_keeps_the_receiver_open_after_the_pass(self):
+        self.decodes.set()
+        await self.pass_over()
+        await self.closed()
+        for name, turn in (
+                ("a plugin", lambda on: self.radio.configure_plugin({"id": "probe_reserving", "run": on})),
+                ("a scan", lambda on: self.radio.configure_scanner({"scan": "signals" if on else None})),
+                ("a recording", lambda on: self.radio.configure_recording({"audio": on})),
+                ("Meteor-M", lambda on: self.radio.configure_plugin({"id": "meteor", "run": on}))):
+            with self.subTest(name=name):
+                turn(True)
+                await self.stays_open()
+                turn(False)
+                await self.closed()
+
+    async def test_meteor_m_started_by_the_user_before_the_pass_keeps_it_open(self):
+        self.decodes.set()
+        self.radio.configure_plugin({"id": "meteor", "run": True})
+        await self.pass_over()
+        await eventually(lambda: [image["saved"] for image in self.images()] == [True])
+        await self.stays_open()
 
 
 class MayReadTest(unittest.TestCase):

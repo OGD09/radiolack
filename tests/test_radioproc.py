@@ -656,6 +656,34 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         await until(lambda: radio.state()["centre_hz"] == 144_000_000)
 
     @needs_sgp4
+    async def test_a_radio_that_no_interface_shows_closes_its_receiver_after_a_pass_in_its_process(self):
+        self.engine.close()
+        self.engine = self.started(plugins=PLUGINS)
+        self.engine.edit_satellites({"action": "add", **satellite_sky.weather_entry()})
+        radio = self.engine.add_radio({"kind": "rtl_sdr", "device": "meteor"})
+        path = self.root / "elements.json"
+        # Up, it sets a few seconds after its process took the pass: too short a pass to decode, which it says.
+        path.write_bytes(satellite_sky.omm(satellite_sky.overhead(time.time() + 12 - satellite_sky.SETS_AFTER_S)))
+        self.engine.configure_satellite_elements({"path": str(path)}, self.engine.subscribe())  # which shows radio 1
+        self.engine.configure_antenna_position({"latitude": satellite_sky.POSITION[0],
+                                                "longitude": satellite_sky.POSITION[1]})
+        await until(lambda: satellite_sky.NUMBER in self.engine.sky.elements)
+        self.engine.configure_schedule({"auto": {"number": satellite_sky.NUMBER, "radio": radio.id,
+                                                 "min_elevation_deg": 0}})
+        await self.engine.scheduler.planned_now()
+        self.engine.scheduler.tick()
+        await until(lambda: radio.state()["status"] == "streaming")
+        await until(lambda: radio.summary()["pass"] is None)
+        await until(lambda: radio.state()["status"] == "idle")
+        # Meteor-M still runs, holding nothing: an interface that opens finds what it gave.
+        subscription = self.engine.subscribe()
+        self.engine.configure_radios({"id": radio.id}, subscription)
+        radio.configure_plugin({"results": ["meteor"]}, subscription)
+        await message_where(subscription, state("plugin_results", lambda message: any(
+            "too short to decode" in each["fields"].get("says", "") for each in message["messages"])))
+        await until(lambda: radio.state()["status"] == "streaming")
+
+    @needs_sgp4
     async def test_a_pass_that_a_radio_refuses_from_its_process_is_skipped_saying_why(self):
         radio, subscription = await self.satellite_radio(frequencies=[
             {"frequency_hz": 2_400_100_000, "direction": "downlink", "mode": "NFM", "use": "voice"}])

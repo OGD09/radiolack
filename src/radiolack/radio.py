@@ -805,6 +805,8 @@ class Radio:
                 self._pass["imaging"] and changes.get("id") == METEOR):
             raise ValueError(self._taken())
         self._plugins.configure(changes, subscription)
+        if changes.get("run") is True or changes.get("reserve") is True:
+            self._plugins.kept_by_client(str(changes["id"]))
 
     def plan_changed(self) -> None:
         """The band plan in use changed: the plugins' settings that it
@@ -1168,7 +1170,7 @@ class Radio:
         else:
             self._reserved_home = (*self._span(), self._demod)
         self._pass = {**taken, "by_hand": False, "vfo": self._demod, "heard": False}
-        starts = not taken["imaging"] and SATELLITES not in self._plugins.running_ids()
+        starts = plugin_id not in self._plugins.running_ids()
         try:
             if taken["imaging"]:
                 # First: the settings saved as Meteor-M takes the pass's Downlink hold the user's.
@@ -1179,13 +1181,15 @@ class Radio:
                     self._plugins.configure({"id": METEOR, "reserve": True, "settings": settings}, None)
                 finally:
                     self._pass_reserving = False
+                if starts:
+                    self._plugins.started_by_pass(METEOR)
             else:
                 if starts:
                     self._plugins.configure({"id": SATELLITES, "run": True}, None)
                 self._start_follow(number, taken["frequency_hz"], 0.0, pass_set_s=taken["set_s"])
         except ValueError:
             self.end_pass()
-            if starts and SATELLITES in self._plugins.running_ids():
+            if starts and not taken["imaging"] and SATELLITES in self._plugins.running_ids():
                 self._plugins.configure({"id": SATELLITES, "run": False}, None)
             raise
         if taken["record_audio"] and not taken["imaging"]:
@@ -1231,7 +1235,9 @@ class Radio:
         or once skipped: its audio recording stops and is kept, Follow ends,
         the receiver, the VFO and Meteor-M's Downlink come back where the
         pass found them, and a plugin that held the receiver takes it again.
-        A plugin that the pass started runs on, holding no receiver. The log
+        A plugin that the pass started runs on, holding no receiver, and
+        without any client, the radio stops reading once Meteor-M decoded
+        and saved the pass (plugins/host.py, ``started_by_pass``). The log
         says when nothing came until its set, and Meteor-M's journal of its
         own."""
         taken = self._pass
@@ -2847,7 +2853,8 @@ class Radio:
 
     def _idle(self) -> bool:
         """Whether nothing needs the source's samples: no client, no scan, no
-        calibration, no recording and no plugin, while the radio runs."""
+        calibration, no recording and no plugin, but one at rest that a pass
+        started, while the radio runs."""
         return (not self.clients and not self._scanning() and self._running_calibration() is None
                 and not self.recording_runs() and not self._plugins.running and not self._closed)
 

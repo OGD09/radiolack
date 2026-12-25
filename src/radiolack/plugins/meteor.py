@@ -512,6 +512,7 @@ class MeteorDecoder:
         self._recorded = False
         self._kept: Spool | None = None     # the pass whose channel's recording was asked for
         self._begun = Output()              # what the next output begins with: a pass ended by ``carry``
+        self._told_busy = False             # what the latest live fields said of ``busy``
 
     def _output(self) -> Output:
         begun, self._begun = self._begun, Output()
@@ -551,7 +552,7 @@ class MeteorDecoder:
             if up is not None:
                 self._spool.highest_deg = max(self._spool.highest_deg or -90.0, up[1])
         self._give(output)
-        if self._spool is None and not self._decoding.busy and not output.messages and output.record is None:
+        if not self._busy and not self._told_busy and not output.messages and output.record is None:
             raise Waiting(self._waiting_text())
         output.live = Live(self._live(), None)
         return output
@@ -560,7 +561,7 @@ class MeteorDecoder:
         """While no block comes (``core.Decoder``): the pass being recorded
         ends at its set and the images decoded are given all the same; no
         pass begins."""
-        if self._spool is None and self._kept is None and not self._decoding.busy:
+        if not self._busy and not self._told_busy and self._kept is None:
             return None
         output = self._output()
         self._signal = {}
@@ -763,8 +764,15 @@ class MeteorDecoder:
             return f"no pass within {PASSES_HOURS:.0f} hours"
         return f"next pass: {upcoming[0]} at {time.strftime('%H:%M', time.gmtime(upcoming[1]))} UTC"
 
+    @property
+    def _busy(self) -> bool:
+        """Whether a pass is being recorded or decoded, or its image not
+        given yet."""
+        return self._spool is not None or self._decoding.busy
+
     def _live(self) -> dict[str, Any]:
-        fields: dict[str, Any] = {**self._signal}
+        self._told_busy = self._busy        # told once more when it ends: a pass's receiver closes on it (host.py)
+        fields: dict[str, Any] = {**self._signal, "busy": self._told_busy}
         if self._spool is not None:
             fields.update({"state": "recording", "satellite": self._spool.satellite,
                            "recorded_s": round(self._spool.seconds, 1), "short": self._spool.short,
