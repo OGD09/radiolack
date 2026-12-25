@@ -5800,6 +5800,16 @@ far, each measured on the test modulators' transmissions:
   messages as, made the decoder again and lost the page, the fragments
   and the groups being received, which no setting changes: the next
   decoder takes the receivers from the one before it (`carry`).
+- **What Only these addresses leaves on the screen** (PAGERS-13). It
+  dropped the others' pages as they were decoded, but those received
+  before stayed shown, and went to any device that opened the tab, up to
+  a thousand messages. As the owner decided on 2026-12-25, new settings
+  now take them away at once, addresses and counts included, from every
+  interface, whether the plugin runs, waits or stopped by itself
+  (`Plugin.still_shown`, `Results.withdraw`, the results sent again with
+  `reset`); a group's FLEX message keeps the capcodes that remain. A
+  filter widened or emptied takes nothing away. A saved journal's file
+  keeps what it holds, as do the programs that read the outputs.
 - **FLEX's empty messages and checksums** (PAGERS-03, PAGERS-05). A vector that gives an alphanumeric message
   no word stopped the plugin (IndexError), and an idle block's words, all
   0 and all 1, both valid codewords, read as one after a loss. Such a

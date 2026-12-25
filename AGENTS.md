@@ -703,7 +703,9 @@ the history under the tag `v0.1.0`.
   block read from a recording marked (`Block.recorded`), its channel's
   recording asked for by the decoder itself (`Output.record`,
   `PluginRun.record_asked`), the counts of ADS-B, APRS, ISM, AIS and the
-  pagers, whose receivers go on too, its image being received cleared, one that may
+  pagers, whose receivers go on too, its image being received cleared, what new settings no longer show
+  taken out of its results, from every interface (`Plugin.still_shown`,
+  `Results.withdraw`), one that may
   reserve its receiver waiting while it does not
   hold it and its frequency lies outside the span, a channel's filter in its thread, the
   blocks of an input no longer chosen left out, a plugin without input
@@ -1164,7 +1166,8 @@ the history under the tag `v0.1.0`.
   alphanumeric message's control characters written by their names
   (`shown`); Only these addresses, a text setting of addresses and
   ranges written alike (`address_ranges`, `addresses_text`), the others'
-  pages dropped where they are decoded; an entity per address, its
+  pages dropped where they are decoded, and those shown before taken out
+  (`still_shown`); an entity per address, its
   latest page and count, kept an hour, as many as the results keep, named by its address
   (`NAME_KEY_FIELD`), a message per page (`says`), shown as Messages |
   Addresses, the messages first (`journal_name`); its saved journal

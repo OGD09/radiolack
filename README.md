@@ -2911,7 +2911,10 @@ keeps the addresses and ranges listed, separated by commas, such as
 `1000003, 1000010-1000020`, POCSAG's addresses and FLEX's capcodes
 alike: a page to another address is dropped where it is decoded, a
 group's FLEX message kept for its capcodes listed alone, and shows nowhere, neither in a saved journal nor in an
-output. **Save**, under Messages, saves the pages into the recordings
+output. Set while pages show, it also takes those to the other
+addresses off the screen, with their counts, in every interface; one
+widened or emptied takes nothing away and brings nothing back. What a
+saved journal's file already holds stays there. **Save**, under Messages, saves the pages into the recordings
 folder as multimon-ng's lines, each led by its time in UTC,
 `2026-12-17_14-30-00Z_pagers.txt`, so that pager programs such as
 PagerMon and BOSWatch read them once the time is cut:

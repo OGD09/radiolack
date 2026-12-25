@@ -698,6 +698,87 @@ class ChannelReservationTest(unittest.IsolatedAsyncioTestCase):
     def ism(self) -> dict:
         return plugin_entry(self.radio.plugins_state(), "ism")
 
+    async def test_a_narrower_filter_takes_the_other_pages_from_every_interface(self):
+        # Pagers' Only these addresses, while it waits, its channel outside the span, as once stopped by itself.
+        self.enterContext(mock.patch("radiolack.plugins.host.RESULTS_INTERVAL_S", INTERVAL_S))
+        followers = [self.engine.subscribe(), self.engine.subscribe()]
+        self.radio.configure_plugin({"id": "pagers", "run": True, "settings": {"listen": "channel",
+                                                                               "frequency_hz": 868_300_000}})
+        for follower in followers:
+            self.radio.configure_plugin({"results": ["pagers"]}, follower)
+        run = self.radio._plugins._runs["pagers"]
+
+        def page(address: str) -> dict:
+            return {"address": address, "message": "TEST", "says": f"{address}, FLEX 1600/2, alphanumeric: TEST"}
+        run.results.add(core.Output(
+            entities={"1000003": page("1000003"), "FLEX 1200004": page("1200004"), "FLEX 1200005": page("1200005")},
+            messages=[page("1000003"), page("1200004, 1200005")]), time.time())
+        for follower in followers:
+            await results_where(follower, lambda message: len(message["messages"]) == 2)
+
+        def narrow(only: str) -> None:
+            self.radio.configure_plugin({"id": "pagers", "settings": {"only": only}})
+        narrow("1000003, 1200005")
+        for follower in followers:
+            left = await results_where(follower, lambda message: message["reset"])
+            self.assertEqual([entity["key"] for entity in left["entities"]], ["1000003", "FLEX 1200005"])
+            self.assertEqual([each["fields"]["says"] for each in left["messages"]],
+                             ["1000003, FLEX 1600/2, alphanumeric: TEST", "1200005, FLEX 1600/2, alphanumeric: TEST"])
+        # Widened, or emptied, it takes nothing away, and what comes next adds to what is shown.
+        narrow("1000003, 1200000-1200009")
+        narrow("")
+        run.results.add(core.Output(messages=[page("1000014")]), time.time())
+        for follower in followers:
+            more = await results_where(follower, lambda message: message["messages"])
+            self.assertEqual((more["reset"], [each["fields"]["address"] for each in more["messages"]]),
+                             (False, ["1000014"]))
+        run.stop()
+        run._set_state("stopped", "OSError")
+        narrow("1000014")
+        left = await results_where(followers[0], lambda message: message["reset"])
+        self.assertEqual(([entity["key"] for entity in left["entities"]],
+                          [each["fields"]["address"] for each in left["messages"]]), ([], ["1000014"]))
+        # One that opens the tab later has what is left alone.
+        self.radio.configure_plugin({"results": ["pagers"]}, late := self.engine.subscribe())
+        self.assertEqual([each["fields"]["address"] for each in of_type(waiting(late), "plugin_results")[-1]["messages"]],
+                         ["1000014"])
+
+    async def test_the_pages_taken_away_leave_a_client_behind_and_touch_no_other_plugin(self):
+        self.enterContext(mock.patch("radiolack.plugins.host.RESULTS_INTERVAL_S", INTERVAL_S))
+        behind = self.engine.subscribe()
+        self.engine.configure_entity_names({"plugin": "pagers", "key": "1000014", "name": "Test pager"})
+        for plugin_id in ("pagers", "ais"):
+            self.radio.configure_plugin({"id": plugin_id, "run": True})
+        self.radio.configure_plugin({"results": ["pagers", "ais"]}, behind)
+        runs = self.radio._plugins._runs
+
+        def add(plugin_id: str, address: str) -> None:
+            fields = {"address": address, "says": f"{address}, POCSAG 1200, function 3, alphanumeric: TEST"}
+            runs[plugin_id].results.add(core.Output(entities={address: fields}, messages=[fields]), time.time())
+        for plugin_id in ("pagers", "ais"):
+            add(plugin_id, "1000003")
+            add(plugin_id, "1000014")
+        await results_where(behind, lambda message: message["id"] == "ais" and len(message["messages"]) == 2)
+        waiting(behind)
+        # Unread: a page that waits to go out, the filter, then a page kept, merge into what is left.
+        add("pagers", "1000014")
+        add("ais", "1000014")
+        await asyncio.sleep(INTERVAL_S * 4)
+        self.radio.configure_plugin({"id": "pagers", "settings": {"only": "1000003"}})
+        await asyncio.sleep(INTERVAL_S * 4)
+        add("pagers", "1000003")
+        await asyncio.sleep(INTERVAL_S * 4)
+        messages = waiting(behind)
+        merged = {message["id"]: message for message in of_type(messages, "plugin_results")}
+        self.assertTrue(merged["pagers"]["reset"])
+        self.assertEqual([entity["key"] for entity in merged["pagers"]["entities"]], ["1000003"])
+        self.assertEqual([each["fields"]["address"] for each in merged["pagers"]["messages"]], ["1000003"] * 2)
+        self.assertEqual((merged["ais"]["reset"], [entity["key"] for entity in merged["ais"]["entities"]],
+                          [each["fields"]["address"] for each in merged["ais"]["messages"]]),
+                         (False, ["1000003", "1000014"], ["1000014"]))
+        # The name given to an address no longer shown stays, for when it comes back.
+        self.assertEqual(list(self.engine.entity_names.values()), ["Test pager"])
+
     async def test_reserved_on_its_channel_it_follows_the_band_plan_and_comes_back(self):
         self.engine.configure_band_plan({"plan": "europe"})
         self.radio.configure_plugin({"id": "ism", "reserve": True})

@@ -85,6 +85,7 @@ from collections import OrderedDict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
+from functools import lru_cache
 from typing import Any
 
 import numpy as np
@@ -121,6 +122,7 @@ TEXT = frozenset(map(chr, range(0x20, 0x7F))) | {"\n", "\r"}     # what an alpha
 NUMBERS = frozenset("0123456789 -U")    # what a numeric one holds, U first alone; Table 3's brackets seldom
 
 
+@lru_cache(maxsize=8)       # read for each result shown as new settings come (still_shown)
 def address_ranges(text: str) -> tuple[tuple[int, int], ...]:
     """The addresses that Only these addresses keeps, as ranges from the
     lowest to the highest, none for every address: addresses from 0 to
@@ -141,6 +143,27 @@ def address_ranges(text: str) -> tuple[tuple[int, int], ...]:
             raise ValueError(f"Only these addresses: {int(low)}-{int(high)} runs backwards")
         ranges.append((int(low), int(high)))
     return tuple(ranges)
+
+
+def kept(address: int, only: tuple[tuple[int, int], ...]) -> bool:
+    """Whether Only these addresses, as ``address_ranges`` gives it, keeps
+    a page to ``address``."""
+    return not only or any(low <= address <= high for low, high in only)
+
+
+def still_shown(fields: Mapping[str, Any], settings: Mapping[str, Value]) -> Mapping[str, Any] | None:
+    """What new settings leave of a message or an address shown
+    (``Plugin.still_shown``): itself to an address that Only these
+    addresses keeps, a FLEX group's message with the capcodes kept alone,
+    None for the others."""
+    only = address_ranges(str(settings.get(ONLY.key, ONLY.default)))
+    addresses = str(fields["address"])
+    left = ", ".join(address for address in addresses.split(", ") if kept(int(address), only))
+    if left == addresses:
+        return fields
+    if not left:
+        return None
+    return {**fields, "address": left, "says": left + str(fields["says"]).removeprefix(addresses)}
 
 
 def addresses_text(text: str) -> str:
@@ -328,10 +351,12 @@ class PagersDecoder:
         while the plugin runs (the core's ``Decoder``): its receivers, with
         the page, frame and fragments that they are reading, which no
         setting changes, and its counts, which restart only with the
-        plugin."""
+        plugin, but those of the addresses that Only these addresses no
+        longer keeps."""
         self._receiver, self._flex = previous._receiver, previous._flex
         self._frequency_hz, self._time_s = previous._frequency_hz, previous._time_s
-        self._heard = previous._heard
+        self._heard = OrderedDict((key, counted) for key, counted in previous._heard.items()
+                                  if self._kept(int(key.rpartition(" ")[2])))
         self._dropped_before, self._told = previous._dropped_before, previous._told
 
     @property
@@ -438,7 +463,7 @@ class PagersDecoder:
 
     def _kept(self, address: int) -> bool:
         """Whether Only these addresses keeps a page to ``address``."""
-        return not self._only or any(low <= address <= high for low, high in self._only)
+        return kept(address, self._only)
 
 
 def _channel_at(frequency_hz: float) -> ChannelInput:
@@ -485,7 +510,8 @@ PLUGIN = Plugin(
     id="pagers", name="Pagers", family="private", input="vfo", input_setting=LISTEN.key,
     rates=(pocsag.CHANNEL_RATE_HZ * (1 - RATE_TOLERANCE), pocsag.CHANNEL_RATE_HZ * (1 + RATE_TOLERANCE)),
     make=PagersDecoder, settings=(LISTEN, FREQUENCY, READ_AS, ONLY), channel=_channel, vfo_channel=_vfo_channel,
-    reserve=_reservation, entity_s=ADDRESS_S, entity_names=("address", "addresses"), notes=((PRIVATE, LAW),),
+    reserve=_reservation, still_shown=still_shown, entity_s=ADDRESS_S, entity_names=("address", "addresses"),
+    notes=((PRIVATE, LAW),),
     views=("journal", "table"), journal_name="Messages", names=True, journal="multimon-ng",
     outputs=(LocalOutput("multimonng", "multimon-ng", MULTIMON_PORT, multimon_lines),
              LocalOutput("json", "JSON", JSON_PORT, json_lines)),
