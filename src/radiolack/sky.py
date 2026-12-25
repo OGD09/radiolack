@@ -8,8 +8,10 @@ satellites listed (satellites.py), the shipped ones and the user's, their
 latest orbital elements (elements.py) and the antenna's position
 (position.py). A radio in a process of its own receives its copy
 (``Sky.copy``, ``Sky.from_copy``). The satellites' plugin
-(plugins/satellites.py) reads it in each block's context, and the radio's
-Follow at each of its steps.
+(plugins/satellites.py) and Meteor-M (plugins/meteor.py) read it in each
+block's context, where it names the satellite whose pass holds their
+radio's receiver (``Sky.holding``), and the radio's Follow at each of its
+steps.
 
 ``Tracker`` keeps SGP4's propagators (orbits.py) by element set, one per
 user, as a propagator is not shared across threads.
@@ -34,12 +36,12 @@ with the frequency.
 from __future__ import annotations
 
 import dataclasses
-import math
 from collections.abc import Iterable, Mapping
 from typing import Any
 
 from .elements import Elements, from_saved
 from .orbits import Observer, Pass, PredictionError, Propagator, doppler_hz, propagator
+from .rtltcp import finite_number
 from .satellites import Frequency, Satellite, checked_satellite
 
 # The uses in the order that Follow's default takes them (plugins.md, Follow's downlink).
@@ -54,19 +56,27 @@ NO_ELEMENTS = "it needs the satellites' orbital elements: import a file of them,
 
 class Sky:
     """The satellites, their elements and the antenna's position, as the
-    engine last gave them (module docstring). Never changed once made."""
+    engine last gave them (module docstring), and ``held``, the number of
+    the satellite whose pass holds the receiver, in the one that a radio
+    gives its plugins meanwhile (``holding``). Never changed once made."""
 
     def __init__(self, satellites: Iterable[Satellite] = (), elements: Mapping[int, Elements] | None = None,
-                 position: tuple[float, float] | None = None) -> None:
+                 position: tuple[float, float] | None = None, held: int | None = None) -> None:
         self.satellites = tuple(satellites)
         listed = {satellite.number for satellite in self.satellites}
         self.elements = {number: each for number, each in (elements or {}).items() if number in listed}
         self.position = position
         self.observer = None if position is None else Observer(*position)
+        self.held = held
         self._by_number = {satellite.number: satellite for satellite in self.satellites}
 
     def satellite(self, number: int) -> Satellite | None:
         return self._by_number.get(number)
+
+    def holding(self, number: int) -> Sky:
+        """This sky while a pass of the satellite ``number`` holds the
+        receiver."""
+        return Sky(self.satellites, self.elements, self.position, number)
 
     def needs(self) -> str | None:
         """What the predictions need that the sky lacks, or None."""
@@ -200,11 +210,10 @@ class Followed:
 
 def checked_offset(value: object) -> float:
     """An offset that the user adds during Follow; raises ValueError."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-        raise ValueError("Follow's offset is a number of Hz")
-    if abs(value) > MAX_OFFSET_HZ:
+    offset_hz = finite_number(value, "Follow's offset")
+    if abs(offset_hz) > MAX_OFFSET_HZ:
         raise ValueError(f"Follow's offset lies within ±{MAX_OFFSET_HZ / 1e3:g} kHz")
-    return float(round(value))
+    return float(round(offset_hz))
 
 
 def default_downlink(found: tuple[Frequency, ...]) -> Frequency:

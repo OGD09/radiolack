@@ -248,18 +248,14 @@ class SavedTest(unittest.TestCase):
                          Auto(5, RECEIVER, skipped=(9000.0,), added=(2000.0,)))
 
 
-class FakeSource:
-    def __init__(self, key: str) -> None:
-        self.settings_key = key
-
-
 class FakeRadio:
     """A radio as the scheduler sees it: the pass it holds, the passes
     taken and given back, and a refusal when asked."""
 
     def __init__(self, radio_id: int, key: str = RECEIVER) -> None:
         self.id = radio_id
-        self.source = FakeSource(key)
+        self.settings_key = key
+        self.may: tuple[str, ...] = ()  # the receivers that it may read, until it tells which
         self.held: dict[str, Any] | None = None
         self.taken: list[dict[str, Any]] = []
         self.ended = 0
@@ -273,6 +269,9 @@ class FakeRadio:
         return {"id": self.id, "plugins": self.plugins, "pass": None if held is None else {
             "number": held["number"], "name": held["name"], "rise_s": held["rise_s"], "set_s": held["set_s"],
             "by_hand": self.by_hand}}
+
+    def may_read(self, receiver: str) -> bool:
+        return receiver in self.may
 
     def take_pass(self, described: dict[str, Any]) -> None:
         if self.refusal is not None:
@@ -424,6 +423,8 @@ class SchedulerTest(unittest.IsolatedAsyncioTestCase):
             await self.configure({"pass": {"number": satellite_sky.NUMBER, "rise_s": first["rise_s"], "on": on}})
             await self.at(first["rise_s"] + second)
             self.assertEqual(self.described(satellite_sky.NUMBER)["state"], state)
+        self.radios[0].settings_key = ANOTHER       # whichever receiver its radio turns out to read
+        self.scheduler.receiver_learnt(self.radios[0], "soapy driver=hackrf")
         self.assertEqual(self.radios[0].ended, 0)
 
     async def test_a_pass_skipped_for_an_overlap_stays_skipped_once_the_other_has_set(self):
@@ -505,12 +506,65 @@ class SchedulerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((self.described(satellite_sky.NUMBER)["state"], self.numbers(1)),
                          ("scheduled", [satellite_sky.NUMBER]))
 
-    async def test_a_radio_that_learns_which_receiver_it_reads_keeps_its_pass(self):
+    async def test_the_satellites_follow_the_receiver_that_a_radio_learns(self):
+        self.radios = [FakeRadio(1, "soapy driver=hackrf"), FakeRadio(2)]
         first = await self.ticked()
+        await self.configure({"auto": {"number": OTHER, "radio": 2}})
         await self.at(first["rise_s"] + 10)
-        self.radios[0].source.settings_key = "soapy hackrf 0123"
+        changes, saves = self.changes, self.saves
+        self.radios[0].settings_key = "soapy hackrf 0123"
+        self.scheduler.receiver_learnt(self.radios[0], "soapy driver=hackrf")
+        self.assertEqual((self.changes, self.saves), (changes + 1, saves + 1))
+        self.assertEqual([auto["receiver"] for auto in self.scheduler.stored()["auto"]],
+                         ["soapy hackrf 0123", RECEIVER])
         await self.at(first["rise_s"] + 11)
-        self.assertEqual((self.radios[0].ended, len(self.radios[0].taken)), (0, 1))
+        self.assertEqual((self.radios[0].ended, self.numbers()), (0, [satellite_sky.NUMBER]))
+        self.assertEqual((self.described(satellite_sky.NUMBER)["state"], self.described(satellite_sky.NUMBER)["radio"]),
+                         ("scheduled", 1))
+        # Nothing is ticked under the key of one learnt since: nothing to save.
+        self.scheduler.receiver_learnt(self.radios[0], "soapy driver=hackrf")
+        self.assertEqual(self.saves, saves + 1)
+
+    async def test_a_radio_that_does_not_tell_its_receiver_yet_takes_the_pass_when_alone(self):
+        for others, radio, taken in ((0, 1, [satellite_sky.NUMBER]), (1, None, [])):
+            with self.subTest(others=others):
+                self.begin()
+                first = await self.ticked()
+                self.radios[:] = [FakeRadio(1 + each, f"soapy driver=hackrf,index={each}")
+                                  for each in range(1 + others)]
+                for each in self.radios:
+                    each.may = (RECEIVER,)
+                self.assertEqual(self.scheduler.state()["auto"][0]["radio"], radio)
+                await self.at(first["rise_s"] + 1)
+                await self.at(first["rise_s"] + 2)
+                self.assertEqual(self.numbers(), taken)
+                self.assertEqual(self.described(satellite_sky.NUMBER)["why"], None if taken else "receiver")
+                # Another receiver plugged in meanwhile leaves it the pass under way.
+                self.radios[0].may = ()
+                await self.at(first["rise_s"] + 3)
+                self.assertEqual(self.radios[0].ended, 0)
+
+    async def test_a_pass_taken_by_a_radio_that_reads_another_receiver_goes_to_the_one_that_does(self):
+        for reader in (False, True):
+            with self.subTest(reader=reader):
+                self.begin()
+                first = await self.ticked()
+                self.radios[:] = [FakeRadio(1, "soapy driver=hackrf")]
+                self.radios[0].may = (RECEIVER,)
+                await self.at(first["rise_s"] + 1)
+                self.assertEqual(self.numbers(), [satellite_sky.NUMBER])
+                self.radios[0].may, self.radios[0].settings_key = (), ANOTHER
+                if reader:
+                    self.radios.append(FakeRadio(2))
+                self.scheduler.receiver_learnt(self.radios[0], "soapy driver=hackrf")
+                self.assertEqual((self.radios[0].held, self.radios[0].ended), (None, 1))
+                await self.at(first["rise_s"] + 2)
+                self.assertEqual((self.radios[0].ended, len(self.radios[0].taken)), (1, 1))
+                described = self.described(satellite_sky.NUMBER)
+                if reader:
+                    self.assertEqual((described["state"], self.numbers(1)), ("scheduled", [satellite_sky.NUMBER]))
+                else:
+                    self.assertEqual((described["state"], described["why"]), ("skipped", "receiver"))
 
     async def test_a_pass_goes_on_past_the_search_for_its_rise(self):
         first = await self.ticked()
@@ -614,6 +668,38 @@ class SchedulerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((described["state"], described["why"], described["refused"]),
                          ("skipped", "refused", "this receiver does not tune"))
 
+    async def test_a_radio_that_refuses_a_moment_later_from_its_process_skips_the_pass_too(self):
+        first, other = await self.both()
+        await self.at(first["rise_s"] + 1)
+        [given], changes = self.radios[0].taken, self.changes
+        self.radios[0].held = None
+        with captured_log() as log:
+            self.scheduler.refused(self.radios[0], given, "the receiver tunes from 24 to 1766 MHz")
+            self.scheduler.refused(self.radios[0], given, "said again")
+        self.assertRegex(log.output[0], "is skipped: the receiver tunes from 24 to 1766 MHz$")
+        self.assertEqual((len(log.output), log.reported, self.changes), (1, [], changes + 1))
+        described = self.described(satellite_sky.NUMBER)
+        self.assertEqual((described["state"], described["why"], described["refused"]),
+                         ("skipped", "refused", "the receiver tunes from 24 to 1766 MHz"))
+        # Its receiver is free for the next.
+        self.assertEqual(self.described(OTHER)["state"], "scheduled")
+        await self.at(other["rise_s"] + 1)
+        self.assertEqual(self.numbers(), [satellite_sky.NUMBER, OTHER])
+
+    async def test_a_refusal_that_comes_too_late_changes_nothing(self):
+        self.radios.append(FakeRadio(2, ANOTHER))
+        first = await self.ticked()
+        await self.at(first["rise_s"] + 1)
+        [given] = self.radios[0].taken
+        with captured_log() as log:
+            self.scheduler.refused(self.radios[1], given, "of another receiver")
+            self.assertEqual(self.described(satellite_sky.NUMBER)["state"], "scheduled")
+            await self.configure({"pass": {"number": satellite_sky.NUMBER, "rise_s": first["rise_s"], "on": False}})
+            self.scheduler.refused(self.radios[0], given, "skipped meanwhile")
+            await self.configure({"untick": satellite_sky.NUMBER})
+            self.scheduler.refused(self.radios[0], given, "unticked meanwhile")
+        self.assertEqual(log.output, [])
+
     async def test_a_tick_that_fails_is_logged_alone_and_the_next_one_comes(self):
         with mock.patch.object(self.scheduler, "tick", side_effect=RuntimeError("a test")), captured_log() as log:
             self.scheduler._tick()
@@ -643,10 +729,12 @@ class SchedulerTest(unittest.IsolatedAsyncioTestCase):
                 ({"auto": {"number": OTHER}}, "name it"),
                 ({"auto": {"number": OTHER, "radio": 9}}, "no such receiver"),
                 ({"auto": {"number": satellite_sky.NUMBER, "min_elevation_deg": 85}}, "minimum elevation"),
+                ({"auto": {"number": satellite_sky.NUMBER, "min_elevation_deg": 10 ** 400}}, "minimum elevation"),
                 ({"auto": {"number": satellite_sky.NUMBER, "frequency_hz": 100}}, "on that frequency"),
                 ({"auto": {"number": satellite_sky.NUMBER, "record_audio": 1}}, "true or false"),
                 ({"untick": OTHER}, "not received automatically"),
                 ({"pass": {"number": satellite_sky.NUMBER, "rise_s": 1.0, "on": False}}, "no pass"),
+                ({"pass": {"number": satellite_sky.NUMBER, "rise_s": 10 ** 400, "on": False}}, "a pass's rise"),
                 ({"pass": {"number": satellite_sky.NUMBER, "rise_s": 1.0}}, "number and rise"),
                 ({"pass": {"number": satellite_sky.NUMBER, "rise_s": self.now, "on": "no"}}, "true or false")):
             with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, why):

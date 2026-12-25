@@ -2970,8 +2970,9 @@ of its own, about half the pass's length on one core, showing its
 progress; a pass that comes meanwhile is recorded, then decoded in turn.
 A pass whose receiver leaves earlier, given back or unplugged, is decoded
 at its set from what was recorded. Between passes it waits,
-naming the next rise in UTC. Of two satellites up at once, it keeps to
-the first that rose until its set. Its **Rate**, Automatic, 72k or 80k,
+naming the next rise in UTC. Of two satellites up at once, it records
+the one whose pass holds the receiver, or, from the span, keeps to the
+first that rose until its set. Its **Rate**, Automatic, 72k or 80k,
 is the satellite's: Automatic reads the 30 s of the pass where its
 signal shows the most.
 Each pass decoded is one image of several views: its colour composite,
@@ -3310,16 +3311,26 @@ the receiver and the VFO come
 back where they were, with its mode and filter, and Meteor-M's Downlink
 with them; a decoder that the pass
 started runs on, holding
-no receiver. Any pass may be skipped, or one below the minimum
+no receiver. While no interface is open, Radiolack then closes the
+receiver once Meteor-M decoded the pass and saved its image, unless a
+scan, a recording or a decoder that you started uses it; the next pass
+opens it again, and an interface that you open later finds the image in
+Meteor-M's tab. Any pass may be skipped, or one below the minimum
 scheduled, from any interface, remote devices included. Of two passes
 that overlap on one receiver, the first to rise keeps it, and the
 other is skipped, its end included, unless you schedule it: the
-receiver then takes it once the first has set. A pass whose receiver is not there
-at its rise, or does not tune to it, is skipped too and stops nothing.
-Radiolack's output says each pass skipped so. The satellites
+receiver then takes it once the first has set. A pass whose receiver was
+removed by its rise, or does not tune to it, is skipped too and stops
+nothing. Radiolack's output says each pass skipped so. A receiver
+unplugged at the rise keeps its pass, as it may come back: if it gave
+nothing until the set, Radiolack's output and Meteor-M's journal say so.
+The satellites
 ticked are saved with the settings, each with its receiver, and need
 the satellites' orbital elements and the antenna's position, which
-CelesTrak's option fetches while one is ticked too.
+CelesTrak's option fetches while one is ticked too. An RTL-SDR chosen by
+its serial number in the Receivers menu needs that number in the command
+that starts Radiolack too, as the service's (`--rtl-sdr 00000001`):
+`--rtl-sdr` alone opens the first receiver, which is not the one ticked.
 
 In the satellites' tab, **Auto** on a satellite's row receives it
 automatically on the receiver shown; unticked, it is no longer. The

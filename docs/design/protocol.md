@@ -1159,9 +1159,9 @@ preferences apart from this computer's.
     | Field | Meaning |
     | --- | --- |
     | `notice_s` | How long before a rise every interface that shows its receiver says so: 60. |
-    | `auto` | The satellites received automatically, 20 at most: `number` and `name`, its catalogue number and name, the name null once it is no longer listed; `radio`, the `id` of the radio that reads its receiver, null while none does; `min_elevation_deg`, from 0 to 80, 20 by default, which a pass's highest point reaches to be scheduled; `frequency_hz`, the downlink that its passes take, null for the default: the first by its use (the `follow` message's), or, for an imaging satellite, the first of its LRPT downlinks that Meteor-M receives (2026-12-24, without a new version: an older engine lets none be chosen for it, and always gives null); `record_audio`, whether its passes record the VFO's audio, always false for an imaging satellite; `imaging`, whether it sends LRPT, its passes then Meteor-M's; and `problem`, why it has no passes, such as the antenna's position or its elements missing, or null. |
+    | `auto` | The satellites received automatically, 20 at most: `number` and `name`, its catalogue number and name, the name null once it is no longer listed; `radio`, the `id` of the radio that reads its receiver, or of the one that may, when it is alone, a SoapySDR device of that driver given without its serial number, which it tells once open, null while none does; `min_elevation_deg`, from 0 to 80, 20 by default, which a pass's highest point reaches to be scheduled; `frequency_hz`, the downlink that its passes take, null for the default: the first by its use (the `follow` message's), or, for an imaging satellite, the first of its LRPT downlinks that Meteor-M receives (2026-12-24, without a new version: an older engine lets none be chosen for it, and always gives null); `record_audio`, whether its passes record the VFO's audio, always false for an imaging satellite; `imaging`, whether it sends LRPT, its passes then Meteor-M's; and `problem`, why it has no passes, such as the antenna's position or its elements missing, or null. |
     | `passes` | The passes of those satellites that set after now and rise within 24 hours, above the horizon from `rise_s` to `set_s`, by rise, each with `highest_s` and `highest_deg`, its highest point, and its azimuths at its rise and set, in degrees from north, `imaging`, `frequency_hz` and `record_audio` as its satellite's, `takes_s`, when it takes its receiver: its rise, or, for one scheduled by hand that overlaps another, that one's set (2026-12-24, without a new version: an older engine gives none, the rise standing for it), `added` when scheduled by hand alone, below the minimum or over such an overlap, and `noticed`, true within its minute's notice, before `takes_s`. |
-    | `state`, `why` | `scheduled`; `skipped`, `why` saying why: `skipped`, by an interface, `overlap`, as another pass that rises first holds its receiver, `receiver`, its receiver not there at its rise, or `refused`, the radio could not take it, `refused` then saying why in a sentence; or `unscheduled`, `why` being `below`, its highest point below the minimum. |
+    | `state`, `why` | `scheduled`; `skipped`, `why` saying why: `skipped`, by an interface, `overlap`, as another pass that rises first holds its receiver, `receiver`, no radio reading its receiver at its rise, or `refused`, the radio could not take it, `refused` then saying why in a sentence; or `unscheduled`, `why` being `below`, its highest point below the minimum. |
 
     A pass takes its receiver from its rise to its set: the radios
     message's `pass` names it, and every refusal to move the receiver
@@ -2599,9 +2599,10 @@ again at the next start unless sources are given (`--rtl-sdr`,
 Each radio after the first runs in a process of its own
 (later-milestones.md, section 5). Nothing changes in the messages, but
 a refusal of a message to such a radio (`source`, `demod`, `scanner`,
-`recording`, `carrier`, `calibration`, `devices` with a choice,
-`rtl_devices` with `choose`) comes as its `error` once that process has
-read it, after messages sent meanwhile. Should that process end unasked,
+`recording`, `carrier`, `calibration`, `plugin`, `follow`, `drm`,
+`devices` with a choice, `rtl_devices` with `choose`) comes as its `error`
+once that process has read it, after messages sent meanwhile, to the
+interface that sent it. Should that process end unasked,
 the radio goes away: the interfaces that showed it receive an `error`
 whose `command` is `radio` and whose message begins "receiver N
 stopped", as the interface calls the radios receivers, then show the

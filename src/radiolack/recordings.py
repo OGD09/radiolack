@@ -123,6 +123,7 @@ import numpy as np
 from . import __version__
 from .demod import MODES
 from .report import is_unreported, unreported
+from .rtltcp import finite_number
 from .store import shown_path, sync_directory
 
 FOLDER_NAME = "recordings"
@@ -150,6 +151,7 @@ DOPPLER_INTERVAL_S = 1.0            # a channel's recording notes the Doppler it
 CHANNEL_DATATYPE = "cf32_le"        # a plugin's channel recorded: its complex64 samples as they come
 READ_BLOCK_S = 0.1                  # a recording that a plugin decodes is read this much at a time
 META_READ_LIMIT_BYTES = 16 * 1024 * 1024    # an I/Q recording's metadata, read whole for a plugin to decode
+SAMPLES_MAX = 2 ** 62               # no file holds more: a capture's first sample beyond it is no sample's
 # Each format's component and full scale, as the sources give them, but rtl_tcp's unsigned bytes.
 _COMPONENTS = {"ci8": (np.dtype(np.int8), 128.0), "ci16_le": (np.dtype("<i2"), 32768.0),
                "ci16_be": (np.dtype(">i2"), 32768.0), "cf32_le": (np.dtype("<f4"), 1.0),
@@ -984,7 +986,8 @@ def _read_meta(text: bytes, started: int) -> tuple[str, float, float | None, lis
     for capture in captures:
         start = capture.get("core:sample_start", 0) if isinstance(capture, dict) else None
         frequency_hz = _positive(capture.get("core:frequency")) if isinstance(capture, dict) else None
-        if isinstance(start, bool) or not isinstance(start, int) or start < 0 or frequency_hz is None:
+        if (isinstance(start, bool) or not isinstance(start, int) or not 0 <= start <= SAMPLES_MAX
+                or frequency_hz is None):
             raise ValueError("each capture of this I/Q recording needs its first sample and frequency")
         if read and start <= read[-1].sample_start:
             raise ValueError("this I/Q recording's captures are out of order")
@@ -1000,10 +1003,11 @@ def _read_meta(text: bytes, started: int) -> tuple[str, float, float | None, lis
 
 def _positive(value: object) -> float | None:
     """``value`` as a finite number above 0, or None."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    try:
+        number = finite_number(value, "it")
+    except ValueError:
         return None
-    number = float(value)
-    return number if math.isfinite(number) and number > 0 else None
+    return number if number > 0 else None
 
 
 def _parsed_time(text: str) -> float | None:
