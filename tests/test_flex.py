@@ -305,6 +305,21 @@ class AssemblyTest(unittest.TestCase):
         self.assertEqual(self.read([self.assignment(1, 0, 8)], [self.to_group("OF OTHERS", 6)],
                                    [self.to_group("FOR ONE", 8)]), [((1,), "FOR ONE")])
 
+    def test_a_message_s_own_check_on_another_encoder_s_messages(self):
+        # The words of Tinyflex's sample frames (github.com/Theldus/tinyflex, tests/, at commit e0496db6, public
+        # domain), an encoder written from FLEX's specification, apart from SPRA193 and from the test transmitter.
+        for name, kind, vector, words in (
+                ("7digit_output", flex.ALPHANUMERIC, 0x1C1D4,
+                 (0x1A94, 0x10647D, 0x825C3, 0x116454, 0x132820, 0x116741, 0xC1D4)),
+                ("9digit_output", flex.ALPHANUMERIC, 0x202DE,
+                 (0x18A9, 0x106402, 0x1265C3, 0x823CE, 0x827D4, 0x116454, 0x1063A0, 0xE2D4)),
+                ("7digit_numeric_output", flex.NUMERIC_STANDARD, 0x1001B2, (0x150C85,)),
+                ("9digit_numeric_output", flex.NUMERIC_STANDARD, 0x642B8, (0x159E24, 0x182468))):
+            with self.subTest(name):
+                self.assertTrue(flex.checksum_ok(vector))
+                self.assertTrue(flex.message_ok(kind, vector, words))
+                self.assertFalse(flex.message_ok(kind, vector, (*words[:-1], words[-1] ^ 1 << 9)))
+
     def test_a_message_whose_own_check_fails_is_dropped_and_counted(self):
         numeric, check = modulator.numeric_words("0123456789")
         entries = [short_entry(1, modulator.ALPHANUMERIC, modulator.alphanumeric_fragments("HELLO")[0]),

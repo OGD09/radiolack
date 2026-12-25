@@ -5785,13 +5785,22 @@ far, each measured on the test modulators' transmissions:
   2.5.1) and a numeric message one of 6 bits (2.2.2), which multimon-ng
   does not read. A message whose check fails, though its codewords pass,
   is dropped whole, as the owner decided on 2026-12-25
-  (`flex.message_ok`). **Not validated on a real signal**: only the FLEX
-  test transmitter, written from the same document, has sent such checks.
-  Were they misread, real messages would go without a word: those dropped
-  are counted since the plugin's start, apart from ordinary losses
-  (`PagersDecoder.refused`), never logged; showing the count in the tab
-  waits for its mock-up. A binary message has a check of 12 bits too
-  (2.3.1), which Radiolack does not read: such messages stay as they were.
+  (`flex.message_ok`). SPRA193 gives no worked example. The sample
+  frames of Tinyflex (github.com/Theldus/tinyflex, public domain, commit
+  e0496db6), an encoder that cites FLEX's own specification, give four,
+  two of them numeric: all pass, and a test holds them. The first
+  reading of the numeric check, without the fold of its sum's two
+  highest bits, fails both. **Not validated on a real signal**: only
+  encoders have sent such checks. Were they misread, real messages would
+  go without a word: those dropped are counted since the plugin's start,
+  apart from ordinary losses (`PagersDecoder.refused`), never logged;
+  showing the count in the tab waits for its mock-up. On 284 frames each
+  cut by a loss, a carrier's jump and the VFO moved, the receiver told
+  of none of them, 8 numeric messages come wrong instead of 271 and 10
+  alphanumeric ones instead of 68; none of 3,051 sent whole is dropped.
+  A binary message has a check of 12 bits too (2.3.1), which Radiolack
+  does not read: such messages stay as they were, 222 wrong on the same
+  frames.
 - **FLEX's groups** (PAGERS-06). Sixteen temporary addresses serve every
   group: kept by address alone, as multimon-ng does, two groups announced
   for two frames became one, and a message sent in another frame took
