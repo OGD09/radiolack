@@ -86,7 +86,7 @@ class JsonTest(unittest.TestCase):
         sent = mesh_packet(made.BUOY, 1, position, via_internet=True)
         found, = objects(read(reader, frame(sent, sync_word=0x2B, spreading=11, bandwidth_hz=250_000.0)))
         self.assertEqual((found["via_mqtt"], found["precision_bits"]), (True, 13))
-        self.assertEqual(found["text"], "Position -46.37327, -123.07661, 0 km/h, 0 m")
+        self.assertEqual(found["text"], "Position -46.37327, -123.07661, within 3.6 km, 0 km/h, 0 m, via the internet")
         # What its key does not read says nothing of a position.
         hidden = mesh_packet(made.BUOY, 2, position, channel="Boats", key=made.MESH_KEY[::-1])
         found, = objects(read(reader, frame(hidden, sync_word=0x2B, spreading=11, bandwidth_hz=250_000.0)))

@@ -97,7 +97,8 @@ export function channelsLine(state, capture, holds) {
 
 /**
  * What an entity is: an APRS station's symbol, a Meshtastic node's number
- * beside its name, or that nothing that it sent was read, a LoRaWAN device's
+ * beside its name, or that nothing that it sent was read, or that all of it
+ * came through the internet (its `heard` field), a LoRaWAN device's
  * address likewise, or that it asked to join, or a raw frame's settings.
  * @param {Record<string, unknown>} fields
  * @returns {string}
@@ -105,7 +106,8 @@ export function channelsLine(state, capture, holds) {
 function whatOf(fields) {
   if (typeof fields.sync_word === 'string') return `SF ${fields.spreading_factor}, ${fields.bandwidth}`;
   if (fields[GROUP_FIELD] === MESHTASTIC) {
-    return fields.encrypted === true ? 'encrypted' : fields.name ? String(fields.address) : '';
+    if (fields.encrypted === true) return 'encrypted';
+    return typeof fields.heard === 'string' ? fields.heard : fields.name ? String(fields.address) : '';
   }
   if (fields[GROUP_FIELD] === LORAWAN) {
     if (typeof fields.counter !== 'number') return 'join request';     // nothing but its join heard

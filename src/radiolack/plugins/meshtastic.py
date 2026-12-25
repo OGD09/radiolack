@@ -45,6 +45,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 
+from .maidenhead import distance_km
+
 SYNC_WORD = 0x2B
 BANDWIDTH_HZ = 250_000.0        # the default preset's, LongFast, and most others'
 HEADER = struct.Struct("<IIIBBBB")
@@ -80,7 +82,12 @@ REPEATS_S = 600.0               # a packet heard again within this long is a rep
 REPEATS_MAX = 5_000
 NAME_BYTES, SHORT_NAME_BYTES = 39, 4            # a node's names, at most, as the firmware bounds them
 WHOLE_BITS = 32                 # a coordinate's: a position that keeps them all is as its node has it
-SHOWN_VALUES = ("speed_km_h", "altitude_m")     # what a position's line names between braces, for the units chosen
+# What a position's line names between braces, for the units chosen.
+SHOWN_VALUES = ("position_within_km", "speed_km_h", "altitude_m")
+WITHIN_LEAST_KM = 0.1           # a position rounded by less is shown as its node sent it
+CELL_BITS_LEAST = 4             # a cell of fewer bits, more than 45° wide, is not drawn
+ROUNDED = ("position_within_km", "geometry")    # what a rounded position alone gives its node
+VIA_THE_INTERNET = "via the internet"
 
 # What a line of text shows as spaces: control characters, line and paragraph separators, and the embeddings, overrides
 # and isolates that would turn the reading order of what follows. Everything else shows as sent, an emoji that this
@@ -340,6 +347,14 @@ def _read_position(payload: bytes) -> Said | None:
     if abs(found["latitude"]) > 90 or abs(found["longitude"]) > 180:
         return None
     said = f"Position {found['latitude']:.5f}, {found['longitude']:.5f}"
+    bits = _bits(fields)
+    if bits is not None and bits < WHOLE_BITS:
+        within_km, corners = _cell([struct.unpack("<i", each)[0] for each in (latitude, longitude)], bits)
+        if within_km >= WITHIN_LEAST_KM:
+            found["position_within_km"] = math.ceil(within_km * 10) / 10
+            said += ", within {position_within_km}"
+            if bits >= CELL_BITS_LEAST:
+                found["geometry"] = [{"kind": "area", "points": corners}]
     speed, course, altitude = _one(fields, 15, VARINT), _one(fields, 16, VARINT), _one(fields, 3, VARINT)
     # In km/h, and the course in 1e-5 degrees, as the firmware's GPS.cpp writes it, whatever mesh.proto says.
     if speed is not None and speed < 2_000:
@@ -353,16 +368,35 @@ def _read_position(payload: bytes) -> Said | None:
     return said, found
 
 
-def precision_bits(message: Message) -> int | None:
+def _bits(fields: Fields) -> int | None:
     """The bits of each coordinate that a position's node kept, 1 to
     ``WHOLE_BITS``: it cuts both to as many, and sends the middle of the
-    cell that is left (PositionPrecision.cpp). None for another message,
-    or a position that does not say."""
+    cell that is left (PositionPrecision.cpp). None where it does not
+    say."""
+    bits = _one(fields, 23, VARINT)
+    return min(bits, WHOLE_BITS) if bits else None
+
+
+def _cell(place: Sequence[int], bits: int) -> tuple[float, list[list[float]]]:
+    """The cell of ``bits`` bits that holds a position sent, its latitude
+    and longitude in 1e-7 degrees: how far from that position the node may
+    be, in km, and its corners, within the coordinates' bounds."""
+    size = 1 << WHOLE_BITS - bits
+    south, west = (value // size * size for value in place)
+    sides = [max(-90.0, south / 1e7), min(90.0, (south + size) / 1e7)]
+    edges = [west / 1e7, (west + size) / 1e7]
+    corners = [(sides[0], edges[0]), (sides[0], edges[1]), (sides[1], edges[1]), (sides[1], edges[0])]
+    far_km = max(distance_km((place[0] / 1e7, place[1] / 1e7), corner) for corner in corners)
+    return far_km, [[latitude, round((longitude + 180) % 360 - 180, 7)] for latitude, longitude in corners]
+
+
+def precision_bits(message: Message) -> int | None:
+    """The bits that a position kept (``_bits``), None for another message
+    or a position without one."""
     fields = parse(message.payload) if message.port == POSITION else None
     if not fields or any(_one(fields, number, FIXED32) is None for number in (1, 2)):
         return None
-    bits = _one(fields, 23, VARINT)
-    return min(bits, WHOLE_BITS) if bits else None
+    return _bits(fields)
 
 
 def _bounded(data: bytes | None, most: int) -> bytes | None:
@@ -453,7 +487,10 @@ class Told(NamedTuple):
 
 
 class Nodes:
-    """The nodes heard, by their number (module docstring)."""
+    """The nodes heard, by their number (module docstring). A node of which
+    every packet came through the internet says so (``heard``), and a
+    position that came so is told and never placed: the antenna did not hear
+    it, and one that it heard stays."""
 
     def __init__(self) -> None:
         self._nodes: dict[int, dict[str, Any]] = {}     # the latest heard last
@@ -478,7 +515,9 @@ class Nodes:
         repeat = (packet.sender, packet.packet_id)
         earlier_s, was_read = self._repeats.pop(repeat, (-math.inf, False))
         self._repeats[repeat] = now_s, was_read
-        node = self._nodes.pop(packet.sender, None) or {"frames": 0}
+        node = self._nodes.pop(packet.sender, None) or {"frames": 0, "heard": VIA_THE_INTERNET}
+        if not packet.via_mqtt:
+            node.pop("heard", None)         # by radio, once at least
         self._heard_s.pop(packet.sender, None)
         self._nodes[packet.sender], self._heard_s[packet.sender] = node, now_s
         for kept, most in ((self._repeats, REPEATS_MAX), (self._nodes, NODES_MAX)):
@@ -510,9 +549,15 @@ class Nodes:
                 says = f"Text to {to}{says.removeprefix('Text')}"
             elif packet.to != BROADCAST:
                 says += f", to {to}"
-            node.update(given)
+            if message.port != POSITION or not packet.via_mqtt:
+                if "latitude" in given:
+                    for key in ROUNDED:
+                        node.pop(key, None)
+                node.update(given)
             node["encrypted"] = False
             node["channel"] = message.channel or "in the clear"
+        if packet.via_mqtt:
+            says += f", {VIA_THE_INTERNET}"
         return Told(dict(node), self._name(packet.sender), says, repeated, message is None,
                     {key: given[key] for key in SHOWN_VALUES if key in given},
                     None if message is None else precision_bits(message))

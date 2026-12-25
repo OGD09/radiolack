@@ -3249,6 +3249,14 @@ packets of the channel that every Meshtastic device starts on: texts,
 names, positions, battery and weather. A packet of another channel, or a
 direct message, stays encrypted; Radiolack never guesses a key. A packet
 that other nodes repeat shows once in the journal, its frames counted.
+Many nodes round their position before they send it, to a cell a few
+kilometres wide, and send its middle: such a node's mark is hollow, its
+card and its journal's lines say how far it may be, "within 1.9 NM" for
+instance, in the unit of distance chosen in Decode, and the map draws the
+cell of the node selected. A node of which every packet came through the
+internet, sent again by a gateway, says "via the internet"; it shows in
+the table and the journal and not on the map, as your antenna did not
+hear where it is.
 
 **LoRaWAN** adds the channels of the networks of connected objects: the
 default ones, such as 868.1, 868.3 and 868.5 MHz in Europe, and the

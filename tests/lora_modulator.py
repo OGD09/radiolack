@@ -411,21 +411,25 @@ def mesh_packet(sender: int, packet_id: int, content: bytes, *, to: int = MESH_A
     return header + content
 
 
-BUOY, BOAT, HIDDEN = 0x0BADF00D, 0x0C0FFEE1, 0x0DEC0DE5      # the nodes' numbers
+BUOY, BOAT, HIDDEN, HARBOUR = 0x0BADF00D, 0x0C0FFEE1, 0x0DEC0DE5, 0x0B5E55ED        # the nodes' numbers
+HARBOUR_NAME = b"Harbour at the far end of the long bays"     # as long as the firmware lets one be
 
 
 def mesh() -> list[Transmission]:
     """A mesh's packets on ``MESH_HZ``, in the order sent, in the default
-    preset: a buoy's name, its position at sea, its battery and a text to
-    all on the default channel, and another node's packet on a channel of
-    its own."""
+    preset: a buoy's name, its position at sea, rounded to 13 bits, its
+    battery and a text to all on the default channel, another node's packet
+    on a channel of its own, and a harbour's name and position, which came
+    through the internet."""
     sent = [mesh_packet(BUOY, 1, mesh_content(4, bytes_field(2, b"Buoy north") + bytes_field(3, b"BN"))),
-            mesh_packet(BUOY, 2, mesh_content(3, mesh_position(-46.35, -123.1, 2))),
+            mesh_packet(BUOY, 2, mesh_content(3, mesh_position(-46.35, -123.1, 2, precision=13))),
             mesh_packet(BUOY, 3, mesh_content(67, fixed_field(1, 0) + bytes_field(2, number_field(1, 81)))),
             mesh_packet(BUOY, 4, mesh_content(1, b"Sea calm, all well")),
-            mesh_packet(BOAT, 5, mesh_content(1, b"Made up"), channel="Boats", key=MESH_KEY)]
+            mesh_packet(BOAT, 5, mesh_content(1, b"Made up"), channel="Boats", key=MESH_KEY),
+            mesh_packet(HARBOUR, 6, mesh_content(4, bytes_field(2, HARBOUR_NAME)), via_internet=True),
+            mesh_packet(HARBOUR, 7, mesh_content(3, mesh_position(-30.2, -110.4, 5)), via_internet=True)]
     return [Transmission(payload, 11, 0.0, 0.0, bandwidth_hz=250_000.0, sync_word=MESH_SYNC_WORD, ppm=ppm,
-                         carrier_hz=MESH_HZ) for payload, ppm in zip(sent, (3.0, 3.0, 3.0, 3.0, -5.0))]
+                         carrier_hz=MESH_HZ) for payload, ppm in zip(sent, (3.0, 3.0, 3.0, 3.0, -5.0, 1.0, 1.0))]
 
 
 WAN_SYNC_WORD, WAN_HZ = 0x34, 868_100_000.0

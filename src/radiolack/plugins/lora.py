@@ -104,6 +104,9 @@ KISS_PORT, JSON_PORT = 8002, 8439
 LOG_EVERY_S = 60.0              # what KISS leaves out, logged at most this often
 
 MESH_SHAPE = "square"           # a node's on the map (web/shapes.js)
+# What a node may no longer have: a rounded position's fields, once it sends a finer one, and that it came through the
+# internet alone, once the antenna hears it.
+MESH_PASSING = (*meshtastic.ROUNDED, "outlined", "heard")
 STATION_S = 3600.0              # a station leaves an hour after its latest frame
 MESSAGES = 1_000
 KEPT_RAW = 1_000                # the raw frames' settings whose counts it keeps, at most
@@ -384,7 +387,7 @@ def kiss_client(radio: int) -> aprs.KissClient:
 def _filled(says: str, values: Mapping[str, Any]) -> str:
     """What a message says, its values between braces written in their own
     units, for a file or a program."""
-    for key, unit in (("speed_km_h", "km/h"), ("altitude_m", "m")):
+    for key, unit in (("speed_km_h", "km/h"), ("altitude_m", "m"), ("position_within_km", "km")):
         if key in values:
             says = says.replace(f"{{{key}}}", f"{values[key]:g} {unit}")
     return says
@@ -562,8 +565,12 @@ class LoraDecoder:
         # The values that the line shows between braces, for an interface to convert, as APRS's.
         fields, name, says, repeated, encrypted, values, precision = self._nodes.read(packet, channels, now_s)
         number = meshtastic.node_name(packet.sender)
-        output.entities[f"{FORMAT_NAMES[MESHTASTIC]} {number}"] = {
+        if "position_within_km" in fields:
+            fields["outlined"] = True
+        key = f"{FORMAT_NAMES[MESHTASTIC]} {number}"
+        output.entities[key] = {
             "address": number, **fields, "family": MESHTASTIC, "colour": MESHTASTIC, "shape": MESH_SHAPE, **heard}
+        output.cleared[key] = [each for each in MESH_PASSING if each not in fields]
         if not repeated:
             output.messages.append({"says": says, "sender": name, **values, "format": FORMAT_NAMES[MESHTASTIC], **heard})
         return {"sender": name, "address": number, "encrypted": encrypted, "repeat": repeated,

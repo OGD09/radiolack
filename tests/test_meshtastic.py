@@ -17,6 +17,7 @@ from radiolack.plugins.core import Block, Output
 from radiolack.plugins.lora import PLUGIN, LoraDecoder
 from radiolack.plugins.lora_phy import Frame
 from radiolack.plugins.lorakeys import LoraKeys
+from radiolack.plugins.maidenhead import distance_km
 from tests import lora_modulator as made
 from tests.lora_modulator import BOAT, BUOY, MESH_KEY, mesh_content, mesh_packet
 from tests.test_plugins_core import Changes, eventually
@@ -229,6 +230,84 @@ class PluginTest(unittest.TestCase):
                                                       (b" ", made.MESH_ALL)))]
         self.assertEqual(texts, ['Text to all: "Sea calm"', 'Text to Buoy north: "Sea calm"', "Text to all, empty"])
 
+    def test_a_rounded_position_says_its_cell_until_a_finer_one(self) -> None:
+        # 13 bits: the cell of 0.0524288° that holds the position, whose middle the node sends, and its furthest corner.
+        decoder = LoraDecoder(500_000.0, settings())
+        key = "Meshtastic !0badf00d"
+
+        def position(number: int, latitude: float, longitude: float, bits: int) -> tuple[Output, dict]:
+            sent = made.mesh_position(latitude, longitude, precision=bits)
+            found = self.read(decoder, mesh_packet(BUOY, number, mesh_content(3, sent)))
+            return found, found.entities[key]
+        found, node = position(1, -46.35, -123.1, 13)
+        south, west, side = -46.399488, -123.1028224, 0.0524288
+        (shape,) = node["geometry"]
+        self.assertEqual(shape["kind"], "area")
+        for corner, wanted in zip(shape["points"], ((south, west), (south, west + side), (south + side, west + side),
+                                                    (south + side, west))):
+            np.testing.assert_allclose(corner, wanted, atol=1e-7)
+        self.assertEqual((node["position_within_km"], node["outlined"]), (3.6, True))
+        self.assertEqual(found.cleared[key], ["heard"])
+        (said,) = found.messages
+        self.assertEqual(said["says"], "Position -46.37327, -123.07661, within {position_within_km}, {speed_km_h}, "
+                                       "{altitude_m}")
+        self.assertEqual(said["position_within_km"], 3.6)
+        # A packet that places nothing keeps the cell; a position as its node has it, or rounded by less than 100 m,
+        # drops it.
+        self.assertIn("geometry", self.read(decoder, mesh_packet(BUOY, 2, TEXT)).entities[key])
+        for number, bits in ((3, 32), (4, 19), (5, 0)):
+            position(10 + number, -46.35, -123.1, 13)
+            found, node = position(number, -46.35, -123.1, bits)
+            self.assertEqual(found.cleared[key], ["position_within_km", "geometry", "outlined", "heard"])
+            self.assertFalse({"position_within_km", "geometry", "outlined"} & set(node))
+            self.assertNotIn("within", found.messages[0]["says"])
+
+    def test_a_cell_keeps_within_the_map_s_bounds(self) -> None:
+        # Every precision, by the antimeridian and near the poles: the core takes what is drawn, a cell of a few bits
+        # is told alone, and the node's true place is never further than what is told.
+        drawn = 0
+        for bits in range(1, 33):
+            for latitude, longitude in ((-46.35, -123.1), (0.01, 179.99), (-88.9, -179.99), (78.2, 0.0), (89.99, 15.0)):
+                sent = meshtastic.Message(3, made.mesh_position(latitude, longitude, precision=bits), None)
+                said = meshtastic.read(sent)[1]
+                if "latitude" not in said:      # the middle of the cell lies beyond the coordinates' bounds
+                    continue
+                away = distance_km((latitude, longitude), (said["latitude"], said["longitude"]))
+                self.assertLessEqual(away, said.get("position_within_km", 0.1))
+                if "geometry" in said:
+                    core.check_geometry(said["geometry"])
+                    drawn += 1
+                self.assertEqual("geometry" in said, "position_within_km" in said and bits >= 4)
+        self.assertGreater(drawn, 40)
+
+    def test_what_came_through_the_internet_is_told_and_not_placed(self) -> None:
+        decoder = LoraDecoder(500_000.0, settings())
+        key, place = "Meshtastic !0badf00d", mesh_content(3, made.mesh_position(-46.35, -123.1, 7, precision=13))
+        name = mesh_content(4, made.bytes_field(2, b"Buoy north"))
+        found = self.read(decoder, mesh_packet(BUOY, 1, place, via_internet=True))
+        self.assertEqual(found.entities[key]["heard"], "via the internet")
+        self.assertFalse({"latitude", "longitude", "position_within_km", "geometry", "outlined", "altitude_m"}
+                         & set(found.entities[key]))
+        self.assertTrue(found.messages[0]["says"].endswith("within {position_within_km}, {speed_km_h}, {altitude_m}, "
+                                                           "via the internet"))
+        found = self.read(decoder, mesh_packet(BUOY, 2, name, via_internet=True))
+        self.assertEqual((found.entities[key]["name"], found.messages[0]["says"]),
+                         ("Buoy north", "Its name: Buoy north, via the internet"))
+        # The same packet by radio places it, told once; nothing that comes through the internet moves it then.
+        found = self.read(decoder, mesh_packet(BUOY, 1, place))
+        self.assertEqual((found.messages, found.cleared[key]), ([], ["heard"]))
+        self.assertEqual((found.entities[key]["latitude"], found.entities[key]["altitude_m"]), (-46.3732736, 7))
+        far = mesh_content(3, made.mesh_position(10.0, 20.0))
+        found = self.read(decoder, mesh_packet(BUOY, 3, far, via_internet=True))
+        node = found.entities[key]
+        self.assertEqual((node["latitude"], node["position_within_km"]), (-46.3732736, 3.6))
+        self.assertNotIn("heard", found.entities[key])
+        self.assertIn("via the internet", found.messages[0]["says"])
+        # What no key reads says so too.
+        hidden = mesh_packet(made.HIDDEN, 1, TEXT, channel="Boats", key=MESH_KEY, via_internet=True)
+        self.assertEqual(self.read(decoder, hidden).messages[0]["says"],
+                         "To all, 3 hops left, encrypted, via the internet")
+
     def test_braces_in_a_text_are_not_its_node_s_values(self) -> None:
         decoder = LoraDecoder(500_000.0, settings())
         self.read(decoder, mesh_packet(BUOY, 1, mesh_content(3, made.mesh_position(-46.35, -123.1, 7, 14))))
@@ -346,10 +425,15 @@ class PluginTest(unittest.TestCase):
             if found is not None:
                 texts += [each["says"] for each in found.messages]
                 nodes.update(found.entities)
-        self.assertEqual(texts, ["Its name: Buoy north, BN", "Position -46.35000, -123.10000, {speed_km_h}, {altitude_m}",
+        self.assertEqual(texts, ["Its name: Buoy north, BN",
+                                 "Position -46.37327, -123.07661, within {position_within_km}, {speed_km_h}, "
+                                 "{altitude_m}",
                                  "Telemetry: battery 81%", 'Text to all: "Sea calm, all well"',
-                                 "To all, 3 hops left, encrypted"])
-        self.assertEqual(sorted(nodes), ["Meshtastic !0badf00d", "Meshtastic !0c0ffee1"])
+                                 "To all, 3 hops left, encrypted",
+                                 f"Its name: {made.HARBOUR_NAME.decode()}, via the internet",
+                                 "Position -30.20000, -110.40000, {speed_km_h}, {altitude_m}, via the internet"])
+        self.assertEqual(sorted(nodes), ["Meshtastic !0b5e55ed", "Meshtastic !0badf00d", "Meshtastic !0c0ffee1"])
+        self.assertEqual([key for key in sorted(nodes) if "latitude" in nodes[key]], ["Meshtastic !0badf00d"])
 
     def test_a_key_replaced_or_removed_while_it_runs_reads_nothing_more(self) -> None:
         typed = {"name": "Boats", "kind": "meshtastic", "key": MESH_KEY.hex()}

@@ -677,6 +677,10 @@ route's waypoints.
   round, so that a shape across the antimeridian goes on past ±180°,
   copied 360° back to show its other part at the map's other edge
   (`map.js`'s `shapeCopies`). The table leaves the field out.
+- **A rounded position's cell** is drawn while its entity is selected
+  alone: one whose `position_within_km` field says how far from its mark
+  it may be, LoRa's Meshtastic nodes (LoRa's audit). Several nodes share a
+  cell, and their areas laid over one another would tell nothing.
 - **The mark selects**, as any entity's, by a press or a finger's tap
   (24 px), and the list that asks which when a tap covers several: a
   shape is never a target of its own, so that a large area never hides
@@ -8521,6 +8525,26 @@ the formats:
   than the latest one's says "counter back from 57". A session completed
   in the block that the plugin decodes as it is stopped is kept. JSON gives
   a join's answer a null `sender` and `address`.
+- **Meshtastic's rounded positions** (LORA-01, the owner's choice on
+  mock-ups, 2026-12-25). A node may cut its latitude and longitude to a few
+  bits and send the middle of the cell that is left, a rectangle, 5.8 km
+  high at 13 bits, and says so (`precision_bits`,
+  PositionPrecision.cpp); it showed as an exact point. Its mark is now
+  hollow (`outlined`), its line and its card say "within", the distance to
+  the cell's furthest corner, rounded up to a tenth of a kilometre, in the
+  unit chosen, and the map draws its cell while it is selected. Under
+  0.1 km nothing is said; a cell of less than 4 bits is told and not drawn.
+- **What came through the internet** (LORA-03, likewise): the header's
+  `via_mqtt`, which a gateway sets, was not read, and such a node, which
+  may be on another continent, showed as if the antenna had heard it there.
+  Its line ends with "via the internet", and a node of which every packet
+  came so says it under What and in its card (`heard`). A position that
+  came so is told and never placed, nor its speed and altitude kept; one
+  heard by radio places the node, and stays.
+- **Meshtastic's names** (LORA-12, likewise) are cut to the bytes that the
+  firmware lets them have, 39 and 4 for the short one, never within a
+  character. LoRa's table and journal cut a long name with an ellipsis; its
+  card shows it whole.
 - **KISS** (LORA-10) leaves out LoRa APRS's packets sent without a CRC,
   counted with those that AX.25 does not carry.
 - **Saved keys that do not read** (LORA-08), of a later version's kind,
