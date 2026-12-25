@@ -5680,7 +5680,7 @@ class BrowserTest(unittest.TestCase):
         self.assertTrue(cell.evaluate("(node) => node.scrollWidth > node.clientWidth"))      # cut, with an ellipsis
         # In sight without scrolling the table, at its least width at least.
         pane, box = page.locator("#pane").bounding_box(), cell.bounding_box()
-        self.assertGreaterEqual(box["width"], 180 if phone else 110)
+        self.assertGreaterEqual(box["width"], (180 if phone else 110) - 0.5)     # Firefox rounds in single precision
         self.assertLessEqual(box["x"] + box["width"], pane["x"] + pane["width"] + 1)
         page.locator("#pane-body table.results .pick").click()
         whole = page.get_by_role("dialog").locator(".map-details .long dd")
