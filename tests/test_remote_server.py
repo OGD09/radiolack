@@ -792,6 +792,7 @@ class UnsentLimitTest(unittest.IsolatedAsyncioTestCase):
         with sending, device:
             transport = mock.Mock(spec=asyncio.WriteTransport)
             transport.get_extra_info.return_value = sending
+            self.enterContext(mock.patch("radiolack.server._IMAGE_AHEAD_LEAST", 4096))     # less than waits unread
             pace = _Pace(transport)
             await asyncio.wait_for(pace.sent(0), 5)
             left = sending.send(bytes(32 * 1024))
