@@ -1,9 +1,11 @@
 """The engine's scheduler (schedule.py): the satellites received
 automatically, their saved form, the passes planned, skipped, added and
 overlapping, and the scheduler on its own clock with stand-in radios: the
-minute's notice, a pass taken and given back, Skip, a receiver missing and
-a radio that refuses, which no problem report says. The radio's part, a pass
-taking a real receiver, is tests/test_scheduled_pass.py's."""
+minute's notice, a pass taken and given back, Skip, the end of a pass that
+overlapped, another receiver chosen on the way, a clock that goes back, a
+receiver missing and a radio that refuses, which no problem report says.
+The radio's part, a pass taking a real receiver, is
+tests/test_scheduled_pass.py's."""
 
 from __future__ import annotations
 
@@ -16,13 +18,14 @@ from unittest import mock
 
 from radiolack import schedule
 from radiolack.satellites import checked_satellite
-from radiolack.schedule import Auto, Scheduler, plan, restored
+from radiolack.schedule import Auto, Outcome, Planned, Scheduler, plan, restored, settled
 from radiolack.sky import Sky, Tracker
 from tests import satellite_sky
 from tests.fakes import captured_log
 from tests.test_satellites_plugin import needs_sgp4
 
 RECEIVER = "rtl_sdr:00000001"
+ANOTHER = "rtl_sdr:00000002"
 OTHER = 900_000_002         # a second fictitious satellite, on the first's orbit two minutes later
 
 
@@ -47,10 +50,10 @@ class PlanTest(unittest.TestCase):
         cls.now_s = cls.highest_s - 1800
         cls.sky = a_sky(cls.highest_s, second=True)
 
-    def planned(self, *autos: Auto, sky: Sky | None = None) -> list[schedule.Planned]:
-        found, problems = plan(list(autos), sky or self.sky, self.now_s, Tracker())
+    def planned(self, *autos: Auto, sky: Sky | None = None, now_s: float | None = None) -> list[Planned]:
+        found, problems = plan(list(autos), sky or self.sky, self.now_s if now_s is None else now_s, Tracker())
         self.assertEqual(problems, {})
-        return found
+        return settled(found, {auto.number: auto for auto in autos}, {})
 
     def test_a_pass_that_reaches_the_minimum_is_scheduled(self):
         found = self.planned(Auto(satellite_sky.NUMBER, RECEIVER))
@@ -70,6 +73,20 @@ class PlanTest(unittest.TestCase):
         below = [each for each in found if each.highest_deg < schedule.MIN_ELEVATION_DEG]
         self.assertTrue(below)
         self.assertTrue(all((each.state, each.why) == ("unscheduled", "below") for each in below))
+
+    def test_a_pass_up_for_longer_than_the_search_goes_back_is_found_whole(self):
+        # As on a high orbit, whose passes last over an hour.
+        auto = Auto(satellite_sky.NUMBER, RECEIVER)
+        first, following = self.planned(auto)[:2]
+        with mock.patch("radiolack.orbits.LOOKBACK_S", 60.0):
+            found = self.planned(auto, now_s=first.set_s - 30)
+        again = found[0]
+        for one, other in ((again.rise_s, first.rise_s), (again.set_s, first.set_s),
+                           (again.highest_s, first.highest_s), (again.rise_azimuth_deg, first.rise_azimuth_deg)):
+            self.assertAlmostEqual(one, other, delta=1)
+        self.assertGreater(again.highest_deg, 89)       # not where the search began, near its set
+        self.assertEqual(again.state, "scheduled")
+        self.assertAlmostEqual(found[1].rise_s, following.rise_s, delta=1)
 
     def test_its_downlink_and_audio_as_ticked(self):
         first = self.planned(Auto(satellite_sky.NUMBER, RECEIVER, frequency_hz=satellite_sky.DOWNLINKS[1],
@@ -105,7 +122,7 @@ class PlanTest(unittest.TestCase):
         self.assertEqual((other.number, other.state, other.why), (OTHER, "skipped", "overlap"))
         self.assertLess(other.rise_s, first.set_s)
         # On another receiver, both.
-        found = self.planned(Auto(OTHER, "rtl_sdr:00000002"), Auto(satellite_sky.NUMBER, RECEIVER))
+        found = self.planned(Auto(OTHER, ANOTHER), Auto(satellite_sky.NUMBER, RECEIVER))
         self.assertEqual([each.state for each in found[:2]], ["scheduled", "scheduled"])
 
     def test_why_a_satellite_has_no_passes(self):
@@ -119,11 +136,71 @@ class PlanTest(unittest.TestCase):
 
     def test_the_schedule_message_names_the_radio_and_the_notice(self):
         first = self.planned(Auto(satellite_sky.NUMBER, RECEIVER))[0]
-        described = first.describe(2, first.rise_s - 30)
+        described = first.describe(2, True)
         self.assertEqual((described["radio"], described["state"], described["noticed"], described["imaging"]),
                          (2, "scheduled", True, False))
-        self.assertFalse(first.describe(None, first.rise_s - 90)["noticed"])
-        self.assertFalse(first.describe(None, first.rise_s + 1)["noticed"])
+        self.assertEqual(described["takes_s"], described["rise_s"])
+        self.assertNotIn("refused", described)
+
+
+def a_pass(number: int, rise_s: float, set_s: float, highest_deg: float = 60.0) -> Planned:
+    """A made-up pass, as ``plan`` finds it."""
+    return Planned(number, f"Satellite {number}", RECEIVER, rise_s, set_s, (rise_s + set_s) / 2, highest_deg,
+                   0.0, 180.0, False, 145_800_000, False, rise_s)
+
+
+class SettledTest(unittest.TestCase):
+    """The passes that ``plan`` found, settled: made-up ones, on one receiver
+    unless told, the second rising before the first sets."""
+
+    FIRST, SECOND, THIRD = a_pass(1, 1000, 1700), a_pass(2, 1300, 1900), a_pass(3, 1800, 2400)
+
+    def settled(self, *autos: Auto, found: tuple[Planned, ...] = (FIRST, SECOND, THIRD),
+                outcomes: dict[tuple[int, float], Outcome] | None = None) -> dict[int, tuple]:
+        """Each pass's state, why, and when it takes its receiver, by satellite."""
+        ticked = {**{number: Auto(number, RECEIVER) for number in (1, 2, 3)}, **{auto.number: auto for auto in autos}}
+        return {each.number: (each.state, each.why, each.takes_s)
+                for each in settled(found, ticked, outcomes or {})}
+
+    def test_the_first_to_rise_keeps_the_receiver(self):
+        self.assertEqual(self.settled(), {1: ("scheduled", None, 1000), 2: ("skipped", "overlap", 1300),
+                                          3: ("scheduled", None, 1800)})
+
+    def test_scheduled_by_hand_the_second_takes_it_once_the_first_has_set(self):
+        # Its rise a few seconds off, as new elements move it; the third then overlaps it.
+        self.assertEqual(self.settled(Auto(2, RECEIVER, added=(1295.0,))),
+                         {1: ("scheduled", None, 1000), 2: ("scheduled", None, 1700),
+                          3: ("skipped", "overlap", 1800)})
+
+    def test_scheduled_by_hand_nothing_is_left_of_one_that_sets_first(self):
+        self.assertEqual(self.settled(Auto(2, RECEIVER, added=(1300.0,)), found=(self.FIRST, a_pass(2, 1300, 1600))),
+                         {1: ("scheduled", None, 1000), 2: ("skipped", "overlap", 1300)})
+
+    def test_scheduled_by_hand_is_said_only_of_what_would_not_be_scheduled(self):
+        def added(found: Planned, *rises: float) -> bool:
+            return settled([self.FIRST, found], {1: Auto(1, RECEIVER), 2: Auto(2, RECEIVER, added=rises)}, {})[1].added
+        self.assertFalse(added(a_pass(2, 1800, 2400), 1800.0))              # scheduled without it
+        self.assertTrue(added(a_pass(2, 1800, 2400, 10.0), 1800.0))         # below the minimum
+        self.assertTrue(added(self.SECOND, 1300.0))                         # once the first has set
+
+    def test_a_receiver_that_did_not_take_its_pass_is_free_for_the_next(self):
+        found = self.settled(outcomes={(1, 1000.0): Outcome(RECEIVER, "refused", "a test")})
+        self.assertEqual(found, {1: ("skipped", "refused", 1000), 2: ("scheduled", None, 1300),
+                                 3: ("skipped", "overlap", 1800)})
+
+    def test_the_pass_that_holds_the_receiver_keeps_it_from_one_that_rose_before(self):
+        # The first's satellite ticked while the second's pass is received.
+        found = self.settled(outcomes={(2, 1300.0): Outcome(RECEIVER)})
+        self.assertEqual((found[1], found[2]), (("skipped", "overlap", 1000), ("scheduled", None, 1300)))
+
+    def test_what_became_of_a_pass_tells_nothing_of_it_on_another_receiver(self):
+        for outcome in (Outcome(RECEIVER), Outcome(RECEIVER, "receiver"), Outcome(RECEIVER, "refused", "a test")):
+            with self.subTest(outcome=outcome):
+                found = self.settled(Auto(1, ANOTHER), outcomes={(1, 1000.0): outcome})
+                self.assertEqual((found[1], found[2]), (("scheduled", None, 1000), ("scheduled", None, 1300)))
+
+    def test_a_pass_unticked_since_it_was_planned_is_left_out(self):
+        self.assertEqual([each.number for each in settled((self.FIRST, self.SECOND), {2: Auto(2, RECEIVER)}, {})], [2])
 
 
 class SavedTest(unittest.TestCase):
@@ -148,7 +225,11 @@ class SavedTest(unittest.TestCase):
         entries = [Auto(number, RECEIVER).stored() for number in range(1, schedule.AUTO_MAX + 5)]
         self.assertEqual(len(restored({"auto": entries})), schedule.AUTO_MAX)
         auto = Auto(5, RECEIVER, skipped=(1000.0, 9000.0), added=(2000.0,))
-        self.assertEqual(auto.forgotten(2000.0 + schedule.KEPT_S + 1), Auto(5, RECEIVER, skipped=(9000.0,)))
+        now_s = 2000.0 + schedule.KEPT_S + 1
+        self.assertEqual(auto.forgotten(now_s), Auto(5, RECEIVER, skipped=(9000.0,)))
+        # But one still up, its rise a few seconds off, and another satellite's tells nothing.
+        self.assertEqual(auto.forgotten(now_s, [(5, 2010.0), (6, 1000.0)]),
+                         Auto(5, RECEIVER, skipped=(9000.0,), added=(2000.0,)))
 
 
 class FakeSource:
@@ -167,6 +248,7 @@ class FakeRadio:
         self.taken: list[dict[str, Any]] = []
         self.ended = 0
         self.refusal: str | None = None
+        self.by_hand = False            # whether a client holds it for the pass
         self.skipped: list[dict[str, Any]] = []
         self.plugins: list[str] = []
 
@@ -174,7 +256,7 @@ class FakeRadio:
         held = self.held
         return {"id": self.id, "plugins": self.plugins, "pass": None if held is None else {
             "number": held["number"], "name": held["name"], "rise_s": held["rise_s"], "set_s": held["set_s"],
-            "by_hand": False}}
+            "by_hand": self.by_hand}}
 
     def take_pass(self, described: dict[str, Any]) -> None:
         if self.refusal is not None:
@@ -199,10 +281,14 @@ class SchedulerTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.highest_s = round(time.time()) + 3600
         self.sky = a_sky(self.highest_s, second=True)
-        self.now = self.highest_s - 1800
-        self.radios = [FakeRadio(1)]
         self.changes = 0
         self.saves = 0
+        self.begin()
+
+    def begin(self) -> None:
+        """A scheduler without any satellite ticked, half an hour before the pass is highest."""
+        self.now = self.highest_s - 1800
+        self.radios = [FakeRadio(1)]
         self.scheduler = Scheduler(None, sky=lambda: self.sky, radios=lambda: self.radios,
                                    on_change=self.changed, on_settings=self.saved, clock=lambda: self.now)
         self.addCleanup(self.scheduler.close)
@@ -227,6 +313,30 @@ class SchedulerTest(unittest.IsolatedAsyncioTestCase):
         await self.configure({"auto": {"number": satellite_sky.NUMBER, "radio": 1, **auto}})
         return next(each for each in self.scheduler.state()["passes"] if each["state"] == "scheduled")
 
+    async def both(self) -> tuple[dict, dict]:
+        """Both satellites ticked on one receiver: the passes of the first,
+        scheduled, and of the other, skipped for the overlap."""
+        await self.ticked()
+        await self.configure({"auto": {"number": OTHER, "radio": 1}})
+        first, other = self.scheduler.state()["passes"][:2]
+        self.assertEqual([(each["number"], each["state"], each["why"]) for each in (first, other)],
+                         [(satellite_sky.NUMBER, "scheduled", None), (OTHER, "skipped", "overlap")])
+        return first, other
+
+    async def at(self, now_s: float) -> None:
+        """The scheduler's tick at ``now_s``, whatever it plans again planned."""
+        self.now = now_s
+        self.scheduler.tick()
+        await self.scheduler.planned_now()
+
+    def numbers(self, radio: int = 0) -> list[int]:
+        """The satellites of the passes that a radio took."""
+        return [each["number"] for each in self.radios[radio].taken]
+
+    def described(self, number: int) -> dict:
+        """The first pass of ``number`` that the schedule gives."""
+        return next(each for each in self.scheduler.state()["passes"] if each["number"] == number)
+
     async def test_a_pass_takes_its_receiver_at_its_rise_and_gives_it_back_at_its_set(self):
         first = await self.ticked()
         self.assertEqual(self.saves, 1)
@@ -235,6 +345,8 @@ class SchedulerTest(unittest.IsolatedAsyncioTestCase):
                                           "min_elevation_deg": 20.0, "frequency_hz": None, "record_audio": False,
                                           "imaging": False, "problem": None}])
         self.assertEqual((first["radio"], first["noticed"]), (1, False))
+        self.now = first["rise_s"] - 61
+        self.assertFalse(self.scheduler.state()["passes"][0]["noticed"])
         # The minute's notice: the clients learn it as it begins.
         self.now = first["rise_s"] - 30
         changes = self.changes
@@ -272,6 +384,175 @@ class SchedulerTest(unittest.IsolatedAsyncioTestCase):
         await self.configure({"pass": {"number": satellite_sky.NUMBER, "rise_s": first["rise_s"], "on": True}})
         self.scheduler.tick()
         self.assertEqual(len(self.radios[0].taken), 2)
+
+    async def test_a_pass_that_its_radio_let_go_is_given_again_once_scheduled_anew(self):
+        first = await self.ticked()
+        again = {"pass": {"number": satellite_sky.NUMBER, "rise_s": first["rise_s"], "on": True}}
+        await self.at(first["rise_s"] + 10)
+        await self.configure(again)
+        await self.at(first["rise_s"] + 11)
+        self.assertEqual((len(self.radios[0].taken), self.radios[0].ended), (1, 0))     # held: nothing to give
+        # Its plugin stopped by the user, for instance: the receiver stays theirs until they say otherwise.
+        self.radios[0].held = None
+        await self.at(first["rise_s"] + 12)
+        self.assertEqual(len(self.radios[0].taken), 1)
+        await self.configure(again)
+        await self.at(first["rise_s"] + 13)
+        self.assertEqual(len(self.radios[0].taken), 2)
+
+    async def test_a_pass_that_a_client_holds_is_skipped_then_scheduled_and_stays_theirs(self):
+        first = await self.ticked()
+        self.radios[0].held, self.radios[0].by_hand = first, True
+        await self.at(first["rise_s"] + 10)
+        for second, on, state in ((11, False, "skipped"), (12, True, "scheduled")):
+            await self.configure({"pass": {"number": satellite_sky.NUMBER, "rise_s": first["rise_s"], "on": on}})
+            await self.at(first["rise_s"] + second)
+            self.assertEqual(self.described(satellite_sky.NUMBER)["state"], state)
+        self.assertEqual(self.radios[0].ended, 0)
+
+    async def test_a_pass_skipped_for_an_overlap_stays_skipped_once_the_other_has_set(self):
+        first, other = await self.both()
+        await self.at(first["rise_s"] + 1)
+        await self.at(other["rise_s"] + 1)
+        await self.at(first["set_s"] + 1)
+        self.assertEqual((self.numbers(), self.radios[0].ended), ([satellite_sky.NUMBER], 1))
+        # Planned again, the first pass gone from the plan: the receiver stays the user's.
+        self.scheduler.changed()
+        await self.scheduler.planned_now()
+        self.scheduler.tick()
+        self.assertEqual(self.numbers(), [satellite_sky.NUMBER])
+        found = self.described(OTHER)
+        self.assertEqual((found["rise_s"], found["state"], found["why"]), (other["rise_s"], "skipped", "overlap"))
+
+    async def test_scheduled_by_hand_the_end_of_a_pass_that_overlaps_is_taken_after_its_minute_s_notice(self):
+        for risen in (False, True):
+            with self.subTest(risen=risen):
+                self.begin()
+                first, other = await self.both()
+                await self.at(first["rise_s"] + 1)
+                if risen:
+                    await self.at(other["rise_s"] + 1)
+                await self.configure({"pass": {"number": OTHER, "rise_s": other["rise_s"], "on": True}})
+                found = self.described(OTHER)
+                self.assertEqual((found["state"], found["added"], found["takes_s"], found["noticed"]),
+                                 ("scheduled", True, first["set_s"], False))
+                await self.at(first["set_s"] - 30)
+                self.assertTrue(self.described(OTHER)["noticed"])
+                self.assertEqual((self.numbers(), self.radios[0].ended), ([satellite_sky.NUMBER], 0))
+                await self.at(first["set_s"] + 0.5)
+                self.assertEqual((self.numbers(), self.radios[0].ended), ([satellite_sky.NUMBER, OTHER], 1))
+                self.assertEqual(self.radios[0].held["number"], OTHER)
+                await self.at(other["set_s"] + 0.5)
+                self.assertEqual(self.radios[0].ended, 2)
+
+    async def test_nothing_is_scheduled_of_a_pass_that_sets_before_the_one_that_holds_its_receiver(self):
+        first, other = await self.both()
+        self.scheduler._found = [dataclasses.replace(each, set_s=first["set_s"] - 60) if each.number == OTHER else each
+                                 for each in self.scheduler._found]
+        before = self.scheduler.stored()
+        with self.assertRaisesRegex(ValueError, "^another pass holds its receiver until after its set$"):
+            self.scheduler.configure({"pass": {"number": OTHER, "rise_s": other["rise_s"], "on": True}}, self.radio)
+        self.assertEqual((self.scheduler.stored(), self.described(OTHER)["why"]), (before, "overlap"))
+
+    async def test_a_receiver_that_refused_its_pass_takes_the_next_one(self):
+        first, other = await self.both()
+        self.radios[0].refusal = "a test"
+        await self.at(first["rise_s"] - 30)
+        self.now = first["rise_s"] + 1
+        self.scheduler.tick()       # at once: nothing was planned again
+        self.radios[0].refusal = None
+        self.assertEqual((self.described(satellite_sky.NUMBER)["why"], self.described(OTHER)["state"]),
+                         ("refused", "scheduled"))
+        await self.at(other["rise_s"] + 1)
+        self.assertEqual(self.numbers(), [OTHER])
+
+    async def test_moved_to_another_receiver_a_pass_goes_on_there(self):
+        self.radios.append(FakeRadio(2, ANOTHER))
+        first = await self.ticked()
+        await self.at(first["rise_s"] + 10)
+        await self.configure({"auto": {"number": satellite_sky.NUMBER, "radio": 2}})
+        self.assertEqual(self.described(satellite_sky.NUMBER)["radio"], 2)
+        await self.at(first["rise_s"] + 11)
+        await self.at(first["rise_s"] + 12)
+        self.assertEqual((self.radios[0].held, self.radios[0].ended), (None, 1))
+        self.assertEqual((self.numbers(0), self.numbers(1), self.radios[1].ended),
+                         ([satellite_sky.NUMBER], [satellite_sky.NUMBER], 0))
+
+    async def test_refused_by_a_receiver_a_pass_is_tried_on_the_one_chosen_next(self):
+        self.radios.append(FakeRadio(2, ANOTHER))
+        self.radios[0].refusal = "a test"
+        first = await self.ticked()
+        await self.at(first["rise_s"] + 10)
+        self.assertEqual(self.described(satellite_sky.NUMBER)["why"], "refused")
+        await self.configure({"auto": {"number": satellite_sky.NUMBER, "radio": 2}})
+        await self.at(first["rise_s"] + 11)
+        self.assertEqual((self.described(satellite_sky.NUMBER)["state"], self.numbers(1)),
+                         ("scheduled", [satellite_sky.NUMBER]))
+
+    async def test_a_radio_that_learns_which_receiver_it_reads_keeps_its_pass(self):
+        first = await self.ticked()
+        await self.at(first["rise_s"] + 10)
+        self.radios[0].source.settings_key = "soapy hackrf 0123"
+        await self.at(first["rise_s"] + 11)
+        self.assertEqual((self.radios[0].ended, len(self.radios[0].taken)), (0, 1))
+
+    async def test_a_pass_goes_on_past_the_search_for_its_rise(self):
+        first = await self.ticked()
+        await self.at(first["rise_s"] + 1)
+        with mock.patch("radiolack.orbits.LOOKBACK_S", 60.0):
+            self.now = first["set_s"] - 60
+            self.scheduler.changed()
+            await self.scheduler.planned_now()
+            self.scheduler.tick()
+        self.assertEqual((self.radios[0].ended, len(self.radios[0].taken)), (0, 1))
+        await self.at(first["set_s"] + 1)
+        self.assertEqual(self.radios[0].ended, 1)
+
+    async def test_the_minimum_raised_then_lowered_during_a_pass_takes_it_again(self):
+        await self.ticked()
+        low = next(each for each in self.scheduler.state()["passes"] if each["state"] == "unscheduled")
+        for minimum_deg, times, held in ((0, 1, True), (20, 1, False), (0, 2, True)):
+            await self.configure({"auto": {"number": satellite_sky.NUMBER, "min_elevation_deg": minimum_deg}})
+            await self.at(max(low["rise_s"], self.now) + 1)
+            self.assertEqual((len(self.radios[0].taken), self.radios[0].held is not None), (times, held))
+
+    async def test_a_pass_that_goes_wrong_is_given_once(self):
+        first = await self.ticked()
+        self.now = first["rise_s"] + 1
+        with mock.patch.object(self.radios[0], "take_pass", side_effect=RuntimeError("a test")) as take:
+            with self.assertRaises(RuntimeError):
+                self.scheduler.tick()
+            self.scheduler.tick()
+        self.assertEqual(take.call_count, 1)
+
+    async def test_the_clock_set_back_plans_at_once(self):
+        first = await self.ticked()
+        self.now = first["set_s"] + 7200
+        self.scheduler.changed()
+        await self.scheduler.planned_now()
+        self.assertGreater(self.described(satellite_sky.NUMBER)["rise_s"], self.now)
+        await self.at(first["rise_s"] - 300)
+        self.assertAlmostEqual(self.described(satellite_sky.NUMBER)["rise_s"], first["rise_s"], delta=1)
+        await self.at(first["rise_s"] + 1)
+        self.assertEqual(self.numbers(), [satellite_sky.NUMBER])
+
+    async def test_a_pass_given_by_a_clock_since_set_back_is_given_again_at_its_rise(self):
+        first = await self.ticked()
+        # Set back past the latest planning or not: 300 s before the rise lies after it here, 3000 s before it.
+        await self.at(first["rise_s"] - 400)
+        self.scheduler.changed()
+        await self.scheduler.planned_now()
+        for count, back_s in ((1, 300), (2, 3000)):
+            with self.subTest(back_s=back_s):
+                await self.at(first["rise_s"] + 10)
+                self.assertEqual((len(self.radios[0].taken), self.radios[0].ended), (count, count - 1))
+                await self.at(first["rise_s"] - back_s)
+                self.assertEqual((len(self.radios[0].taken), self.radios[0].ended), (count, count))
+        await self.at(first["rise_s"] + 1)
+        # A second or so back, as the network's time sets it, changes nothing.
+        await self.at(first["rise_s"] - 1)
+        await self.at(first["rise_s"] + 1)
+        self.assertEqual((len(self.radios[0].taken), self.radios[0].ended), (3, 2))
 
     async def test_unticked_its_pass_gives_the_receiver_back(self):
         first = await self.ticked()

@@ -5,6 +5,7 @@ through the core's own filters."""
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import time
 import unittest
@@ -62,6 +63,10 @@ class ChannelsTest(unittest.TestCase):
     def test_the_free_channel_on_a_known_one_is_that_one(self) -> None:
         self.assertEqual(PLUGIN.channels_for(settings(free_hz=433_775_000), PLAN), (KNOWN,))
         self.assertEqual(len(PLUGIN.channels_for(settings(free_hz=433_775_000, free_bandwidth="250"), PLAN)), 2)
+        # Heard both ways while LoRaWAN is ticked, as the free channel is elsewhere, and counted as LoRaWAN's.
+        self.assertEqual(PLUGIN.channels_for(settings(free_hz=433_775_000, lorawan=True), PLAN),
+                         (dataclasses.replace(KNOWN, cost=1.3),))
+        self.assertEqual(PLUGIN.channels_for(settings(lorawan=True), PLAN), (KNOWN,))
 
     @staticmethod
     def reservation(plan: str = "europe", **settings):
@@ -244,6 +249,12 @@ class PacketTest(unittest.TestCase):
         self.assertEqual([hop.high for hop in packet.path], [True, True, False])
         self.assertEqual(packet.information, b">At: sea")
 
+    def test_reads_addresses_in_small_letters(self) -> None:
+        packet = lora.packet_of(b"q0aaa-7>aplrt1,Wide1-1*:>At sea")
+        assert packet is not None
+        self.assertEqual(packet.tnc2(), "Q0AAA-7>APLRT1,WIDE1-1*:>At sea")
+        self.assertEqual((packet.source.call_sign, packet.source.ssid), ("Q0AAA", 7))
+
     def test_keeps_the_call_signs_that_ax25_cannot_carry(self) -> None:
         for text in ("Q0AAAAAA>APLRT1:>x", "Q0AAA-L4>APLRT1:>x", "Q0AAA-16>APLRT1:>x", "Q0AAA-0>APLRT1:>x"):
             with self.subTest(text=text):
@@ -253,7 +264,7 @@ class PacketTest(unittest.TestCase):
 
     def test_refuses_what_is_no_packet(self) -> None:
         for text in (b"", b"hello", b"Q0AAA>APLRT1", b">APLRT1:x", b"Q0AAA:>x", b"Q0AAA>:x", b"Q0AAA*>APLRT1:x",
-                     b"q0aaa>APLRT1:x", b"Q0AAA>APLRT1,:x", b"Q0AAA>APLRT1," + b",".join([b"W"] * 9) + b":x",
+                     b"Q0AAA>APLRT1,:x", b"Q0AAA>APLRT1," + b",".join([b"W"] * 9) + b":x",
                      b"Q0\xc3\xa9>APLRT1:x", b"Q0AAA >APLRT1:x"):
             with self.subTest(text=text):
                 self.assertIsNone(lora.packet_of(text))
@@ -444,6 +455,16 @@ class DecoderTest(unittest.TestCase):
                 second._listening = dict(second._listening)             # each change apart from the others
                 after = {each: second._listen(each, 250_000.0, 0.1) for each in before}
                 self.assertEqual([each for each in before if after[each] is not before[each]], changed)
+
+    def test_a_network_s_answer_on_the_free_channel_over_a_known_one(self) -> None:
+        answer = lora_modulator.wan_frame(41, b"", None, kind=lora_modulator.DOWNLINK)
+        sent = lora_modulator.Transmission(answer, 9, 0.1, 10.0, sync_word=0x34, inverted=True, with_crc=False)
+        samples = np.concatenate(list(lora_modulator.Scene((sent,), sent.end_s + 0.2, 4, 250_000.0).blocks(8_192)))
+        for given, says in (({"free_hz": int(BAND_HZ)}, ["Downlink 41, no content (no CRC)"]), ({}, [])):
+            with self.subTest(given=given):
+                decoder = LoraDecoder(self.RATE_HZ, settings(lorawan=True, **given))
+                output = decoder.process(Block(samples, 250_000.0, BAND_HZ, 50.0, channel=KNOWN))
+                self.assertEqual([] if output is None else [message["says"] for message in output.messages], says)
 
     def test_a_frame_without_a_crc_that_a_loss_cuts_is_left_out(self) -> None:
         sent = lora_modulator.Transmission(APRS_PREFIX + b"Q0AAA>APLRT1:>At sea", 9, 0.1, 10.0, with_crc=False)

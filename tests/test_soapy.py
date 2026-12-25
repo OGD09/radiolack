@@ -552,6 +552,23 @@ class SourceTest(SourceCase):
                 source.configure({"sample_rate_hz": rate})
         self.assertEqual(device.rate_ranges, ((2e6, 20e6, 0.0),))
 
+    async def test_checks_changes_as_it_would_make_them_and_changes_nothing(self):
+        self.device(frequency_range_hz=(24e6, 1766e6))
+        source = self.source()
+        await self.samples(source)
+        before, told, writes = source.describe(), len(self.history[source]), list(self.soapy.opened[0].events)
+        source.check({"centre_hz": 433e6, "sample_rate_hz": RATE_HZ})
+        for change in ({"centre_hz": 2e9}, {"centre_hz": 433e6, "sample_rate_hz": 3e6}, {"volume": 3}):
+            with self.subTest(change=change):
+                with self.assertRaises(ValueError) as checked:
+                    source.check(change)
+                with self.assertRaises(ValueError) as made:
+                    source.configure(change)
+                self.assertEqual(str(checked.exception), str(made.exception))
+        await self.samples(source)
+        self.assertEqual((source.describe(), len(self.history[source]), self.soapy.opened[0].events),
+                         (before, told, writes))
+
     async def test_sets_the_bandwidth_with_the_rate(self):
         for settings, rate, expected in (({"bandwidths_hz": (600e3, 1.536e6, 5e6)}, 2.4e6, 1.536e6),
                                          ({"bandwidth_ranges": ((200e3, 8e6, 1e3),)}, RATE_HZ, 819e3),
