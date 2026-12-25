@@ -5949,12 +5949,20 @@ far, each measured on the test modulators' transmissions:
   to 10 kHz off gives a wrong page about once in 2,000, as before.
   Steeper edges, 18 kHz with 4 kHz, gave one in 30 at 2400 bauds,
   tone-only pages to addresses never sent, and were set aside for that.
-- **Processor time on the new channel**: not settled. POCSAG and FLEX
-  together, the filter included, took 14.8% of one core, then 11.8%,
-  over the spike's rule of 10%, on a computer loaded to 4 to 8 by other
-  sessions: neither a pass nor a failure, to be measured again on an
-  idle one. Timed turn by turn, the former filter and the new one cost
-  the same, 8.0% and 8.2% under that load.
+- **Processor time on the new channel**, measured again on 2026-12-25
+  on roamer, whose two cores run four threads, at a load of 3 to 4: a
+  Radiolack that received took about a core, SDRplay's service and its
+  window two thirds of one more. POCSAG and FLEX together, the filter
+  included, took 11.0% of one core, the median of five runs of 60 s of
+  FLEX's busy channel (10.2 to 11.2%), over the spike's rule of 10%; the
+  former filter, block by block in turn, 11.5%. The spike's own code,
+  8.5% on 2026-12-18 on the same laptop otherwise idle, was then run in
+  turn with this one: 12.1, 12.8 and 11.7%, where this one took 12.0,
+  12.8 and 11.6%; then, as other tests began, 14.9 and 16.5%, and 15.0
+  and 16.5%. So it is the computer's other work, not the code, that goes
+  beyond the rule, which stands as it was: the code costs what it did
+  when it passed. Its 11.0% are 5.4 for the filter, 3.9 for POCSAG and
+  1.7 for FLEX.
 
 On 400 transmissions drawn at random, of both codes, at every rate and
 mode, each cut by one such event or by none, the former code gave 69
