@@ -140,6 +140,7 @@ import { LINES_SETTING, PASSES_PLUGINS, activity, passView, shownPass } from './
 const PANE_MIN_PX = 320;          // the pane's narrowest, and the spectrum's
 const SATELLITES_WIDE_PX = 520;   // the satellites' table shows the look and the downlink from this width
 const PRESS_HOLD_MS = 3000;       // the longest that a press keeps what it lands on, should its end never come
+const JOURNAL_LINES = 200;        // the latest messages that a journal shows, of the 1,000 that the results keep
 // Where the results and the spectrum show one at a time: a window narrower than 720 px, or a phone on its side.
 const ONE_VIEW = window.matchMedia('(max-width: 719.98px), (pointer: coarse) and (max-height: 500px)');
 const COARSE = window.matchMedia('(pointer: coarse)');
@@ -325,8 +326,9 @@ export class PluginsPane {
   #describing = null;
   /** @type {string[]} */
   #choices = [];            // the entities under a finger, among which the map's foot asks which
-  /** @type {View} */
-  #shows = 'map';           // the view that shows alone: on one view, any; under a map, its table or its journal
+  /** @type {Map<string, View>} */
+  #shows = new Map();       // each plugin's view chosen to show alone, its first until one is: on one view, any;
+                            // under a map, its table or its journal
   /** @type {{key: string, element: HTMLElement} | null} */
   #switch = null;           // the views' switch, made again for another plugin's views
   /** @type {Map<string, HTMLButtonElement>} */
@@ -779,7 +781,8 @@ export class PluginsPane {
     const images = kept ? kept.images : [];
     const chosen = keepChosen(this.#chosen.get(entry.id) ?? null, images);
     this.#chosen.set(entry.id, chosen);
-    const lines = (kept ? kept.messages : []).slice(-200).reverse().map((message) => journalLine(message, this.#units));
+    const lines = (kept ? kept.messages : []).slice(-JOURNAL_LINES).reverse()
+      .map((message) => journalLine(message, this.#units));
     const linesKey = JSON.stringify([entry.id, lines]);
     if (linesKey !== this.#imagesJournal.key) {
       this.#imagesJournal = { key: linesKey, element: this.#journal(lines, entry.id) };
@@ -2356,8 +2359,8 @@ export class PluginsPane {
     }
     // A plugin whose views name its journal first, the pagers': its journal or its table, a switch between them.
     if (!withMap && hasTable && hasJournal && entry.views[0] === 'journal') choices.push('journal', 'table');
-    if (choices.length && !choices.includes(this.#shows)) this.#shows = choices[0];
-    const shows = choices.length ? this.#shows : null;
+    const wanted = this.#shows.get(entry.id);
+    const shows = wanted !== undefined && choices.includes(wanted) ? wanted : choices[0] ?? null;
     // The list under the map, hidden while the map shows alone: its table, as ever, unless its journal shows.
     const list = shows === 'map' ? (hasTable ? 'table' : 'journal') : shows;
     const showsTable = hasTable && (list === null || list === 'table');
@@ -2404,7 +2407,7 @@ export class PluginsPane {
       keyParts.push(this.#sort);
     }
     if (showsJournal) {
-      const lines = (kept ? kept.messages : []).slice(-200).reverse()
+      const lines = (kept ? kept.messages : []).slice(-JOURNAL_LINES).reverse()
         .map((message) => ({ ...journalLine(message, this.#units),
           ...(entry.id === LORA_ID ? lineHead(message) : {}) }));
       keyParts.push(lines);
@@ -3390,8 +3393,8 @@ export class PluginsPane {
       return;
     }
     const shows = /** @type {HTMLElement | null} */ (target.closest('[data-shows]'))?.dataset.shows;
-    if (shows === 'map' || shows === 'table' || shows === 'journal') {
-      this.#shows = shows;
+    if (this.#tab !== null && (shows === 'map' || shows === 'table' || shows === 'journal')) {
+      this.#shows.set(this.#tab, shows);
       this.#drawBody();
       return;
     }
@@ -3426,13 +3429,13 @@ export class PluginsPane {
       if (opener instanceof HTMLElement) this.#openEntityCard(shown, key, opener);
       return;
     }
-    if (row && row.dataset.key && this.#map) {
+    if (row && row.dataset.key && shown && this.#map) {
       const key = row.dataset.key;
       this.#choices = [];
       this.#selected = key;
       // On one view the map comes, with its details at the foot, then centres on it above them.
-      const toMap = ONE_VIEW.matches && this.#shows !== 'map';
-      if (toMap) this.#shows = 'map';
+      const toMap = ONE_VIEW.matches && this.#shows.get(shown.id) !== 'map';
+      if (toMap) this.#shows.set(shown.id, 'map');
       this.#drawBody();
       this.#map.centreOn(key);
       if (toMap) {

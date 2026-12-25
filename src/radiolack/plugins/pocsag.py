@@ -43,7 +43,16 @@ codeword received four bits wrong is never taken for another
 (docs/design/plugins.md, Pagers' spike's result); the code corrects two
 (``MAX_CORRECTIONS``), which the measure tries. A page
 whose codewords do not all pass, or that no address or idle codeword
-ends, is dropped whole, never returned in part.
+ends, is dropped whole, never returned in part, as is one longer than
+``MESSAGE_WORDS_MAX``, a transmitter that no longer stops.
+
+The code does not tell samples lost: it is cyclic, so that half a
+message's codewords, and nine addresses in ten, still pass when read a
+bit late, and all of them when a whole number of codewords is missing,
+their page's text then wrong, or its address. ``Receiver.restart`` tells
+of samples missing before the next: the page being read is dropped, those
+that had arrived whole kept, and the next batch or transmission found by
+its synchronisation codeword.
 """
 
 from __future__ import annotations
@@ -67,6 +76,7 @@ SYNC_ERRORS = 2                 # a synchronisation codeword found alone: bits w
 FOLLOW_ERRORS = 4               # the next batch's, where it should come
 MAX_CORRECTIONS = 2             # the code corrects two bits a codeword, its parity counted
 CORRECTIONS = 1                 # the receiver's, the owner's choice at the spike
+MESSAGE_WORDS_MAX = 2_000       # a page's codewords: 10,000 digits or 5,714 characters, 28 s at 2400 bauds
 CHUNK = 4_096                   # samples taken at a time: each rate keeps two batches and more
 NUMERIC = "0123456789.U -]["    # Table 3, by character value; the spare one (1010) shown as a dot
 FILL = frozenset({0x00, 0x03, 0x04})    # Null, End of Text and End of Transmission, which end a message
@@ -219,6 +229,21 @@ class _Rate:
         self.candidates = 0                         # synchronisation codewords found by the search, for the measure
         self.opened = 0                             # transmissions opened
 
+    def restart(self, last: int) -> list[Page]:
+        """The pages that the codewords arrived up to sample ``last``
+        complete; then forget the samples kept, the transmission followed
+        and the page being read, which the next samples do not follow."""
+        pages: list[Page] = []
+        if self.track is not None:
+            sync, inverted, offset = self.track
+            arrived = (last - sync - (CODEWORD_BITS - 1) * self.n) // (CODEWORD_BITS * self.n)
+            self.read_batch(sync, inverted, offset, min(max(0, arrived), BATCH_CODEWORDS), pages)
+        self.sums = np.zeros(0)
+        self.tail = np.zeros(self.n - 1)
+        self.track = self.open = None
+        self.tentative.clear()
+        return pages
+
     # The samples kept.
 
     def extend(self, steps: np.ndarray, first: int) -> int:
@@ -370,7 +395,7 @@ class _Rate:
         following = sync + BATCH_BITS * self.n
         if following + self.window + (CODEWORD_BITS - 1) * self.n > last:
             return False
-        self.read_batch(sync, inverted, offset, pages)
+        self.read_batch(sync, inverted, offset, BATCH_CODEWORDS, pages)
         found, wrong = self.best(following - self.window, following + self.window, inverted)
         if wrong <= FOLLOW_ERRORS:
             self.track = (found, inverted, self.offset(found))
@@ -380,10 +405,12 @@ class _Rate:
             self.searched = max(self.searched, following)
         return True
 
-    def read_batch(self, sync: int, inverted: bool, offset: float, pages: list[Page]) -> None:
-        values = self.values(sync + CODEWORD_BITS * self.n, BATCH_CODEWORDS * CODEWORD_BITS)
+    def read_batch(self, sync: int, inverted: bool, offset: float, count: int, pages: list[Page]) -> None:
+        """Read the first ``count`` codewords after the synchronisation
+        codeword that starts at sample ``sync``."""
+        values = self.values(sync + CODEWORD_BITS * self.n, count * CODEWORD_BITS)
         bits = (offset - values < 0) if inverted else (offset - values > 0)
-        words = np.packbits(bits.reshape(BATCH_CODEWORDS, CODEWORD_BITS), axis=1).view(">u4").reshape(-1)
+        words = np.packbits(bits.reshape(count, CODEWORD_BITS), axis=1).view(">u4").reshape(-1)
         for place, received in enumerate(words.tolist()):
             start = sync + (place + 1) * CODEWORD_BITS * self.n - (self.n - 1)
             self.codeword(received, place // 2, start, inverted, pages)
@@ -401,6 +428,9 @@ class _Rate:
                 self.open = _Open(start, (word >> 13 & 0x3FFFF) << 3 | frame, word >> 11 & 0x3, count)
             return
         if self.open is not None:
+            if len(self.open.words) == MESSAGE_WORDS_MAX:
+                self.open.failed = True
+                return
             self.open.words.append(word >> 11 & 0xFFFFF)
             self.open.corrected += count
 
@@ -429,6 +459,12 @@ class Receiver:
         self._count = 0
 
     @property
+    def read_s(self) -> float:
+        """The stream's length so far, in seconds, on which its pages'
+        times are counted, the samples missing included."""
+        return self._count / self.rate_hz
+
+    @property
     def candidates(self) -> int:
         """Synchronisation codewords found by the search so far, every
         rate together, for the measure."""
@@ -438,6 +474,15 @@ class Receiver:
     def opened(self) -> int:
         """Transmissions opened so far, every rate together."""
         return sum(each.opened for each in self._rates)
+
+    def restart(self, missing: int) -> list[Page]:
+        """``missing`` samples were lost before the next ones: the pages
+        that had arrived whole, then begin again after the loss (module
+        docstring)."""
+        pages = [page for each in self._rates for page in each.restart(self._count - 1)]
+        self._count += missing
+        self._latest = np.complex64(0)
+        return pages
 
     def process(self, samples: np.ndarray) -> list[Page]:
         """The pages that ``samples`` complete, continuing the previous

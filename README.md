@@ -953,7 +953,8 @@ polarities, at C/N from 6 to 24 dB: the processor time with POCSAG's
 decoding on a busy channel, the channel's filter included, the messages
 found with a codeword corrected of no bit, of one and of two at most,
 the most that its rule keeps, and any message returned that was not
-sent, over an hour of noise alone too; `--messages` sets how many each
+sent, over an hour of noise alone too, or any page that POCSAG's
+decoding returns meanwhile; `--messages` sets how many each
 run sends at each C/N and mode; about eleven minutes. With
 `--plugin meteor`, the decoding of Meteor-M's LRPT, on a test picture's
 passes in the 72k and 80k modes, at C/N from 2 to 10 dB in 150 kHz, with
@@ -1846,7 +1847,9 @@ next ask.
 
 Radiolack decodes what its receivers hear with decoders of its own,
 written in Python and shipped with it, which it calls plugins
-([docs/design/plugins.md](docs/design/plugins.md)): ADS-B, APRS, the satellites, SSTV, the ISM sensors, AIS and the pagers so far. A
+([docs/design/plugins.md](docs/design/plugins.md)): ADS-B, APRS, the
+satellites, SSTV, the ISM sensors, AIS, the pagers, Meteor-M's images,
+FT8, FT4 and WSPR, and LoRa so far. A
 plugin runs beside its receiver, without any interface, until stopped,
 and none runs at start unless `--decode` starts it, or an interface's
 Decode menu. Its results show in a pane beside the spectrum, on every
@@ -1903,11 +1906,11 @@ plan. Its results show as a table, one
 row per entity, such as an aircraft, its columns in an order that does
 not depend on which entity came first, sorted by a press on a column's
 heading, with how long ago each was heard, or as a journal of messages,
-the latest first, each with the frame as its standard format writes it
+the latest 200, the newest first, each with the frame as its standard format writes it
 under it, such as APRS's TNC2 line. A plugin with a map, a table and a
 journal shows one of the two under its map, chosen there, such as
 Stations | Journal, and both beside the map when the pane takes the
-whole window.
+whole window. Each tab keeps the view chosen in it.
 
 **Save**, in the tab's head of a plugin that runs and writes its frames
 in a standard format, such as APRS's TNC2 or ADS-B's AVR, saves its journal into the
@@ -2585,8 +2588,9 @@ under each receiver's own line, "Receiver 1, reserved", for a receiver
 given to the sensors: reserved, the receiver is centred 200 kHz above
 the Frequency, so that its DC line leaves the sensors' frequency, at its
 lowest rate of 1 MS/s or above that keeps the channel off the span's
-edges, 1.024 MS/s for 250 kHz on an RTL-SDR and 2 MS/s for 1 MHz, the
-channel filtered from it as before, and follows the Frequency, the
+edges, 1.024 MS/s for 250 kHz on an RTL-SDR and 2 MS/s for 1 MHz, or
+2.5 MS/s for either on an Airspy R2, the channel filtered from it as
+before, and follows the Frequency, the
 Width and the band plan until Release or Stop brings it back, as ADS-B's
 does; `--decode ism` reserves it at start. So far it reads weather
 sensors: at 433.92 MHz, by on-off keying, Oregon Scientific's THGR810,
@@ -2858,8 +2862,9 @@ type one: 439.9875 MHz, the amateur paging frequency that IARU Region
 and 152.240 MHz, the lowest of the FCC's paging channels, in the
 Americas'; Asia-Pacific's names none. Decode's switch also offers "Receiver
 1, reserved": the receiver centred 256 kHz above the Frequency, at its
-lowest rate of 1 MS/s or above, 1.024 MS/s on an RTL-SDR, so that
-neither its DC nor its image falls on the channel, until Release or
+lowest rate of 1 MS/s or above, 1.024 MS/s on an RTL-SDR, 2.5 MS/s on
+an Airspy R2, so that neither its DC nor its image falls on the channel,
+until Release or
 Stop brings it back, as AIS's does; `--decode pagers` reserves it at
 start, with the Frequency saved. Reserved, it decodes its channel:
 Listen goes to Its channel, and The VFO waits for the Release. Its tab
@@ -2870,7 +2875,11 @@ message, the latest first; a FLEX message, its fragments put back
 together, shows its capcodes, its protocol and its mode, "1200001,
 FLEX 1600/2, alphanumeric: TEST", without a function, a group's
 message one line naming each capcode, a short message's three digits
-as numeric and a binary message's words in hexadecimal.
+as numeric and a binary message's words in hexadecimal, a line for each
+of its fragments. A page shows only once whole: one cut short by
+samples that the receiver lost, or by the VFO moved further than 1 kHz,
+to another channel, is left out, and a setting changed meanwhile cuts
+none.
 Addresses lists each address that receives a page, from 0 to 2097151,
 and each FLEX capcode, apart from a POCSAG address of the same number:
 its latest page's **Protocol**, "POCSAG 1200" or "FLEX 3200/4",

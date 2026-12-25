@@ -120,7 +120,7 @@ class SendTest(unittest.TestCase):
             "line": "A page to a pager on the amateur paging frequency, with your call sign in an identification page",
             "settings": [{"label": "Address", "value": "None"}, {"label": "Function", "value": "0"},
                          {"label": "Message", "value": "Numeric, empty"}, {"label": "Rate", "value": "1200 bauds"},
-                         {"label": "Frequency", "value": "The band plan's amateur paging frequency"}]})
+                         {"label": "Frequency", "value": "The band plan's paging frequency, if any"}]})
 
     def test_the_band_plan_s_amateur_paging_frequency(self):
         self.assertEqual({name: pagersend.paging_frequency(bandplan.load_plan(name))
