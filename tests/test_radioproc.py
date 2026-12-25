@@ -672,16 +672,18 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
                                                  "min_elevation_deg": 0}})
         await self.engine.scheduler.planned_now()
         self.engine.scheduler.tick()
-        await until(lambda: radio.state()["status"] == "streaming")
+        # Its rtl_tcp runs for the pass, then stops, once Meteor-M is done with it.
+        await until(lambda: len(self.runs.started()) == 1)
+        self.assertEqual(self.runs.stopping(), set())
         await until(lambda: radio.summary()["pass"] is None)
-        await until(lambda: radio.state()["status"] == "idle")
+        await until(lambda: self.runs.stopping() == {self.runs.started()[0][0]})
         # Meteor-M still runs, holding nothing: an interface that opens finds what it gave.
         subscription = self.engine.subscribe()
         self.engine.configure_radios({"id": radio.id}, subscription)
         radio.configure_plugin({"results": ["meteor"]}, subscription)
         await message_where(subscription, state("plugin_results", lambda message: any(
             "too short to decode" in each["fields"].get("says", "") for each in message["messages"])))
-        await until(lambda: radio.state()["status"] == "streaming")
+        await until(lambda: len(self.runs.started()) == 2)
 
     @needs_sgp4
     async def test_a_pass_that_a_radio_refuses_from_its_process_is_skipped_saying_why(self):

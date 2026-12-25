@@ -259,6 +259,7 @@ class PluginHost:
         reading until it stops, whatever started it."""
         if plugin_id == self._by_pass:
             self._by_pass = None
+            self._on_state()        # the radio reads again, if it stopped
 
     def _rest(self) -> bool:
         """Whether the plugin that a pass started began to rest, or to work

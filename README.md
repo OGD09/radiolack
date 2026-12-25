@@ -3287,7 +3287,11 @@ the receiver and the VFO come
 back where they were, with its mode and filter, and Meteor-M's Downlink
 with them; a decoder that the pass
 started runs on, holding
-no receiver. Any pass may be skipped, or one below the minimum
+no receiver. While no interface is open, Radiolack then closes the
+receiver once Meteor-M decoded the pass and saved its image, unless a
+scan, a recording or a decoder that you started uses it; the next pass
+opens it again, and an interface that you open later finds the image in
+Meteor-M's tab. Any pass may be skipped, or one below the minimum
 scheduled, from any interface, remote devices included. Of two passes
 that overlap on one receiver, the first to rise keeps it, and the
 other is skipped, its end included, unless you schedule it: the

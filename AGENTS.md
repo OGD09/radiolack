@@ -134,7 +134,8 @@ the history under the tag `v0.1.0`.
   saved meanwhile those of the reservation's start; idle without
   clients unless a scan, a recording or a plugin that takes samples
   runs, a scheduled pass reading through the Meteor-M or the audio
-  recording that it starts, nothing read before its rise; remote clients get neither
+  recording that it starts, nothing read before its rise, nor once that
+  Meteor-M decoded and saved it; remote clients get neither
   the storage, update nor remote access states, nor the recordings
   folder, which they may not change, nor the SoapySDR device arguments,
   which they may not give, may not search for SoapySDR devices, and get
@@ -738,7 +739,7 @@ the history under the tag `v0.1.0`.
   the session refuses left unread and logged at most once a minute,
   never its content; `host` holds a radio's
   plugins: their state, with where each decodes, the input it takes and a channel's width and rate, the `plugin` command, the settings saved with
-  the radio, those that the band plan gives following it, the receiver that their plugin holds with them, and saved only once given, the radio reading while one runs or waits, the plugin that
+  the radio, those that the band plan gives following it, the receiver that their plugin holds with them, and saved only once given, the radio reading while one runs or waits, but one that a satellite's pass started, once its work is done (`started_by_pass`, `_rest`), the plugin that
   holds the receiver, one at most, released when it stops, reserved
   again on the receiver's own settings once its source learns which it
   reads, moved in place at each tick when the reservation of a plugin

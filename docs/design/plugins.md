@@ -381,6 +381,14 @@ satellites plugin's passes
   receiver back (the owner, 2026-12-24). The scheduler starts no other
   plugin, and a plugin that it started goes on once the pass has set,
   holding no receiver, its results kept, until the user stops it.
+  Meteor-M started so keeps the radio reading no longer than its work
+  lasts: while no interface is open, the receiver closes once the pass is
+  decoded and its image saved, where Save every pass asks (the owner,
+  2026-12-25, over leaving it open), and opens at the next pass. A
+  client's scan, recording or plugin keeps it open, a Meteor-M that a
+  client started or reserved included; its images stay in its tab for the
+  interfaces that open later. `PluginHost` tells its rest from its live
+  field `busy` and the images being saved, 5 s after the last of them.
 - **A minute before**, every interface that shows the receiver says so,
   in the status line and the satellites' tab, with Skip, which any
   client presses, remote devices included: "Meteor-M N2-4 takes
@@ -6200,7 +6208,9 @@ Pull request 4a, the engine, `plugins/meteor.py`:
 - **Its live fields**, for 4b's info line: the state, the satellite,
   seconds recorded and why the spool stopped short, the elevation, the
   line's level and lock, the channel's level, the decoding and its
-  progress, the passes queued and the next rise.
+  progress, the passes queued, the next rise and `busy`, whether a pass
+  is being recorded or decoded, or its image not given yet, false told
+  once as it ends.
 - **The tests**: `tests/test_meteor.py`, the composite, the spool, a
   short pass decoded, one whose decoding goes wrong, an 80k one that lost
   samples, the decoder's waits, two satellites up at once, a live pass
