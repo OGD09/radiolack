@@ -1942,10 +1942,13 @@ own, the receiver's or a plugin's channel, or another program's SigMF
 recording copied there. A decoder that takes the receiver or a channel
 offers it in its start's choices whenever the folder holds a recording
 whose centre and rate, which its name gives, hold the decoder's channel
-or frequency; its switch then asks where it starts rather than start
+or frequency, or at least one of the channels of FT8, FT4 and WSPR or of
+LoRa; its switch then asks where it starts rather than start
 at once. The choice lists those recordings, newest first, each with its
 start, centre, rate, length and size and a **Decode** button, and says
-how many others do not hold that frequency. The recording is read as
+how many others do not. While FT8, FT4 and WSPR listens to the VFO, the
+choice lists them all: it decodes its own channels on a recording, and
+says why one that holds none is refused. The recording is read as
 fast as the decoder takes it, the receiver left as it is: the spectrum
 and the audio stay the receiver's. The tab says **Recording**, and its
 head names the recording and how far it was read, a cream bar under it;
@@ -3060,13 +3063,20 @@ far it went and the seconds left, then the
 clock: the time offset is where the signals start against the slot by
 this computer's clock, and once three stations have been heard over the
 latest two minutes, the median of each one's latest offset moves the
-next slots, so that a clock a few
-seconds off still decodes. The line says it (**Clock +0.4 s on 12
+next slots, so that a clock up to 2.5 s off still decodes FT8 and WSPR,
+and one up to 1.25 s off FT4. The line says it (**Clock +0.4 s on 12
 stations**), in amber beyond 2 s with **set the computer's time**, as
-Radiolack never sets the clock. A computer held up for a moment, or
+Radiolack never sets the clock. With a clock further off nothing is
+decoded, and nothing tells how far it is: once the tab has shown no
+message for five minutes, its line says that the band is quiet or the
+clock that far off.
+A computer held up for a moment, or
 samples lost while it falls behind, cost messages of the slots under way
 at most: the next ones stay in step. While none of its frequencies lies
 within the span, the line says to tune to one or to Listen to the VFO.
+Six frequencies at most are decoded at once: where the span holds more,
+as 160, 80 and 40 m at 6 MS/s, the tab names those decoded and says to
+untick a mode for the others.
 A message from a hashed call sign not yet heard in full, or known by a
 short hash that other stations share, free text and
 telemetry give no station; a message that no station sends, such as a CQ
@@ -3177,7 +3187,8 @@ left out alone: four of LoRaWAN's, or three of Meshtastic's. Around
 868.100, 868.300 and 868.500 MHz are decoded, all that France's plan
 names there; Europe's adds 868.900 and 869.100 MHz, which are left out.
 The tab says so, in amber: "4 of the 6 channels in the span are
-decoded", and which. A receiver reserved for LoRa is tuned for the channels that it
+decoded", which they are, and the sample rate that the others need where
+the receiver gives less ("1 needs 500 kS/s"). A receiver reserved for LoRa is tuned for the channels that it
 decodes, which come first. **LoRa APRS**, ticked by default,
 reads its packets as the APRS plugin does, without starting it: a
 station, object or item an entity of its table and of its map, kept an

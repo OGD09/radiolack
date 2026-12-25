@@ -6488,13 +6488,15 @@ variants A and A, kept outside the repository:
   press, the owner's choice over a link of its own beside the switch.
   `plugins.js`' `recordingsHeld` reads the list as the engine checks a
   recording, from the centre and rate that its name gives: a channel
-  that its rate and span hold, from the plugins state's `channel`, or
-  the frequency of a receiver that the plugin reserves, any span for one
-  that does not; the engine checks again, each stretch included, and
+  that its rate and span hold, from the plugins state's `channel`, one
+  at least of several channels, from its `channels`, since FT8's audit,
+  or the frequency of a receiver that the plugin reserves, any span for
+  one that does not; the engine checks again, each stretch included, and
   says why it refuses. A plugin that listens to the VFO's channel or
   audio and has a channel of its own takes that channel, at its planned
-  frequency. The interface asks for the recordings list as Decode shows,
-  as Record does.
+  frequency; one that has several takes them, every recording listed, as
+  its state gives no channel then. The interface asks for the recordings
+  list as Decode shows, as Record does.
 - **The tab**: tagged Recording; its head names the recording by its
   name's start, centre and rate, says "17 of 44 s" and draws a cream bar
   of the share read over its rule, both moved in place; "Decoded to its
@@ -6728,7 +6730,8 @@ the spike's pull request:
   a CQ's Reply opens the Transmit part, greyed.
 - **The map**: each placed station, FT8's a dot and WSPR's a diamond,
   its great circle from the antenna, both in its band's colour; the
-  selected station's square outlined.
+  selected station's mark, name and great circle in the selection's
+  blue, its locator's square not drawn.
 
 ### FT8 and WSPR's tab
 
@@ -6786,8 +6789,11 @@ require, amending its Inventory:
   the answer, `THEM CALL LOC`; Tx3, the report; Tx4, `R` and the report;
   Tx5, `RR73`; Tx6, `73`. Reply on a CQ of the journal fills them and
   takes Tx2 next; Auto Seq moves to the next as the other station's
-  messages come; Call CQ and Halt; the slot, even or odd, and the audio
-  frequency; Stop after, the watchdog, 6 minutes by default. The
+  messages come, a report at once in answer to the CQ, without the
+  locator, taking Tx4; Tx5 goes once, and again only when the other
+  station repeats its report; Tx6, or the other station's 73 at any
+  step, ends the QSO; Call CQ and Halt; the slot, even or odd, and the
+  audio frequency; Stop after, the watchdog, 6 minutes by default. The
   encoder (the message packed, the CRC, the code) and the 8-tone
   modulator, written behind the gate, read back by the plugin's own
   decoder in the tests. Since pull request 9c, FT4's too: a Mode, FT8
@@ -6808,6 +6814,12 @@ require, amending its Inventory:
   (`voice.Voice.image`), one transmission at a time.
 - Nothing calls them while the gate is shut; WSJT-X's UDP requests that
   would transmit reach the same refusal.
+- **A limit to lift before any transmission**: an FT8 slot is decoded
+  once its audio is whole for a clock 2.5 s off either way, 15.72 s
+  after its start, 0.2 s after the next slot's signals begin, and the
+  decoding itself takes a second or two: a QSO's answer would go out
+  late. The slot must then be decoded sooner, on the audio heard so far.
+  An FT4 slot's audio is whole 1.2 s before the next one's signals.
 
 ### FT8 and WSPR's band plan and suggestion
 
@@ -7026,8 +7038,9 @@ Taken with the owner after the spike, one question at a time:
   six, each counting for one (LoRa's count by their cost), the lowest first, as each filter costs 6 to 7% of one core from
   2.4 MS/s and six fit the bands that 8 MS/s spans; one decoder takes one block of
   each in turn, the block naming its channel (`Block.channel`). They
-  share one rate, `MAX_CHANNELS` of them named at most, 64, each of its own: a
-  plugin that gives others stops. None within the span, the plugin
+  share one rate, unless the plugin takes several, as LoRa does, and no
+  two are the same, `MAX_CHANNELS` named at most, 256 since LoRa's pull
+  request 3: a plugin that gives others stops. None within the span, the plugin
   waits, saying why; none named, likewise. Such a plugin may reserve its
   receiver, Listen's VFO then going to its channels, and decodes those
   of its channels that a recording holds, refused where it holds none;
@@ -7270,7 +7283,11 @@ Taken with the owner after the spike, one question at a time:
 
 ### Where FT8 and WSPR's audit stands (2026-12-24)
 
-The plugin's audit found seventeen points. Fixed so far:
+The plugin's audit found seventeen points. Two wait for the owner's
+choice: how unticking the band hopping is answered while the receiver is
+reserved for it (FT8-12), and the messages that are not read, contests',
+DXpeditions' and WSPR's with a prefix or suffix (FT8-15). The others are
+fixed:
 
 - **Slots after a loss** (FT8-02). A channel's audio followed the clock
   by a twentieth of each block's lateness, whatever made the block late:
@@ -7343,6 +7360,34 @@ The plugin's audit found seventeen points. Fixed so far:
   copied together at each one; the slots let go while the processor is
   behind are logged as the core's queues log theirs. Left as it is: on a
   paired device, the line of the slots follows that device's clock.
+- **A recording, from Decode** (FT8-04): the engine decoded a recording
+  that holds one of a plugin's several channels, but "On a recording…"
+  never offered one to FT8 nor to LoRa, `plugins.js`' `recordingInput`
+  knowing the receiver and one channel alone. It now lists those that
+  hold one of them
+  ([Where decoding a recording stands](#where-decoding-a-recording-stands-2026-12-19)).
+- **More frequencies than it decodes** (FT8-06, LORA-11): the head and
+  the slots named every frequency within the span, where the engine
+  decodes the first six alone: 160, 80 and 40 m at 6 MS/s hold eight.
+  LoRa's line counted those left out, but not the channels that need
+  more samples than the receiver gives: Meshtastic's, at 500 kS/s,
+  showed as decoded at 300 kS/s. Both tabs now follow the engine's rule
+  (`plugins.js`' `channelsWithin` and `firstDecoded`, which the tests
+  compare with `core`'s), name the channels decoded alone and say in
+  amber how many are left out: FT8's to untick a mode for them, LoRa's
+  with the sample rate that they need.
+- **A clock too far off** (FT8-09): beyond 2.5 s, or 1.25 s for FT4,
+  nothing is decoded, so nothing measured the clock and the tab stayed
+  silent. Once it has shown no message for five minutes, which it counts
+  itself, as the engine gives no start, its line says in amber: "Nothing
+  decoded yet: a quiet band, or the computer's clock more than 2.5 s
+  off."
+- **The greyed QSO's endings** (FT8-13): Auto Seq ignored a report sent
+  at once in answer to its CQ, and went on calling, ignored a 73 in
+  place of RR73, and repeated RR73 until Stop after when no 73 came. It
+  now follows the three
+  ([FT8 and WSPR's transmission, greyed](#ft8-and-wsprs-transmission-greyed)),
+  whose last point says what would still make its answers late.
 - **Rates without FT8** (FT8-01): at 5, 7 and 8 MS/s the channels came
   0.8% off 12 kS/s, and the plugin waited; they now come at that rate
   ([Inputs](#inputs)).
@@ -7352,6 +7397,10 @@ The plugin's audit found seventeen points. Fixed so far:
   WSJT-X no longer gives: the owner's choice, an exception that stops
   at these three (band-plan.md, What could not be checked). 7.090 MHz
   is the SSB QRP centre alone again.
+- **The documents** (FT8-17): this design named 64 channels at most and
+  a square outlined on the map, and the manual page said that
+  `--decode ft8` never tunes the receiver, which it does while its saved
+  settings follow the band hopping.
 
 ### FT8 and WSPR's pull requests
 
