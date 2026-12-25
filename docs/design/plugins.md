@@ -8538,7 +8538,8 @@ the formats:
   `via_mqtt`, which a gateway sets, was not read, and such a node, which
   may be on another continent, showed as if the antenna had heard it there.
   Its line ends with "via the internet", and a node of which every packet
-  came so says it under What and in its card (`heard`). A position that
+  came so says it under What and in its card (`heard`), until the antenna
+  hears it once. A position that
   came so is told and never placed, nor its speed and altitude kept; one
   heard by radio places the node, and stays.
 - **Meshtastic's names** (LORA-12, likewise) are cut to the bytes that the

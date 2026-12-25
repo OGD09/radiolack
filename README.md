@@ -3253,10 +3253,12 @@ Many nodes round their position before they send it, to a cell a few
 kilometres wide, and send its middle: such a node's mark is hollow, its
 card and its journal's lines say how far it may be, "within 1.9 NM" for
 instance, in the unit of distance chosen in Decode, and the map draws the
-cell of the node selected. A node of which every packet came through the
-internet, sent again by a gateway, says "via the internet"; it shows in
-the table and the journal and not on the map, as your antenna did not
-hear where it is.
+cell of the node selected. A position rounded by less than 100 m shows as
+an exact one. A packet that came through the internet, sent again by a
+gateway, says "via the internet": the position that it gives shows in the
+journal alone, and never places nor moves a node on the map, as your
+antenna did not hear it. A node of which every packet came so says it in
+the table too, until your antenna hears it.
 
 **LoRaWAN** adds the channels of the networks of connected objects: the
 default ones, such as 868.1, 868.3 and 868.5 MHz in Europe, and the
