@@ -254,9 +254,9 @@ class Radio:
     observations, the kept scans, the receivers' saved settings, the
     sources and the recordings folder, and saves them.
 
-    An interface's commands take it, ``subscription``, some to answer it,
-    all as ``RadioProcess`` does, a radio in a process of its own, whose
-    refusals come later, to the interface that asked."""
+    A command is given the ``subscription`` of the interface that sends
+    it: some answer it, and a radio in a process of its own
+    (``RadioProcess``), whose refusals come later, sends them there."""
 
     def __init__(self, engine: Engine, source: Source | None, *, radio_id: int = 1, saved_choice: object = None,
                  saved_scanner: object = None, saved_plugins: object = None, frame_rate: float = FRAME_RATE,

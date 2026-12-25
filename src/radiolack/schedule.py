@@ -704,9 +704,10 @@ class Scheduler:
             self._skip(each, "refused", str(error)[:200])
 
     def refused(self, radio: Any, given: Mapping[str, Any], why: str) -> None:
-        """``radio``, in a process of its own, did not take the pass that
-        it was given a moment before (radioproxy.py): it is skipped, as one
-        refused at once, unless the schedule gave it back meanwhile."""
+        """``radio`` did not take the pass that it was given a moment
+        before, in a process of its own (radioproxy.py), or did not take it
+        again once it knew its receiver: it is skipped, as one refused at
+        once, unless the schedule took it back meanwhile."""
         key = (given["number"], given["rise_s"])
         each = next((each for each in self.planned if each.state == "scheduled" and _same(each.key, key)), None)
         outcome = None if each is None else self._outcome(each)

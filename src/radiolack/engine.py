@@ -241,6 +241,10 @@ class Source(Protocol):
     def configure(self, changes: Mapping[str, object]) -> None:
         """Change settings; raises ValueError, changing nothing, when refused."""
 
+    def check(self, changes: Mapping[str, object]) -> None:
+        """Raises ValueError where ``configure`` would refuse ``changes``;
+        changes nothing."""
+
     def close(self) -> None:
         """Release the receiver for good. Safe to repeat."""
 
@@ -305,6 +309,9 @@ class FixedSource:
                 "settable": []}
 
     def configure(self, changes: Mapping[str, object]) -> None:
+        self.check(changes)
+
+    def check(self, changes: Mapping[str, object]) -> None:
         raise ValueError(f"the {self.kind} source cannot change its settings")
 
     def close(self) -> None:
