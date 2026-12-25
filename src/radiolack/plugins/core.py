@@ -496,7 +496,10 @@ class Output:
     that takes the user's keys gives in ``learned`` those of them that it
     completed from what it heard, for the engine to keep, LoRaWAN's session
     of a device that joined; never from a recording, which may be older than
-    those kept."""
+    those kept. ``dropped`` counts the messages that their own check made
+    it drop since the plugin started, then all those checked, None leaving
+    the count as it was: the results carry it (``Results.dropped``), as
+    the pagers' FLEX messages'."""
 
     entities: dict[str, dict[str, Any]] = field(default_factory=dict)
     messages: list[dict[str, Any]] = field(default_factory=list)
@@ -509,6 +512,7 @@ class Output:
     amended: dict[str, dict[str, Any]] = field(default_factory=dict)
     record: bool | None = None
     learned: list[Any] = field(default_factory=list, repr=False)
+    dropped: tuple[int, int] | None = None
 
 
 @dataclass
@@ -1155,8 +1159,10 @@ class Results:
     radio reads: entities by key, which leave ``entity_s`` after their
     latest news, and the latest ``messages``, each with a sequence number;
     for a plugin that gives images, what it shows (``live``), and the
-    latest ``images`` that ended. ``version`` grows at each change of the
-    entities, the messages and the images that ended, ``live_version`` at
+    latest ``images`` that ended; ``dropped``, the messages that their own
+    check made it drop and those checked (``Output.dropped``), None while it
+    counts none. ``version`` grows at each change of the entities, the
+    messages, that count and the images that ended, ``live_version`` at
     each change of what it shows."""
 
     def __init__(self, entity_s: float = DEFAULT_ENTITY_S, messages: int = DEFAULT_MESSAGES,
@@ -1170,6 +1176,7 @@ class Results:
         self._entities: dict[str, dict[str, Any]] = {}
         self._messages: collections.deque[dict[str, Any]] = collections.deque(maxlen=messages)
         self._sequence = 0      # the latest message's
+        self.dropped: tuple[int, int] | None = None
         self.version = 0
         self._images: collections.deque[dict[str, Any]] = collections.deque(maxlen=max(images, 1))
         self._number = 0        # the latest image's
@@ -1180,9 +1187,10 @@ class Results:
     def add(self, output: Output, now_s: float) -> None:
         if output.live is not None or output.pictures or output.amended:
             self._add_images(output)
-        if not (output.entities or output.messages or output.gone or output.cleared):
+        if not (output.entities or output.messages or output.gone or output.cleared or output.dropped):
             return
         with self._lock:
+            self.dropped = output.dropped or self.dropped
             for key, fields in output.entities.items():
                 entity = self._entities.get(key)
                 if entity is None:
@@ -1846,6 +1854,8 @@ class PluginRun:
             raise TypeError("an output's frames are a list")
         if output.record is not None and not isinstance(output.record, bool):
             raise TypeError("an output's record is true, false or None")
+        if output.dropped is not None:
+            _check_dropped(output.dropped)
         if output.learned and not plugin.keys:
             raise TypeError("a plugin that takes no keys returned one")
         self.results.add(output, time_s)
@@ -2181,6 +2191,16 @@ def _check_journal(lines: object, parts: tuple[str, ...] = ()) -> None:
             for line in lines):
         raise TypeError("a journal's lines are each a finite time and a text"
                         + (", and one of its parts" if parts else ""))
+
+
+def _check_dropped(dropped: object) -> None:
+    """Raise TypeError unless ``dropped`` is an output's count of the
+    messages dropped and of those checked, whole numbers, the first at
+    most the second."""
+    if (not isinstance(dropped, tuple) or len(dropped) != 2
+            or not all(isinstance(count, int) and not isinstance(count, bool) for count in dropped)
+            or not 0 <= dropped[0] <= dropped[1]):
+        raise TypeError("an output's dropped are the messages dropped and those checked")
 
 
 def check_geometry(shapes: object) -> None:

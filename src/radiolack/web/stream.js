@@ -443,6 +443,9 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @property {PluginEntity[]} entities
  * @property {PluginMessage[]} messages
  * @property {PluginImage[] | null} images
+ * @property {{count: number, of: number} | null} dropped  the messages that their own check made it drop since it
+ *   started, of those checked, the pagers' FLEX ones; null while it dropped none, for any other plugin and from an
+ *   engine older than the field
  */
 
 /**
@@ -2197,7 +2200,9 @@ export function decodePluginResults(message) {
         fields: i.fields, bytes: i.bytes, saved: i.saved, views, viewsBytes, overlayBytes });
     }
   }
-  return { id: m.id, reset: m.reset, entities, messages, images };
+  const d = m.dropped;
+  const dropped = d && isCount(d.count) && isCount(d.of) && d.count <= d.of ? { count: d.count, of: d.of } : null;
+  return { id: m.id, reset: m.reset, entities, messages, images, dropped };
 }
 
 /** @param {unknown} n */

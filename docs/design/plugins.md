@@ -5712,7 +5712,8 @@ words, which no public document gives, are the port's in both.
   "1000003, POCSAG 1200, function 3, alphanumeric: TEST PAGE", and in
   Addresses' table, whose columns come Address, Protocol, Function,
   Type, Pages, Seen and Message, last as the widest, so that the narrow
-  ones show in the pane's default width. A table without groups takes
+  ones show in the pane's default width (after the address since Pagers'
+  audit, [Where Pagers' audit stands](#where-pagers-audit-stands-2026-12-24)). A table without groups takes
   its columns' order from `plugins.js`'s `PLAIN_VALUES`, where the
   pagers' keys join ADS-B's and APRS's, and a column that `AFTER_SEEN`
   names comes after Seen (`seenAt`). The ISM sensors' `protocol`,
@@ -5793,8 +5794,15 @@ far, each measured on the test modulators' transmissions:
   highest bits, fails both. **Not validated on a real signal**: only
   encoders have sent such checks. Were they misread, real messages would
   go without a word: those dropped are counted since the plugin's start,
-  apart from ordinary losses (`PagersDecoder.refused`), never logged;
-  showing the count in the tab waits for its mock-up. On 284 frames each
+  of those checked, apart from ordinary losses (`PagersDecoder.dropped`),
+  never logged, and the tab says so under its head, "FLEX: 3 of 44
+  messages dropped, their check failed", in amber beyond half
+  (`plugins.js`'s `droppedLine`), nothing while there is none: the
+  owner's choice on 2026-12-25, between two mock-ups, over the head's
+  own words. The count takes every capcode's, whatever Only these
+  addresses keeps, as it tells of the reading, and goes with the results
+  (`Output.dropped`, `plugin_results`' `dropped`) rather than with the
+  plugins state, which every interface gets, whichever tab it shows. On 284 frames each
   cut by a loss, a carrier's jump and the VFO moved, the receiver told
   of none of them, 8 numeric messages come wrong instead of 271 and 10
   alphanumeric ones instead of 68; none of 3,051 sent whole is dropped.
@@ -5824,6 +5832,14 @@ far, each measured on the test modulators' transmissions:
   38.4 kS/s to 38.4 kS/s: its input comes at 38.2653 kS/s". It now says
   what to change (`core.rate_waits`): "its channel needs 38.4 kS/s:
   choose another sample rate than 2.34568 MS/s".
+- **Long messages** (PAGERS-11), on the same mock-ups. A line of a
+  journal keeps its spaces and cuts a word too long for it, every
+  plugin's: a long page went out of the pane. In Addresses, the message
+  comes right after its address, in the place that the other columns
+  leave, 110 px at least, 180 px on one view, where the others scroll,
+  and ends with an ellipsis; last, it was out of sight on a phone. The
+  address's card shows it whole, across it (`isLongText`,
+  `cardDetails`). FT8's message, short, stays last, after Seen.
 - **The view of each tab** (PAGERS-16). One choice served every tab: the
   pagers' opened on Addresses after a tab whose table showed, and on a
   phone APRS's opened on its journal after the pagers' Messages. Each

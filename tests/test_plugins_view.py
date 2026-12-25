@@ -113,6 +113,8 @@ console.log(JSON.stringify({
     { label: 'Path', value: 3 }, null], 'x', undefined]
     .map((settings) => s.decodePlugins([{ ...aprs, transmit: [{ id: 'beacon', name: 'B', line: 'b', settings }] }])[0]
       .transmit[0].settings),
+  dropped: [{ count: 3, of: 44 }, { count: 5, of: 4 }, { count: -1, of: 4 }, { count: 1.5, of: 4 }, 'x', null]
+    .map((dropped) => s.decodePluginResults(results({ dropped })).dropped),
   results: [results({}), results({ reset: 1 }), results({ entities: [{ key: 'abc', fields: {} }] }),
     results({ messages: [{ sequence: 1, time_s: 2, fields: [] }] })].map(s.decodePluginResults),
   images: [results({ images: [image({})] }), results({ images: [] }), results({ images: 'x' }),
@@ -335,14 +337,21 @@ console.log(JSON.stringify({
   })(),
   pagers: (() => {
     // The pagers' addresses as their plugin gives them (plugins/pagers.py), POCSAG's with a function, FLEX's
-    // without: their columns whichever came first, and Seen before the message, the widest.
+    // without: their columns whichever came first, the message, which may be long, right after its address.
     const pocsag = entity('1000003', { address: '1000003', protocol: 'POCSAG 1200', function: 3, type: 'alphanumeric',
       message: 'TEST PAGE', pages: 2, name_key: '1000003' });
     const flex = entity('FLEX 1200001', { address: '1200001', protocol: 'FLEX 3200/4', type: 'numeric',
       message: '042', pages: 1, name_key: 'FLEX 1200001' });
     const keys = (list) => v.tableSections([], list)[0].keys;
     return { keys: [keys([pocsag, flex]), keys([flex, pocsag])], seenAt: [v.seenAt(keys([pocsag, flex])),
-      v.seenAt(['callsign', 'packets']), v.seenAt([])] };
+      v.seenAt(['callsign', 'packets']), v.seenAt([]), v.seenAt(keys([entity('QX0AA', { mode: 'FT8', message: 'CQ' })]))],
+      card: v.cardDetails(pocsag, 130.4), ft8: v.cardDetails(entity('QX0AA', { mode: 'FT8', message: 'CQ' }), 130.4),
+      long: [v.isLongText('message', ['address', 'message']), v.isLongText('message', ['mode', 'message']),
+        v.isLongText('type', ['address', 'type'])],
+      dropped: [null, { count: 3, of: 44 }, { count: 22, of: 44 }, { count: 23, of: 44 }, { count: 1, of: 1 },
+        { count: 0, of: 44 }].map((dropped) => v.droppedLine(v.keepResults(new Map(), { id: 'pagers', reset: false,
+        entities: [], messages: [], images: null, dropped }))),
+      none: v.droppedLine(undefined) };
   })(),
   ais: (() => {
     // AIS's stations as its plugin gives them (plugins/ais.py): a section per family, the values in their order.
@@ -778,7 +787,9 @@ class PluginsViewTest(unittest.TestCase):
         self.assertEqual(out["fromPlan"], [["frequency_hz"], []])
         self.assertEqual(out["results"][0], {"id": "adsb", "reset": True, "entities": [
             {"key": "abc", "firstS": 1, "lastS": 2, "news": 3, "fields": {"callsign": "TEST1"}}],
-            "messages": [{"sequence": 1, "timeS": 2, "fields": {"text": "hi"}}], "images": None})
+            "messages": [{"sequence": 1, "timeS": 2, "fields": {"text": "hi"}}], "images": None,
+            "dropped": None})
+        self.assertEqual(out["dropped"], [{"count": 3, "of": 44}, None, None, None, None, None])
         self.assertEqual(out["results"][1:], [None, None, None])
 
     def test_decodes_a_plugin_s_images(self):
@@ -983,6 +994,15 @@ class PluginsViewTest(unittest.TestCase):
         self.assertEqual(out["counts"], [2, 2, 0, 2])
         self.assertEqual(out["pictures"], [[3, 2], []])
 
+    def test_the_flex_messages_dropped_are_said_in_amber_beyond_half(self):
+        out = self.run_script(VIEW_SCRIPT, "plugins.js")["pagers"]
+        line = lambda text, warn: {"text": f"FLEX: {text} check failed", "warn": warn}      # noqa: E731
+        self.assertEqual(out["dropped"], [
+            None, line("3 of 44 messages dropped, their", False), line("22 of 44 messages dropped, their", False),
+            line("23 of 44 messages dropped, their", True), line("1 of 1 message dropped, its", True),
+            None])
+        self.assertIsNone(out["none"])
+
     def test_the_table(self):
         out = self.run_script(VIEW_SCRIPT, "plugins.js")
         self.assertEqual(out["names"], ["Altitude", "Vertical rate", "Call sign", "Signal", "Speed type",
@@ -1024,9 +1044,16 @@ class PluginsViewTest(unittest.TestCase):
         for keys in others:
             self.assertEqual(keys, first)
         # A table without groups too, APRS's: its columns whichever station came first.
-        # The pagers' (FLEX's pull request 4): Address, Protocol, Function, Type, Pages, then Seen and the message.
-        self.assertEqual(out["pagers"]["keys"], 2 * [["address", "protocol", "function", "type", "pages", "message"]])
-        self.assertEqual(out["pagers"]["seenAt"], [5, 2, 0])
+        # The pagers' (plugins.md, Where Pagers' audit stands): the message right after its address, Seen last; FT8's
+        # message stays last, after Seen.
+        self.assertEqual(out["pagers"]["keys"], 2 * [["address", "message", "protocol", "function", "type", "pages"]])
+        self.assertEqual(out["pagers"]["seenAt"], [6, 2, 0, 1])
+        self.assertEqual(out["pagers"]["long"], [True, False, False])
+        # The card shows it whole, last; FT8's as any other field.
+        self.assertEqual([detail["name"] for detail in out["pagers"]["card"]],
+                         ["Address", "Protocol", "Function", "Type", "Pages", "Seen", "Message"])
+        self.assertEqual(out["pagers"]["card"][-1], {"name": "Message", "value": "TEST PAGE", "long": True})
+        self.assertEqual([detail["name"] for detail in out["pagers"]["ft8"]], ["Mode", "Message", "Seen"])
         first, *others = out["plain"]
         self.assertEqual(first, ["callsign", "symbol", "latitude", "longitude", "speed_km_h", "course_deg", "mic_e",
                                  "comment", "status", "wind_speed_km_h", "temperature_c", "humidity_pct", "path",

@@ -2881,16 +2881,21 @@ of its fragments. A page shows only once whole: one cut short by
 samples that the receiver lost, or by the VFO moved further than 1 kHz,
 to another channel, is left out, and a setting changed meanwhile cuts
 none. So is a FLEX message, alphanumeric or numeric, whose own check
-fails.
+fails: a line under the tab's head counts them once there is one,
+"FLEX: 3 of 44 messages dropped, their check failed", whatever Only
+these addresses keeps, in amber beyond half. Nearly all of them dropped
+on a clear signal would mean that Radiolack misreads that network's
+checks: please report it.
 A POCSAG page without a message shows only when its address came
 without an error, as nothing else confirms it.
 Addresses lists each address that receives a page, from 0 to 2097151,
 and each FLEX capcode, apart from a POCSAG address of the same number:
-its latest page's **Protocol**, "POCSAG 1200" or "FLEX 3200/4",
-function, type and count of pages since the decoder started, kept
-through a change of its settings, when it was last seen, then the
-message, last as the widest; it leaves after an hour without one. A press on an address's
-row opens its card, whose **Name** replaces its number in the first
+its latest page's message, cut to the place that the other columns
+leave, its **Protocol**, "POCSAG 1200" or "FLEX 3200/4", function, type
+and count of pages since the decoder started, kept through a change of
+its settings, and when it was last seen; it leaves after an hour without
+one. A press on an address's
+row opens its card, which shows the message whole and whose **Name** replaces its number in the first
 column, in every interface, as the ISM sensors' names do; a name stays
 on this computer and never goes into a saved journal or an output. **Read messages as**, Automatic by default, reads a
 message as numeric or alphanumeric: Automatic keeps the reading whose

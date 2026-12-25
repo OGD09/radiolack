@@ -74,7 +74,7 @@ shown greyed: Radiolack does not transmit (pull request 8).
 
 The plugin logs nothing: neither an address nor a content, nor how many
 FLEX messages it dropped by their own check, which it counts
-(``PagersDecoder.refused``).
+(``PagersDecoder.dropped``), which the tab shows (``Output.dropped``).
 """
 
 from __future__ import annotations
@@ -314,7 +314,8 @@ class PagersDecoder:
             raise ValueError(f"its channel comes at {rate_hz:g} Hz rather than {pocsag.CHANNEL_RATE_HZ:g} Hz")
         self._receiver = pocsag.Receiver(pocsag.CHANNEL_RATE_HZ)
         self._flex = flex.Receiver(pocsag.CHANNEL_RATE_HZ)
-        self._refused_before = 0                    # by the receivers of the channels before
+        self._dropped_before = (0, 0)               # by the receivers of the channels before
+        self._told = (0, 0)                         # the count of the dropped as the results have it
         self._frequency_hz: float | None = None     # the channel's when the receivers began
         self._time_s = 0.0                          # when the radio read the latest block's last sample
         self._read_as = str(settings.get(READ_AS.key, READ_AS.default))
@@ -331,24 +332,32 @@ class PagersDecoder:
         self._receiver, self._flex = previous._receiver, previous._flex
         self._frequency_hz, self._time_s = previous._frequency_hz, previous._time_s
         self._heard = previous._heard
-        self._refused_before = previous._refused_before
+        self._dropped_before, self._told = previous._dropped_before, previous._told
 
     @property
-    def refused(self) -> int:
+    def dropped(self) -> tuple[int, int]:
         """FLEX messages dropped by their own check since the plugin
-        started (``flex.message_ok``), to whatever capcodes."""
-        return self._refused_before + self._flex.refused
+        started (``flex.message_ok``), and those checked, to whatever
+        capcodes."""
+        refused, checked = self._dropped_before
+        return refused + self._flex.refused, checked + self._flex.checked
 
     def process(self, block: Block) -> Output | None:
         heard = self._follow(block)
         samples = np.asarray(block.samples, np.complex64)
         heard += self._dated(self._receiver.process(samples), self._flex.process(samples), block.time_s)
-        if not heard:
+        dropped: tuple[int, int] | None = self.dropped
+        # Told once a message was dropped: before, the tab has nothing to say of it.
+        if not self.dropped[0] or dropped == self._told:
+            dropped = None
+        if not heard and dropped is None:
             return None
         # The counts of the addresses that the results let go, after their time without a page.
         while self._heard and next(iter(self._heard.values()))[1] <= block.time_s - ADDRESS_S:
             self._heard.popitem(last=False)
-        output = Output()
+        output = Output(dropped=dropped)
+        if dropped is not None:
+            self._told = dropped
         for time_s, each in sorted(heard, key=lambda pair: pair[0]):
             if isinstance(each, flex.Message):
                 self._flex_message(output, each, time_s)
@@ -385,7 +394,7 @@ class PagersDecoder:
         heard = self._dated(self._receiver.restart(missing), self._flex.restart(missing),
                             latest_s + missing / pocsag.CHANNEL_RATE_HZ)
         if moved:
-            self._refused_before = self.refused
+            self._dropped_before = self.dropped
             self._receiver = pocsag.Receiver(pocsag.CHANNEL_RATE_HZ)
             self._flex = flex.Receiver(pocsag.CHANNEL_RATE_HZ)
             self._frequency_hz = block.frequency_hz

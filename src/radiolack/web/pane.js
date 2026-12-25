@@ -46,9 +46,9 @@
  */
 
 import {
-  cardDetails, cellText, chips, columnName, elsewhereTabs, entityDetails, entityName, holdsText, inputText,
-  isActive, isFrequency, journalLine, journalStopText, keepResults, mapAircraft, namedEntities, outputPort, outputText,
-  refusedText, resultsCount, saveButton, seenAt, seenText, showsMap, tableColumns, tableSections, NAME_MAX,
+  cardDetails, cellText, chips, columnName, droppedLine, elsewhereTabs, entityDetails, entityName, holdsText, inputText,
+  isActive, isFrequency, isLongText, journalLine, journalStopText, keepResults, mapAircraft, namedEntities, outputPort,
+  outputText, refusedText, resultsCount, saveButton, seenAt, seenText, showsMap, tableColumns, tableSections, NAME_MAX,
   settingText, settingValue, sortEntities, startChoices, stateText, takenInput, nextTab, runningTabs, tabKey, tabOrder,
   possessive, decodedText, decodeOrder, iqButton, iqStopText, recordingRow, recordingsHeld, resultsClock,
   GROUP_FIELD, OUTPUT_HOST, PRIVATE_LAW, TRANSMIT_NOTE, WHY_CARD,
@@ -266,6 +266,9 @@ function viewSwitch(entry, views) {
   }
   return group;
 }
+
+/** The pagers' plugin (plugins.md, Where Pagers stands), whose line under the head counts FLEX's messages dropped. */
+const PAGERS_ID = 'pagers';
 
 export class PluginsPane {
   /** @type {PaneHost} */
@@ -1975,8 +1978,9 @@ export class PluginsPane {
    * FT8 and WSPR's line under the head (ft8tab.js): each mode's slot, the
    * clock's offset, or what to do while none of its frequencies lies
    * within the span; or LoRa's channels (loratab.js), in the place of the
-   * band hopping; hidden for the other tabs. Made again only when what
-   * it holds changes, its figures moving on in place each second.
+   * band hopping, or the pagers' FLEX messages dropped (`droppedLine`);
+   * hidden for the other tabs. Made again only when what it holds
+   * changes, its figures moving on in place each second.
    * @param {PluginEntry | undefined} entry
    * @param {PluginState | undefined} state
    */
@@ -1985,7 +1989,9 @@ export class PluginsPane {
       ? slotsLine(state, this.#results.get(entry.id)?.messages ?? [], this.#host.capture(), Date.now() / 1000)
       : entry?.id === LORA_ID ? { slots: [], clock: null, advice: null, 
         hop: channelsLine(state, this.#host.capture(), this.#state?.holder === entry.id) }
-        : null;
+        : entry?.id === PAGERS_ID
+          ? { slots: [], clock: null, advice: null, hop: droppedLine(this.#results.get(entry.id)) }
+          : null;
     if (!line || (!line.slots.length && !line.clock && !line.advice && !line.hop)) {
       if (!this.#slots.hidden) {
         this.#slots.hidden = true;
@@ -3190,10 +3196,10 @@ export class PluginsPane {
     const table = el('table', 'results');
     if (heading) table.createCaption().textContent = heading;
     const head = el('tr');
-    // Seen after the keys, or before a column that comes after it, the pagers' message (`seenAt`).
+    // Seen after the keys, or before a column that comes after it, FT8 and WSPR's message (`seenAt`).
     const at = seenAt(keys);
     for (const column of [...keys.slice(0, at), 'seen', ...keys.slice(at)]) {
-      const th = el('th');
+      const th = el('th', isLongText(column, keys) ? 'long' : '');
       th.scope = 'col';
       const sorted = this.#sort.column === column;
       th.setAttribute('aria-sort', sorted ? (this.#sort.ascending ? 'ascending' : 'descending') : 'none');
@@ -3246,7 +3252,10 @@ export class PluginsPane {
           }
           td.append(pick);
           tr.append(td);
-        } else tr.append(el('td', groups && keys[index] === 'latest' ? 'latest' : '', cell));
+        } else {
+          tr.append(el('td', groups && keys[index] === 'latest' ? 'latest'
+            : isLongText(keys[index], keys) ? 'long' : '', cell));
+        }
       });
       if (at >= cells.length) tr.append(when);
       if (press) {
@@ -4184,9 +4193,9 @@ export class PluginsPane {
     const text = JSON.stringify(details);
     if (list instanceof HTMLElement && list.dataset.shown !== text) {
       list.dataset.shown = text;
-      list.replaceChildren(...details.map(({ name, value }) => {
-        const item = el('div');
-        item.append(el('dt', '', name), el('dd', '', value));
+      list.replaceChildren(...details.map((detail) => {
+        const item = el('div', 'long' in detail && detail.long ? 'long' : '');
+        item.append(el('dt', '', detail.name), el('dd', '', detail.value));
         return item;
       }));
     }

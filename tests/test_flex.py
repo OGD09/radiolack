@@ -336,7 +336,8 @@ class AssemblyTest(unittest.TestCase):
                 assembler = flex.Assembler()
                 pages = flex.phase_pages(modulator.phase_words(sent_so), [0] * 88, 0.0, 1600, 2, "A", 0, 0)
                 self.assertEqual([message.text for message in assembler.pages(pages)], texts)
-                self.assertEqual(assembler.refused, refused)
+                # The binary message's check is not read: it is not among those checked.
+                self.assertEqual((assembler.refused, assembler.checked), (refused, 2))
 
     def test_a_fragment_whose_check_fails_drops_its_message_counted_once(self):
         fragments = modulator.alphanumeric_fragments("ABCDEFGHIJ" * 9, 30)
@@ -347,13 +348,13 @@ class AssemblyTest(unittest.TestCase):
                     words = tuple(word ^ (index == 1 and frame == wrong) << 9 for index, word in enumerate(words))
                     self.assertEqual(assembler.pages([flex.Page(1.875 * frame, 1600, 2, "A", 0, frame, 40_000,
                                                                 flex.ALPHANUMERIC, 0, words, 0)]), [])
-                self.assertEqual(assembler.refused, 1)
+                self.assertEqual((assembler.refused, assembler.checked), (1, 1))
         # A group's whose assignment was missed had no message to give.
         page = self.to_group("OF OTHERS", 5)
         assembler = flex.Assembler()
         assembler.pages([flex.Page(page.time_s, 1600, 2, "A", 0, 5, page.address, page.vector_type, 0,
                                    (page.words[0] ^ 1, *page.words[1:]), 0)])
-        self.assertEqual(assembler.refused, 0)
+        self.assertEqual((assembler.refused, assembler.checked), (0, 0))
 
     def test_a_message_longer_than_any_is_dropped(self):
         message, frames = modulator.fragmented(np.random.default_rng(16), (1600, 2), 0, 0)

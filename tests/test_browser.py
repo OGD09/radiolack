@@ -43,6 +43,7 @@ from radiolack import PROJECT_URL, __version__, drmlib, r82xx
 from radiolack.radio import Radio
 from radiolack.elements import Kept
 from radiolack.plugins import lrpt_demod, meteor, pagers, swath
+from radiolack.plugins.core import Output
 from radiolack.satellites import checked_satellite
 from radiolack.schedule import Auto, plan
 from radiolack.sky import Sky, Tracker
@@ -5604,11 +5605,11 @@ class BrowserTest(unittest.TestCase):
                 page.locator('#pane-body [data-shows="table"]').click()
                 row = page.locator("#pane-body table.results tbody tr", has_text="1000014").first
                 expect(row).to_be_visible()
-                # One Protocol column, the message last after Seen (FLEX's pull request 4).
+                # One Protocol column (FLEX's pull request 4), the message right after its address.
                 expect(page.locator("#pane-body table.results thead th")).to_have_text(
-                    ["Address", "Protocol", "Function", "Type", "Pages", "Seen", "Message"])
-                expect(row.locator("td").nth(1)).to_have_text("POCSAG 512")
-                expect(row.locator("td").nth(6)).to_have_text("0123456789")
+                    ["Address", "Message", "Protocol", "Function", "Type", "Pages", "Seen"])
+                expect(row.locator("td").nth(1)).to_have_text("0123456789")
+                expect(row.locator("td").nth(2)).to_have_text("POCSAG 512")
                 # An address takes the name that the user gives it, in place of its number in the first column.
                 row.locator("td").nth(1).click()
                 card = page.get_by_role("dialog")
@@ -5623,6 +5624,69 @@ class BrowserTest(unittest.TestCase):
                     page, page.locator("#pane-body table.results tbody tr", has_text=f"Test pager {browser}").locator(".pick"))
                 page.get_by_role("button", name="Stop Pagers").click()
                 expect(page.locator("#pane")).to_be_hidden()
+
+    @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
+    def test_pagers_long_messages_and_flex_messages_dropped(self):
+        # On a computer and on a phone (plugins.md, Where Pagers' audit stands): a long message wraps in Messages,
+        # its spaces kept, follows its address in Addresses, cut to the place left, and shows whole in the
+        # address's card; the FLEX messages dropped by their own check are counted under the head, in amber
+        # beyond half of them.
+        text = "TWO  SPACES " + "A LONG MESSAGE OF MADE-UP WORDS " * 12 + "X" * 150
+        fields = {"address": "1000003", "protocol": "POCSAG 1200", "function": 3, "type": "alphanumeric",
+                  "message": text}
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
+        outputs: list[Output] = []
+        with mock.patch.object(pagers.PagersDecoder, "process",
+                               lambda decoder, block: outputs.pop() if outputs else None):
+            for browser in BROWSERS:
+                for options in ({}, PHONE):
+                    server = LocalServer(source=RtlSdrSource("pagers", program=FAKE_RTL_TCP, centre_hz=440_100_000,
+                                                             sample_rate_hz=1_024_000))
+                    server.start()
+                    try:
+                        with (self.subTest(browser=browser, phone=bool(options)),
+                              self.interfaces(browser, server.url, 1, **options) as [page]):
+                            self.assert_pagers_long_message(page, server, outputs, text, fields, bool(options))
+                    finally:
+                        outputs.clear()
+                        server.stop()
+
+    def assert_pagers_long_message(self, page, server, outputs, text, fields, phone) -> None:
+        """What test_pagers_long_messages_and_flex_messages_dropped expects on one page."""
+        server.start_plugin("pagers")
+        page.keyboard.press("Escape")       # the Receivers menu
+        if phone:
+            page.locator("#pane-handle").tap()
+        line = page.locator("#pane-slots")
+        outputs.append(Output(entities={"1000003": {**fields, "pages": 1, "name_key": "1000003"}},
+                              messages=[{"says": f"1000003, POCSAG 1200, function 3, alphanumeric: {text}", **fields}]))
+        journal = page.locator("#pane-body ol.journal")
+        expect(journal).to_contain_text("X" * 150)
+        expect(line).to_be_hidden()
+        self.assertIn("TWO  SPACES", journal.inner_text())
+        fits = "(node) => node.scrollWidth <= node.clientWidth"
+        self.assertTrue(journal.evaluate(fits))
+        self.assertTrue(page.locator("#pane-body").evaluate(fits))
+        outputs.append(Output(dropped=(3, 44)))
+        expect(line).to_have_text("FLEX: 3 of 44 messages dropped, their check failed")
+        expect(line.locator(".warn")).to_have_count(0)
+        outputs.append(Output(dropped=(44, 80)))
+        expect(line.locator(".warn")).to_have_text("FLEX: 44 of 80 messages dropped, their check failed")
+        page.locator('#pane-body [data-shows="table"]').click()
+        expect(page.locator("#pane-body table.results thead th")).to_have_text(
+            ["Address", "Message", "Protocol", "Function", "Type", "Pages", "Seen"])
+        cell = page.locator("#pane-body table.results tbody td").nth(1)
+        expect(cell).to_have_text(text)
+        self.assertTrue(cell.evaluate("(node) => node.scrollWidth > node.clientWidth"))      # cut, with an ellipsis
+        # In sight without scrolling the table, at its least width at least.
+        pane, box = page.locator("#pane").bounding_box(), cell.bounding_box()
+        self.assertGreaterEqual(box["width"], 180 if phone else 110)
+        self.assertLessEqual(box["x"] + box["width"], pane["x"] + pane["width"] + 1)
+        page.locator("#pane-body table.results .pick").click()
+        whole = page.get_by_role("dialog").locator(".map-details .long dd")
+        expect(whole).to_have_text(text)
+        self.assertTrue(whole.evaluate(fits))
+        self.assertGreater(whole.bounding_box()["height"], 60)       # over several lines
 
     @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
     def test_each_plugin_s_tab_keeps_the_view_chosen_in_it(self):

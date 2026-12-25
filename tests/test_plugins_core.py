@@ -637,6 +637,21 @@ class ResultsTest(unittest.TestCase):
         self.assertEqual(results.since(0)[0][0]["fields"], {"x": 1})
 
 
+class DroppedTest(unittest.TestCase):
+    def test_the_results_keep_the_messages_dropped_by_their_check(self) -> None:
+        results = Results()
+        results.add(Output(), 1.0)
+        self.assertEqual((results.dropped, results.version), (None, 0))
+        results.add(Output(dropped=(3, 44)), 2.0)
+        self.assertEqual((results.dropped, results.version), ((3, 44), 1))
+        results.add(Output(messages=[{"n": 1}]), 3.0)
+        self.assertEqual((results.dropped, results.version), ((3, 44), 2))
+        core._check_dropped((0, 0))
+        for bad in (3, [3, 44], (3,), (5, 4), (-1, 4), (True, 4), (1.0, 4), ("1", 4)):
+            with self.subTest(bad=bad), self.assertRaises(TypeError):
+                core._check_dropped(bad)
+
+
 class ChannelTest(unittest.TestCase):
     def test_waits_outside_the_span_or_below_its_rate(self) -> None:
         channel = ChannelInput(145_100_000.0, 10_000.0, 25_000.0)

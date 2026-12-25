@@ -372,13 +372,28 @@ class InterruptedTest(unittest.TestCase):
         decoder = pagers.PagersDecoder(CHANNEL_RATE_HZ, pagers.PLUGIN.defaults())
         with self.assertNoLogs("radiolack"):
             self.assertEqual(heard(given, decoder), [])
-            self.assertEqual(decoder.refused, 1)
+            self.assertEqual(decoder.dropped, (1, 1))
             # Another channel begins the receivers again, and new settings the decoder: the count goes on.
             moved = [replace(block, frequency_hz=FREQUENCY_HZ + 25_000.0) for block in given]
             self.assertEqual(heard(moved, decoder), [])
             again = pagers.PagersDecoder(CHANNEL_RATE_HZ, pagers.PLUGIN.defaults())
             again.carry(decoder)
-        self.assertEqual(again.refused, 2)
+        self.assertEqual(again.dropped, (2, 2))
+
+    def test_the_count_of_the_dropped_is_told_once_there_is_one_and_as_it_changes(self):
+        # HELLO passes, then a frame whose check fails, then HELLO again: nothing is told before a message is dropped.
+        rng = np.random.default_rng(15)
+        _, good = flex_modulator.fragmented(rng, (1600, 2), 0, 0)
+        _, bad = flex_modulator.fragmented(rng, (1600, 2), 0, 0)
+        for frame in bad:
+            for entry in frame.phases["A"]:
+                entry.words[0] ^= 1
+        decoder = pagers.PagersDecoder(CHANNEL_RATE_HZ, pagers.PLUGIN.defaults())
+        told = []
+        for frames in (good, bad, good):
+            outputs = [decoder.process(block) for block in blocks(self.flex_sky(*frames))]
+            told.append([output.dropped for output in outputs if output is not None and output.dropped is not None])
+        self.assertEqual(told, [[], [(1, 2)], [(1, 3)]])
 
     def test_a_page_s_time_is_its_signal_s_whatever_the_blocks(self):
         first = times(blocks(self.pocsag))
