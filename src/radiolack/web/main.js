@@ -369,6 +369,7 @@ const followChipEl = $('#follow-chip'), followTextEl = $('#follow-text');
 let follow = NO_FOLLOW;
 let statusNotice = null;        // the notice the status line shows: {number, name, text, downlinkHz}
 let passNotice = null;          // the minute's notice of a pass that takes the receiver shown: {text, pass}
+let unfollowed = null;          // the pass that holds it, its Follow stopped: {text, pass, follows}
 let passNoticeTimer = 0;        // its countdown, once a second while it shows
 let offsetAsked = null;         // the offset sent, {hz, at}, until the follow state brings it
 const OFFSET_ASKED_MS = 1000;   // after this, the follow state's offset is the one to add to
@@ -632,13 +633,14 @@ const stream = new EngineStream({
     syncMenuBadge();
     // A reservation that comes or goes changes what tunes: the scans, the status line and the tip.
     if (scanner) syncScanner();
+    pane.setRadios(state);    // first: the status line asks it of the pass that holds the receiver
     updateStatus();
     viewChanged();
-    pane.setRadios(state);
   },
   onPlugins: (state) => {
     pluginsState = state;
     pane.setState(state);
+    if (unfollowed) updateStatus();     // its Follow needs the satellites' plugin
     syncRecordingLive();      // a journal's size, every second while it grows
     // A journal's file that came or went: the list changed.
     if (recordingsShown() && recordingKeyNow() !== recordingsKey) askRecordings();
@@ -2180,16 +2182,19 @@ function updateStatus() {
   // A scheduled pass that holds the receiver shown says until when.
   const pass = streamState === 'open' && radios
     ? radios.radios.find((radio) => radio.id === radios.shown)?.pass ?? null : null;
+  unfollowed = streamState === 'open' ? pane.unfollowedPass() : null;
   if (held) text += ` · ${reservedStatus(held)}${pass ? ` until ${clockText(pass.setS)}` : ''}`;
-  else if (pass) text += ` · ${heldText(pass)}`;
+  else if (pass && !unfollowed) text += ` · ${heldText(pass)}`;
   shownRateNote = streamState === 'open' ? modeRateNote(S.mode, S.fs) : '';
   if (shownRateNote) text = `${shownRateNote} · ${text}`;
   if (statusNote) text = `${statusNote} · ${text}`;
   if (gpuError) text = `${gpuError} · ${text}`;
   if (storage && storage.directory !== null && !storage.saving) text += ' · changes not saved';
-  // Follow under way, or the notice of a satellite's rise, with its Follow, heads the line.
-  statusNotice = streamState === 'open' && follow.number === null ? pane.satelliteNotice() : null;
+  // Follow under way, a pass whose Follow stopped, with Follow and Skip, or the notice of a satellite's rise, with
+  // its Follow, heads the line.
+  statusNotice = streamState === 'open' && follow.number === null && !unfollowed ? pane.satelliteNotice() : null;
   if (streamState === 'open' && follow.number !== null) text = `${followStatus(follow)} · ${text}`;
+  else if (unfollowed) text = `${unfollowed.text} · ${text}`;
   else if (statusNotice) text = `${statusNotice.text} · ${text}`;
   // DRM's text message, the station's own words, heads the line while it comes.
   const message = streamState === 'open' && S.mode === 'DRM' ? drmStatusText(drm) : '';
@@ -2197,7 +2202,7 @@ function updateStatus() {
   // The minute's notice of a pass that takes the receiver shown heads the line, with Skip, in place of Follow's.
   passNotice = streamState === 'open' ? pane.scheduleNotice() : null;
   if (passNotice) {
-    statusNotice = null;
+    statusNotice = unfollowed = null;
     const stops = sweepRuns() ? ' and stops the range scan' : memoryRuns() ? ' and stops the memory scan' : '';
     text = `${passNotice.text}${stops} · ${text}`;
   }
@@ -2207,16 +2212,17 @@ function updateStatus() {
   }
   const shown = `${text}${remoteState?.on ? ' · remote access on' : ''}`;
   if (statusTextEl.textContent !== shown) statusTextEl.textContent = shown;
-  const noticed = !!statusNotice || !!passNotice;
+  const noticed = !!statusNotice || !!passNotice || !!unfollowed;
   if (statusEl.classList.contains('notice') !== noticed) statusEl.classList.toggle('notice', noticed);
-  if (statusFollowEl.hidden !== !statusNotice) statusFollowEl.hidden = !statusNotice;
-  if (statusSkipEl.hidden !== !passNotice) statusSkipEl.hidden = !passNotice;
-  if (passNotice) {
-    const label = `Skip ${passNotice.pass.name}'s pass`;
+  const skips = passNotice?.pass ?? unfollowed?.pass, follows = unfollowed?.follows ? unfollowed.pass : statusNotice;
+  if (statusFollowEl.hidden !== !follows) statusFollowEl.hidden = !follows;
+  if (statusSkipEl.hidden !== !skips) statusSkipEl.hidden = !skips;
+  if (skips) {
+    const label = `Skip ${skips.name}'s pass`;
     if (statusSkipEl.getAttribute('aria-label') !== label) statusSkipEl.setAttribute('aria-label', label);
   }
-  if (statusNotice) {
-    const label = `Follow ${statusNotice.name}`;
+  if (follows) {
+    const label = `Follow ${follows.name}`;
     if (statusFollowEl.getAttribute('aria-label') !== label) statusFollowEl.setAttribute('aria-label', label);
   }
 }
@@ -2252,10 +2258,12 @@ function stepOffset(steps) {
 }
 $('#follow-stop').addEventListener('click', () => stream.stopFollow());
 statusFollowEl.addEventListener('click', () => {
-  if (statusNotice) stream.follow(statusNotice.number, statusNotice.downlinkHz);
+  if (unfollowed) stream.follow(unfollowed.pass.number, null);      // on the pass's downlink
+  else if (statusNotice) stream.follow(statusNotice.number, statusNotice.downlinkHz);
 });
 statusSkipEl.addEventListener('click', () => {
-  if (passNotice) pane.skipPass(passNotice.pass);
+  const notice = passNotice ?? unfollowed;
+  if (notice) pane.skipPass(notice.pass);
 });
 
 // ------------------------------------------------------------------ layout and view

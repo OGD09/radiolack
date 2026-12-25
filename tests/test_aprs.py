@@ -190,6 +190,8 @@ class PositionTest(unittest.TestCase):
         self.assertEqual(aprs.symbol("\\", "#"), ("Digipeater", "digipeater"))
         self.assertEqual(aprs.symbol("R", "#"), ("Digipeater (R)", "digipeater"))
         self.assertEqual(aprs.symbol("/", "~"), ("Symbol /~", "point"))
+        self.assertEqual(aprs.symbol("/", "\n"), ("Symbol /0x0A", "point"))        # on one line, whatever came
+        self.assertEqual(aprs.symbol("\xff", " "), ("Symbol 0xFF0x20", "point"))
         self.assertEqual({shape for _, shape in aprs.SYMBOLS.values()}, set(aprs.SHAPES))
         # Every shape is one that the interface draws (shapes.js).
         drawn = set(re.findall(r"^  (\w+): \{ path", (WEB_DIR / "shapes.js").read_text(encoding="utf-8"), re.M))

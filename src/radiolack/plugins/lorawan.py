@@ -28,13 +28,17 @@ under the AppKey and which gives a number, and the network's answer within
 ``ACCEPT_S``, whose MIC passes too and which gives the rest (``session``).
 They are given back to be kept (``Told.learned``) once a frame has passed
 under them, never before: a request missed between the two would make wrong
-ones. The latest kept are tried beside those of a join just heard.
+ones. The latest kept are tried beside those of a join just heard, and an
+AppKey removed, or typed again, takes its session with it
+(``forget_sessions``).
 
 An uplink comes with plain chirps, a downlink with inverted ones and without
 a CRC: a frame that says otherwise, a relay's among them, is no frame of
 LoRaWAN's to read. LoRaWAN 1.1's keys are not taken.
 
-``Devices`` keeps what is known of each device. Nothing here is logged.
+``Devices`` keeps what is known of each device. A frame whose counter goes
+back says so: it was sent again after others, by its device or another
+sender, or its device started again. Nothing here is logged.
 """
 
 from __future__ import annotations
@@ -274,16 +278,27 @@ class Devices:
     def __init__(self) -> None:
         self._known: dict[str, _Known] = {}                             # the latest heard last
         self._latest: dict[tuple[int, bool], tuple[bytes, bool]] = {}   # an address' latest frame each way, its read
-        self._high: dict[tuple[str, bool], int] = {}                    # a named device's counter's high half
+        self._counters: dict[tuple[str, int, bool], int] = {}           # a named device's latest, by address, each way
         self._asked: dict[int, tuple[int, float]] = {}                  # a joiner's latest request, its number and time
         self._sessions: dict[tuple[int, bytes], Device] = {}            # a joiner's, by its identifier and AppKey
 
     def forget(self, now_s: float, after_s: float) -> None:
-        """Let go of the devices heard long ago."""
-        for key in [key for key, known in self._known.items() if now_s - known.heard_s > after_s]:
-            del self._known[key]
+        """Let go of the devices heard long ago, up to the first heard
+        since."""
+        while self._known and now_s - next(iter(self._known.values())).heard_s > after_s:
+            del self._known[next(iter(self._known))]
         while len(self._latest) > DEVICES_MAX:
             del self._latest[next(iter(self._latest))]
+
+    def forget_sessions(self, before: Sequence[Joiner], joiners: Sequence[Joiner]) -> None:
+        """Forget the sessions heard under the AppKeys of ``before`` that
+        ``joiners`` has no more, or that their user typed again since, which
+        leaves them without the session kept beside them."""
+        kept = {(each.dev_eui, each.app_key): each.session for each in joiners}
+        for each in before:
+            key = each.dev_eui, each.app_key
+            if key not in kept or (each.session is not None and kept[key] is None):
+                self._sessions.pop(key, None)
 
     def _heard(self, key: str, now_s: float) -> dict[str, Any]:
         known = self._known.pop(key, None) or _Known({"frames": 0})
@@ -334,6 +349,8 @@ class Devices:
         heard = asked_s(joiner) > float("-inf")
         if heard:
             self._sessions[joiner.dev_eui, joiner.app_key] = found
+            for counted in [each for each in self._counters if each[0] == joiner.name]:
+                del self._counters[counted]     # they begin again, at the same address or another
         elif sum(other.app_key == joiner.app_key for other in joiners) > 1:
             return f"Join accept, address {address_text(found.address)}, its request not heard"
         eui, address = eui_text(joiner.dev_eui), address_text(found.address)
@@ -356,13 +373,15 @@ class Devices:
     def read(self, frame: Data, devices: Sequence[Device], now_s: float, joiners: Sequence[Joiner] = ()) -> Told:
         """Take a data frame."""
         address, found, name, why = address_text(frame.address), None, None, ""
-        joined, learned = None, None
+        joined, learned, latest = None, None, None
         try:
             for device, joiner in self._candidates(frame, devices, joiners):
-                found = opened(frame, device, self._high.get((device.name, frame.downlink)))
+                counted = device.name, device.address, frame.downlink
+                latest = self._counters.get(counted)
+                found = opened(frame, device, None if latest is None else latest >> 16)
                 if found is not None:
                     name, joined = device.name, joiner
-                    self._high[name, frame.downlink] = found[0] >> 16
+                    self._counters[counted] = found[0]
                     if joiner is not None and device != (
                             joiner.session and dataclasses.replace(joiner.session, name=joiner.name)):
                         learned = dataclasses.replace(joiner, session=device)
@@ -391,6 +410,8 @@ class Devices:
             fields["port"] = frame.port
         way_text = ("Confirmed " if frame.confirmed else "") + ("downlink" if frame.downlink else "uplink")
         says = way_text[0].upper() + way_text[1:] + f" {counter}"
+        if found is not None and latest is not None and counter < latest:
+            says += f", counter back from {latest}"
         if frame.port is not None:
             says += f", port {frame.port}"
         if frame.acknowledges:

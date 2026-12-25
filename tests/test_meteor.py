@@ -584,6 +584,7 @@ class DecoderTest(unittest.TestCase):
         ended = away.idle(now_s + 1, context)
         assert ended is not None
         self.assertIs(ended.record, False)
+        self.assertRegex(ended.messages[0]["says"], "^Meteor-M N9-8's pass ends: 0 s recorded, decoding$")
         away.cancel()
 
     def test_a_later_pass_never_joins_one_left_open(self) -> None:
@@ -661,6 +662,13 @@ class DecoderTest(unittest.TestCase):
         with mock.patch.object(meteor.Decoding, "add") as add:
             other.carry(following)
         self.assertIs(add.call_args.args[0].spool, spool)
+        # Its journal says so before the next one waits for a pass of its own.
+        output = other.process(Block(np.zeros(5000, np.complex64), RATE_HZ, 137_100_000.0, HIGHEST_S + 1, None, context))
+        self.assertEqual([(message["says"], message["recorded_s"]) for message in output.messages],
+                         [("Meteor-M N9-9's pass ends: 1 s recorded, decoding", 1.0)])
+        self.assertEqual(self.outputs(other, Block(np.zeros(5000, np.complex64), RATE_HZ, 137_100_000.0,
+                                                   HIGHEST_S + 2, None, context)),
+                         "no satellite listed sends LRPT on 137.100 MHz")
         other.cancel()
         decoding = meteor.Decoding()
         decoding.cancel()

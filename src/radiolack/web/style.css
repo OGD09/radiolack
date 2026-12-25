@@ -1154,7 +1154,7 @@ table.results.sat-table .sat-auto-cell { width: 1px; padding-left: 4px; padding-
 /* The satellites received automatically, in their settings: a block each. */
 .sat-auto-one { display: flex; flex-direction: column; gap: 4px; padding: 6px 0; border-bottom: 1px solid var(--line-soft); }
 .sat-auto-one .line { display: flex; align-items: center; gap: 6px; }
-.sat-auto-one .line input[type="text"] { width: 4em; }
+#pane-settings .sat-auto-one .line input[type="text"] { width: 4em; }
 .sat-auto-one .line select { width: auto; max-width: 100%; }
 .sat-auto-one .note { margin: 0; }
 /* The satellites' views (satelliteviews.js): Sky | Map above the timeline and the table, the sky plot and the map side

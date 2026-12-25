@@ -509,9 +509,14 @@ class MeteorDecoder:
         self._signal: dict[str, Any] = {}
         self._recorded = False
         self._kept: Spool | None = None     # the pass whose channel's recording was asked for
+        self._begun = Output()              # what the next output begins with: a pass ended by ``carry``
+
+    def _output(self) -> Output:
+        begun, self._begun = self._begun, Output()
+        return begun
 
     def process(self, block: Block) -> Output:
-        output = Output()
+        output = self._output()
         samples = cleaned(block.samples)
         if block.recorded:
             self._recorded = True
@@ -555,7 +560,7 @@ class MeteorDecoder:
         pass begins."""
         if self._spool is None and self._kept is None and not self._decoding.busy:
             return None
-        output = Output()
+        output = self._output()
         self._signal = {}
         if self._due(time_s) or context is not self._sky:
             self._looked_s = time_s
@@ -571,7 +576,7 @@ class MeteorDecoder:
         """Dropped by the core: a recording read whole is decoded now,
         here; during a pass, its channel and the passes being decoded go
         to the next decoder (``carry``)."""
-        output = Output()
+        output = self._output()
         if self._recorded and self._spool is not None:
             spool, self._spool = self._spool, None
             self._identify(spool)
@@ -590,14 +595,12 @@ class MeteorDecoder:
 
     def carry(self, previous: MeteorDecoder) -> None:
         """Take the passes being decoded, and the pass being recorded where
-        its Downlink is the same; another one's is decoded as it stands."""
+        its Downlink is the same; another one's, as when a scheduled pass
+        gives the user's Downlink back, ends and is decoded as it stands."""
         self._decoding = previous._decoding
-        spool, previous._spool = previous._spool, None
-        if spool is not None:
-            if previous._downlink_hz == self._downlink_hz:
-                self._spool = spool
-            else:
-                self._decoding.add(Job(spool, previous._rate, previous._lines))
+        if previous._spool is not None and previous._downlink_hz != self._downlink_hz:
+            previous._end_pass(self._begun, "'s pass ends")
+        self._spool, previous._spool = previous._spool, None
         self._up, self._sky, self._signal = previous._up, previous._sky, previous._signal
         self._kept = previous._kept
 
@@ -615,11 +618,13 @@ class MeteorDecoder:
         computer that slept, its satellite being on a later pass."""
         return self._up is None or self._up[2] != spool.number or now_s - spool.ended_s > MAX_PASS_S
 
-    def _end_pass(self, output: Output) -> None:
+    def _end_pass(self, output: Output, ending: str = " set") -> None:
+        """End the pass being recorded and decode it, as ``output`` tells:
+        its satellite's name, then ``ending``."""
         spool, self._spool = self._spool, None
         assert spool is not None
         self._decoding.add(Job(spool, self._rate, self._lines))
-        output.messages.append({"says": f"{spool.satellite or 'LRPT'} set: {spool.seconds:.0f} s recorded, decoding"
+        output.messages.append({"says": f"{spool.satellite or 'LRPT'}{ending}: {spool.seconds:.0f} s recorded, decoding"
                                         + (f" (stopped short: {spool.short})" if spool.short else ""),
                                 "satellite": spool.satellite, "recorded_s": round(spool.seconds, 1)})
 

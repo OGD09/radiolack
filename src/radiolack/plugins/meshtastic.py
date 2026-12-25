@@ -13,13 +13,14 @@ The rest is its content, encrypted by its channel's key: AES in counter
 mode, or CCM on a channel that authenticates its packets, whose tag then
 proves the key, the nonce made of the packet's id and its sender.
 
-``Channel`` is a channel's name and key. ``preset_channel`` is the one that
-every Meshtastic radio starts on, named after its modem preset, which the
-frame's settings tell, under the key that the firmware publishes
-(``DEFAULT_KEY``): the only key that Radiolack ships. The user types the
-others (``channel_key``, lorakeys.py). Radiolack tries a
-channel on a packet when their hashes agree alone, never a list of keys.
-A hash of one byte agrees by chance once in 256, and counter mode proves
+``Channel`` is a channel's name and key. ``default_channels`` gives the one
+that a Meshtastic radio starts on, under the key that the firmware publishes
+(``DEFAULT_KEY``), the only one that Radiolack ships: it is named after the
+radio's modem preset, which the frame's settings tell, or ``CUSTOM`` where
+its user typed them. The user types the others' keys (``channel_key``,
+lorakeys.py). Radiolack tries a channel on a packet when their hashes agree
+alone, never a list of keys. A hash of one byte agrees by chance once in
+256, and counter mode proves
 nothing: a content is read only where it parses whole as a message of a
 known port, its fields in the order that the firmware writes them
 (``message_of``, ``read``), otherwise it stays encrypted. A content that
@@ -35,8 +36,10 @@ from __future__ import annotations
 
 import base64
 import math
+import re
 import string
 import struct
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, NamedTuple
@@ -51,7 +54,9 @@ AUTHENTICATED = 0xAE            # what a channel that authenticates its packets 
 TAG_BYTES = 12
 NO_MODULE = "python3-cryptography is missing"
 
-# The modem presets' names, a channel's name while its user gives none, by spreading factor and bandwidth.
+# A channel's name while its user gives none: its radio's modem preset's, by spreading factor and bandwidth, or CUSTOM
+# on a radio whose user typed them, whatever they are (Channels.cpp, getName).
+CUSTOM = "Custom"
 PRESETS = {(7, 500_000.0): "ShortTurbo", (7, 250_000.0): "ShortFast", (8, 250_000.0): "ShortSlow",
            (9, 500_000.0): "MediumTurbo", (9, 250_000.0): "MediumFast", (10, 250_000.0): "MediumSlow",
            (11, 500_000.0): "LongTurbo", (11, 250_000.0): "LongFast", (11, 125_000.0): "LongMod",
@@ -71,6 +76,12 @@ OTHER_PORTS = {2: "Remote hardware", 5: "Routing", 6: "Administration", 7: "Comp
 NODES_MAX = 5_000               # the nodes kept, at most, the core's bound on a plugin's entities
 REPEATS_S = 600.0               # a packet heard again within this long is a repeat
 REPEATS_MAX = 5_000
+SHOWN_VALUES = ("speed_km_h", "altitude_m")     # what a position's line names between braces, for the units chosen
+
+# What a line of text shows as spaces: control characters, line and paragraph separators, and the embeddings, overrides
+# and isolates that would turn the reading order of what follows. Everything else shows as sent, an emoji that this
+# Python's Unicode does not know yet included.
+_AS_SPACES = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069]")
 
 VARINT, FIXED64, BYTES, FIXED32 = 0, 1, 2, 5
 # The fields of a content (Data), by their wire type: a later firmware may add others.
@@ -164,11 +175,12 @@ def node_name(number: int) -> str:
     return f"!{number:08x}"
 
 
-def preset_channel(spreading: int, bandwidth_hz: float) -> Channel | None:
-    """The default channel of the preset that a frame's settings are, or
-    None for settings of no preset."""
-    name = PRESETS.get((spreading, bandwidth_hz))
-    return None if name is None else Channel(name, DEFAULT_KEY)
+def default_channels(spreading: int, bandwidth_hz: float) -> tuple[Channel, ...]:
+    """The default channel of a radio that sends with these settings, under
+    the names that it may have: its preset's, if they are one's, and the one
+    of settings typed."""
+    preset = PRESETS.get((spreading, bandwidth_hz))
+    return tuple(Channel(name, DEFAULT_KEY) for name in (preset, CUSTOM) if name is not None)
 
 
 def _decrypted(packet: Packet, channel: Channel, authenticated: bool) -> bytes | None:
@@ -290,15 +302,15 @@ def _float(fields: Fields, number: int) -> float | None:
 
 
 def _text(data: bytes | None) -> str | None:
-    """A text on one line, its control characters as spaces, or None where
-    it is not UTF-8."""
+    """A text on one line, as sent but for ``_AS_SPACES``, empty where
+    nothing of it would show, or None where it is not UTF-8."""
     if data is None:
         return None
     try:
-        text = data.decode("utf-8")
+        text = _AS_SPACES.sub(" ", data.decode("utf-8")).strip()
     except UnicodeDecodeError:
         return None
-    return "".join(character if character.isprintable() else " " for character in text).strip()
+    return text if any(unicodedata.category(each) not in ("Cf", "Mn", "Zs") for each in text) else ""
 
 
 # What a port's payload says: a line, and the fields that it gives its sender.
@@ -307,8 +319,8 @@ Said = tuple[str, dict[str, Any]]
 
 
 def _read_text(name: str, payload: bytes) -> Said | None:
-    text = _text(payload)
-    return None if not text else (f'{name}: "{text}"', {})
+    text = _text(payload) if payload else None
+    return None if text is None else (f'{name}: "{text}"' if text else f"{name}, empty", {})
 
 
 def _read_position(payload: bytes) -> Said | None:
@@ -399,13 +411,16 @@ def read(message: Message) -> Said:
 class Told(NamedTuple):
     """What a packet told: its sender's fields and name, what it says,
     whether it repeats a packet already told, which a key given since does
-    not read, and whether its content stays encrypted."""
+    not read, whether its content stays encrypted, and the values of the
+    keys that ``says`` holds between braces in Radiolack's own words: a text
+    may hold some too, which show as sent."""
 
     fields: dict[str, Any]
     name: str
     says: str
     repeated: bool
     encrypted: bool
+    values: dict[str, Any]
 
 
 class Nodes:
@@ -413,16 +428,18 @@ class Nodes:
 
     def __init__(self) -> None:
         self._nodes: dict[int, dict[str, Any]] = {}     # the latest heard last
-        self._heard_s: dict[int, float] = {}
-        # Each packet's latest time, and whether it was read.
+        self._heard_s: dict[int, float] = {}            # in the same order
+        # Each packet's latest time, and whether it was read, the latest heard last.
         self._repeats: dict[tuple[int, int], tuple[float, bool]] = {}
 
     def forget(self, now_s: float, after_s: float) -> None:
-        """Let go of the nodes and the packets heard long ago."""
-        for number in [each for each, heard_s in self._heard_s.items() if now_s - heard_s > after_s]:
+        """Let go of the nodes and the packets heard long ago, up to the
+        first heard since."""
+        while self._heard_s and now_s - next(iter(self._heard_s.values())) > after_s:
+            number = next(iter(self._heard_s))
             del self._heard_s[number], self._nodes[number]
-        for key in [each for each, (heard_s, _) in self._repeats.items() if now_s - heard_s > REPEATS_S]:
-            del self._repeats[key]
+        while self._repeats and now_s - next(iter(self._repeats.values()))[0] > REPEATS_S:
+            del self._repeats[next(iter(self._repeats))]
 
     def _name(self, number: int) -> str:
         return str(self._nodes.get(number, {}).get("name") or node_name(number))
@@ -433,8 +450,8 @@ class Nodes:
         earlier_s, was_read = self._repeats.pop(repeat, (-math.inf, False))
         self._repeats[repeat] = now_s, was_read
         node = self._nodes.pop(packet.sender, None) or {"frames": 0}
-        self._nodes[packet.sender] = node
-        self._heard_s[packet.sender] = now_s
+        self._heard_s.pop(packet.sender, None)
+        self._nodes[packet.sender], self._heard_s[packet.sender] = node, now_s
         for kept, most in ((self._repeats, REPEATS_MAX), (self._nodes, NODES_MAX)):
             while len(kept) > most:
                 oldest = next(iter(kept))
@@ -453,6 +470,7 @@ class Nodes:
         repeated = now_s - earlier_s <= REPEATS_S and (was_read or message is None)
         self._repeats[repeat] = now_s, was_read or message is not None
         to = "all" if packet.to == BROADCAST else self._name(packet.to)
+        given: dict[str, Any] = {}
         if message is None:
             node.setdefault("encrypted", True)
             left = f", {packet.hop_limit} hop{'' if packet.hop_limit == 1 else 's'} left"
@@ -466,5 +484,6 @@ class Nodes:
             node.update(given)
             node["encrypted"] = False
             node["channel"] = message.channel or "in the clear"
-        return Told(dict(node), self._name(packet.sender), says, repeated, message is None)
+        return Told(dict(node), self._name(packet.sender), says, repeated, message is None,
+                    {key: given[key] for key in SHOWN_VALUES if key in given})
 

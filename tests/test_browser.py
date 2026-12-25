@@ -46,7 +46,7 @@ from radiolack.plugins import lrpt_demod, meteor, pagers, swath
 from radiolack.satellites import checked_satellite
 from radiolack.schedule import Auto, plan
 from radiolack.sky import Sky, Tracker
-from radiolack.recordings import ChannelRecording, recording_name, wav_header
+from radiolack.recordings import ChannelRecording, IQRecording, recording_name, wav_header
 from radiolack.remote import REMOTE_FILE, RemoteAccess
 from radiolack.report import ISSUES_URL
 from radiolack.rtltcp import RtlSdrSource, RtlTcpSource
@@ -58,7 +58,7 @@ from radiolack.store import (BOOKMARKS_FILE, ELEMENTS_FILE, OBSERVATIONS_FILE, S
                              SETTINGS_FILE, Store, shown_path)
 from radiolack.synthetic import Emitter, Schedule, SyntheticBand
 from radiolack.updates import UpdateResult
-from tests import ism_modulator, lora_modulator, lrpt_modulator, satellite_sky
+from tests import ft8_modulator, ism_modulator, lora_modulator, lrpt_modulator, satellite_sky
 from tests.fake_rtl_tcp import FLIGHTS
 from tests.fakes import (FAKE_RTL_TCP, LOOPBACK, FakeRtlTcpRuns, FakeUpdates, free_port, plug_usb_device,
                          stand_in_soapysdr)
@@ -83,6 +83,17 @@ def chosen_browsers(names: str) -> tuple[str, ...]:
     if unknown:
         raise ValueError(f"RADIOLACK_BROWSERS lists browsers that the tests do not drive: {', '.join(unknown)}")
     return chosen or DRIVEN
+
+
+def pass_lead_s() -> float:
+    """How long a pass of ``satellite_sky``'s orbit rises before its highest
+    point, from the engine's own plan."""
+    satellite = checked_satellite(satellite_sky.satellite_entry())
+    highest_s = time.time() + 3600
+    planned, _ = plan([Auto(satellite.number, "rtl_sdr:probe")], Sky(
+        [satellite], {satellite.number: satellite_sky.overhead(highest_s)}, satellite_sky.POSITION),
+        highest_s - 1800, Tracker())
+    return highest_s - planned[0].rise_s
 
 
 BROWSERS = chosen_browsers(os.environ.get("RADIOLACK_BROWSERS", ""))
@@ -4466,12 +4477,7 @@ class BrowserTest(unittest.TestCase):
         FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
         satellite = checked_satellite(satellite_sky.satellite_entry())
         name = satellite.name
-        # How long the pass rises before its highest point, from the engine's own plan.
-        probe_s = time.time() + 3600
-        planned, _ = plan([Auto(satellite.number, "rtl_sdr:probe")], Sky(
-            [satellite], {satellite.number: satellite_sky.overhead(probe_s)}, satellite_sky.POSITION),
-            probe_s - 1800, Tracker())
-        lead_s = probe_s - planned[0].rise_s
+        lead_s = pass_lead_s()
         latitude, longitude = satellite_sky.POSITION
         for browser in BROWSERS:
             with self.subTest(browser=browser), tempfile.TemporaryDirectory() as directory:
@@ -4526,6 +4532,97 @@ class BrowserTest(unittest.TestCase):
                         expect(body.locator(".sat-notice", has_text="is taken until")).to_have_count(0)
                         tick.click()
                         expect(tick).not_to_be_checked()
+                finally:
+                    server.stop()
+
+    @unittest.skipUnless(HAVE_SGP4, "the sgp4 module is missing (pip's satellites extra)")
+    def test_a_pass_whose_follow_stopped_one_overlapped_and_an_imaging_satellite_s_downlink(self):
+        # Three satellites of the shipped list on the fictitious orbit, received automatically: the first is up,
+        # its pass followed. Its Follow stopped, the tab and the status line say that the pass keeps the receiver,
+        # each with Follow, which takes it up again, and Skip, which gives the receiver back. The second rises
+        # while the first is up: its card offers Schedule, which has it take the receiver at the first's set. The
+        # third sends images: the settings list its LRPT downlinks, which Meteor-M decodes.
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
+        shipped = {each["name"]: each["number"] for each in json.loads(
+            (Path(radiolack.__file__).parent / "web" / "satellites.json").read_text(encoding="utf-8"))["satellites"]}
+        up, overlapped, weather = "ISS", "SO-50 (SaudiSat-1C)", "Meteor-M N2-4"
+        lead_s = pass_lead_s()
+        latitude, longitude = satellite_sky.POSITION
+        for browser in BROWSERS:
+            with self.subTest(browser=browser), tempfile.TemporaryDirectory() as directory:
+                now = time.time()
+                rises = {up: now - 60, overlapped: now + 300, weather: now + 9000}
+                kept = Kept()
+                kept.take([dataclasses.replace(satellite_sky.overhead(rise_s + lead_s), number=shipped[name])
+                           for name, rise_s in rises.items()], "file", list(shipped.values()), now)
+                store = Store(Path(directory) / "config")
+                store.save(ELEMENTS_FILE, {"elements": kept.stored()})
+                store.save(SETTINGS_FILE, {"antenna_position": {"latitude": latitude, "longitude": longitude}})
+                server = LocalServer(source=RtlSdrSource("satellite", program=FAKE_RTL_TCP), store=store)
+                server.start()
+                try:
+                    server.start_plugin("satellites")
+                    with self.interfaces(browser, server.url, 1) as [page]:
+                        page.keyboard.press("Escape")
+                        body = page.locator("#pane-body")
+                        for name in rises:
+                            tick = body.get_by_role("checkbox", name=f"Receive {name} automatically")
+                            tick.click()
+                            expect(tick).to_be_checked()
+                        row = body.locator("tbody tr", has_text=up).locator("button[data-follow]")
+                        expect(row).to_have_text("Following")
+                        status, banner = page.locator("#status"), body.locator(".sat-notice")
+                        follow, skip = page.locator("#status-follow"), page.locator("#status-skip")
+                        expect(banner).to_contain_text(f"{up} is up: Follow takes its downlink on Receiver 1")
+                        stopped = re.compile(rf"^Follow stopped: {up}'s pass holds Receiver 1 until \d\d:\d\d")
+                        # Follow stopped, then taken up again from the tab, and from the status line.
+                        for again in (banner.get_by_role("button", name=f"Follow {up}"), follow):
+                            row.click()
+                            expect(banner.locator("span")).to_have_text(stopped)
+                            expect(status).to_have_text(stopped)
+                            expect(status).not_to_contain_text(f"{up}'s pass until")
+                            expect(skip).to_be_visible()
+                            again.click()
+                            expect(row).to_have_text("Following")
+                            expect(banner).to_contain_text(f"{up} is up: Follow takes its downlink on Receiver 1")
+                            expect(follow).to_be_hidden()
+                            expect(skip).to_be_hidden()
+                        # The overlapped pass's card, from a press on its block, on the third row by name.
+                        timeline = body.locator(".sat-timeline canvas")
+                        x = 64 + (rises[overlapped] + lead_s - time.time()) / 86_400 * (
+                            timeline.bounding_box()["width"] - 72)
+                        timeline.click(position={"x": x, "y": 47})
+                        card = page.locator("#plugin-card")
+                        expect(card).to_contain_text(overlapped)
+                        expect(card).to_contain_text("Skipped: another pass holds Receiver 1 first.")
+                        card.get_by_role("button", name="Schedule").click()
+                        expect(card).to_contain_text(re.compile(
+                            r"Scheduled by hand on Receiver 1, from \d\d:\d\d, once the other pass has set: "
+                            r"Follow takes its downlink\."))
+                        box = card.bounding_box()
+                        self.assertLessEqual(box["y"] + box["height"], page.viewport_size["height"])
+                        card.get_by_role("button", name="Skip").click()
+                        expect(card).to_contain_text("Skipped: the receiver stays as it is.")
+                        card.get_by_role("button", name="Close").click()
+                        # The imaging satellite's downlink, its first by default.
+                        page.get_by_role("button", name="Satellites' settings").click()
+                        auto = page.locator("#pane-settings .sat-auto")
+                        downlink = auto.get_by_role("combobox", name=f"{weather}'s downlink, which Meteor-M decodes")
+                        expect(downlink).to_have_value("137900000")
+                        self.assertEqual(downlink.locator("option").all_inner_texts(),
+                                         ["LRPT 137.900 OQPSK", "LRPT 137.100 OQPSK"])
+                        downlink.select_option("137100000")
+                        page.reload()       # the engine keeps it
+                        page.get_by_role("button", name="Satellites' settings").click()
+                        expect(downlink).to_have_value("137100000")
+                        page.keyboard.press("Escape")
+                        # Skip gives the receiver back.
+                        row.click()
+                        expect(status).to_have_text(stopped)
+                        skip.click()
+                        expect(skip).to_be_hidden()
+                        expect(status).not_to_contain_text("Follow stopped")
+                        expect(banner.filter(has_text="Follow stopped")).to_have_count(0)
                 finally:
                     server.stop()
 
@@ -5082,6 +5179,42 @@ class BrowserTest(unittest.TestCase):
                 expect(page.locator("#ps-ft8-hop_20m")).to_be_checked()
                 expect(slots.locator(".slot-hop")).to_have_text(
                     "Band hopping moves a receiver reserved for it alone: stop, then start it reserved.")
+
+    def test_ft8_decodes_a_recording_that_holds_one_of_its_channels(self):
+        # A recording of the fictitious band around 6 m's FT8 dial, too narrow for FT4's and WSPR's, beside one of
+        # another band: Decode offers the first alone under "On a recording…" and decodes it to its end, its
+        # stations kept, without a line of slots, which are the clock's.
+        started, rate_hz, seconds = 1_797_163_197.0, 8_000 * 3, 21      # a slot of 12:00:00 UTC whole, from 3 s before
+        centre_hz = ft8_modulator.BAND_FT8_DIAL_HZ + ft8_modulator.AUDIO_CENTRE_HZ - 8_000
+        band = ft8_modulator.Band(clock=lambda: started, snr_db=0.0)
+        rng = np.random.default_rng(1)
+        noise = 0.05 / math.sqrt(2) * (rng.normal(size=rate_hz * seconds) + 1j * rng.normal(size=rate_hz * seconds))
+        samples = noise + band.samples(0.0, rate_hz, rate_hz * seconds, 0.05,
+                                       ft8_modulator.BAND_FT8_DIAL_HZ - centre_hz)
+        for browser in BROWSERS:
+            folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+            for at_hz, sound in ((centre_hz, samples), (144_800_000.0, noise)):
+                recording = IQRecording(folder, started, at_hz, rate_hz, hardware="a test", make_folder=False,
+                                        report=lambda recording, event, value: None, datatype="cf32_le")
+                recording.start()
+                self.assertTrue(recording.write(sound.astype("<c8").tobytes(), at_hz, started + seconds, False))
+                recording.stop()
+                self.assertTrue(recording.join(10.0))
+            url = self.serve(recordings=folder)
+            with self.subTest(browser=browser), self.interfaces(browser, url, 1) as [page]:
+                self.open_menu(page, "decode")
+                line = page.locator('#decode-list li[data-plugin="ft8"]')
+                line.get_by_role("switch", name="Run FT8, FT4 and WSPR").click()
+                line.get_by_role("button", name="On a recording…").click()
+                rows = line.locator(".start-recordings li")
+                expect(rows).to_have_count(1)
+                expect(rows).to_contain_text(f"24 kS/s {DOT} 0:{seconds}")
+                expect(line).to_contain_text("1 other I/Q recording does not hold what it decodes.")
+                rows.get_by_role("button", name=re.compile(r"^Decode the recording of ")).click()
+                head = page.locator("#pane-head")
+                expect(head).to_contain_text("Decoded to its end", timeout=CALLSIGN_WAIT_MS)
+                expect(page.locator("#pane-body tbody")).to_contain_text("Q3SEA")
+                expect(page.locator("#pane-slots")).to_be_hidden()
 
     @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
     def test_lora_s_and_the_ism_sensors_suggestions_show_whole_together_on_a_phone(self):

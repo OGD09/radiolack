@@ -11,7 +11,7 @@ import subprocess
 import unittest
 
 from radiolack.bandplan import load_plan
-from radiolack.plugins import core, lora
+from radiolack.plugins import lora
 from radiolack.server import WEB_DIR
 
 NODE = shutil.which("node")
@@ -21,7 +21,8 @@ const t = await import(process.argv[1]);
 const shapes = await import(process.argv[2]);
 const GROUPS = [{ value: 'lora_aprs', name: 'LoRa APRS' }, { value: 'meshtastic', name: 'Meshtastic' },
   { value: 'other', name: 'Other' }];
-const channel = (label, frequencyHz, cost = 1) => ({ label, frequencyHz, widthHz: 140000, rateHz: 250000, cost });
+const channel = (label, frequencyHz, cost = 1, rateHz = 250000) =>
+  ({ label, frequencyHz, widthHz: 140000, rateHz, cost });
 const APRS = channel('LoRa APRS', 433775000), FREE = channel('Free', 434100000), FAR = channel('Free', 868100000);
 const SPAN = { centreHz: 434000000, rateHz: 2048000 };
 const many = Array.from({ length: 8 }, (_, index) => channel('LoRa APRS', 433400000 + 150000 * index));
@@ -43,12 +44,26 @@ const joined = device({ name: 'Tide', encrypted: false, join_eui: '00-05', dev_e
 const METRIC = { distance: 'km', altitude: 'm', speed: 'km_h', verticalRate: 'm_s', pressure: 'kpa' };
 const said = (fields) => t.loraRow(entity('Q0AAA', { family: 'lora_aprs', ...fields }), METRIC).fields.latest;
 console.log(JSON.stringify({
-  id: t.LORA_ID, decoded: t.MAX_DECODED, none: t.NONE_WITHIN,
+  id: t.LORA_ID, none: t.NONE_WITHIN,
   lines: [t.channelsLine(state({}), SPAN), t.channelsLine(state({ channels: [APRS, FREE, FAR] }), SPAN),
     t.channelsLine(state({ channels: many }), SPAN), t.channelsLine(state({ state: 'waiting', channels: [FAR] }), SPAN)],
   held: [[433775000, 434100000], [433775000, 435500000], [433775000, 435500000, 435700000]].map((frequenciesHz) =>
     t.channelsLine(state({ reservation: { label: '433 MHz', frequenciesHz, why: null, offered: {} },
       channels: frequenciesHz.map((hz) => channel('LoRa APRS', hz)) }), SPAN, true)),
+  slow: [
+    [[channel('LoRa APRS', 433900000), channel('Meshtastic', 433875000, 2, 500000)], 433875000, 300000],
+    [[channel('LoRa APRS', 433900000), channel('Meshtastic', 433875000, 2, 500000),
+      channel('Free', 433850000, 2, 500000)], 433875000, 300000],
+    [[APRS, channel('Meshtastic', 433800000, 2, 500000)], 433800000, 240000],
+    [[APRS], 434000000, 240000],
+    // Two too fast for the receiver, one too many for the engine.
+    [[...many.slice(0, 7), channel('Meshtastic', 433875000, 2, 1500000)], 433800000, 1200000],
+    // Two that need different rates: the higher one decodes both.
+    [[APRS, channel('Meshtastic', 433800000, 2, 1000000), channel('Free', 433850000, 2, 500000)], 433800000, 400000],
+  ].map(([channels, centreHz, rateHz]) => t.channelsLine(state({ channels }), { centreHz, rateHz })),
+  heldSlow: t.channelsLine(state({ reservation: { label: '433 MHz', frequenciesHz: [433775000, 433800000], why: null,
+    offered: {} }, channels: [APRS, channel('Meshtastic', 433800000, 2, 500000)] }),
+    { centreHz: 433800000, rateHz: 300000 }, true),
   planned: PLANNED.map(([channels, centreHz, rateHz]) => t.channelsLine(state({ channels }), { centreHz, rateHz })),
   silent: [t.channelsLine(undefined, SPAN), t.channelsLine(state({ state: 'off' }), SPAN),
     t.channelsLine(state({ channels: [] }), SPAN), t.channelsLine(state({}), null),
@@ -114,12 +129,29 @@ class LoraTabTest(unittest.TestCase):
                                         "Meshtastic 433.875 · LoRaWAN 433.175", "warn": True})
 
     def test_its_constants_are_the_engine_s(self):
-        self.assertEqual((self.found["id"], self.found["decoded"]), (lora.ID, core.MAX_DECODED))
+        self.assertEqual(self.found["id"], lora.ID)
         self.assertIn(f"FREE_LABEL = '{lora.FREE_LABEL}'", (WEB_DIR / "loratab.js").read_text())
         # Every format placed on the map has its colour: raw frames give no position.
         self.assertIn(lora.LORA_APRS, self.found["colours"])
         self.assertIn(lora.MESHTASTIC, self.found["colours"])
         self.assertIn(f"MESHTASTIC = '{lora.MESHTASTIC}'", (WEB_DIR / "loratab.js").read_text())
+
+    def test_the_line_names_the_sample_rate_that_a_channel_needs(self):
+        one, two, none, outside, both, mixed = self.found["slow"]
+        self.assertEqual(one, {"text": "1 of the 2 channels in the span is decoded: LoRa APRS 433.900 · 1 needs "
+                                       "500 kS/s", "warn": True})
+        self.assertEqual(two["text"], "1 of the 3 channels in the span is decoded: LoRa APRS 433.900 · 2 need 500 kS/s")
+        # None fast enough: the lowest rate that decodes one.
+        self.assertEqual(none, {"text": "Its channels in the span need a sample rate of 250 kS/s at least.",
+                                "warn": True})
+        self.assertEqual(outside["text"], self.found["none"])
+        self.assertEqual(mixed["text"], "1 of the 3 channels in the span is decoded: LoRa APRS 433.775 · "
+                                        "2 need 1.000 MS/s")
+        self.assertEqual(both["text"], "6 of the 8 channels in the span are decoded: LoRa APRS 433.400, 433.550, "
+                                       "433.700, 433.850, 434.000, 434.150 · 1 needs 1.500 MS/s")
+        # A reserved receiver's channel that needs a higher rate lies within the span: not said beyond it.
+        self.assertEqual(self.found["heldSlow"]["text"], "1 of the 2 channels in the span is decoded: LoRa APRS "
+                                                         "433.775 · 1 needs 500 kS/s")
 
     def test_the_line_says_what_a_reserved_receiver_leaves_out(self):
         self.assertEqual(self.found["held"], [
