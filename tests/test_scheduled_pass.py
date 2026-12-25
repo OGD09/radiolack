@@ -27,7 +27,7 @@ from unittest import mock
 
 import numpy as np
 
-from radiolack import recordings, schedule
+from radiolack import orbits, recordings, schedule
 from radiolack.engine import Engine, Source, Subscription
 from radiolack.plugins import PLUGINS, core, host, meteor
 from radiolack.radio import may_read
@@ -636,6 +636,17 @@ class ImagingPassTest(PassCase):
         self.assertEqual(self.says("meteor").count(nothing), 1)
         self.assertEqual(log.left_out, [nothing])
 
+    async def test_a_pass_taken_back_at_a_set_planned_again_a_little_sooner_has_set(self):
+        # Planned at another moment, a set moves within EDGE_S: the scheduler may take the pass back just before.
+        await self.receiver_gone()
+        described = await self.taken()
+        for before_s, said in ((orbits.EDGE_S * 2, 0), (orbits.EDGE_S / 2, 1)):
+            with self.subTest(before_s=before_s):
+                self.radio.take_pass(described)
+                with mock.patch("time.time", lambda: described["set_s"] - before_s):
+                    self.radio.end_pass()
+                self.assertEqual(sum("brought nothing" in each for each in self.says("meteor")), said)
+
     async def test_meteor_m_stopped_during_its_pass_gives_the_receiver_back(self):
         self.radio.take_pass(await self.taken())
         self.radio.configure_demod({"mode": "USB"})     # within the pass's span
@@ -800,7 +811,7 @@ class SetPassTest(SetPassCase):
         first = await self.pass_begins()
         await eventually(lambda: self.plugin("meteor")["channel_iq"] is not None)
         await eventually(lambda: self.radio.summary()["pass"] is None)
-        self.assertGreaterEqual(time.time(), first["set_s"])
+        self.assertGreaterEqual(time.time(), first["set_s"] - orbits.EDGE_S)    # planned again since, to that much
         self.assertEqual(self.span(), (CENTRE_HZ, RATE_HZ))
         # Nothing asked for, no interface open: its image is written, and its channel's recording ends.
         await eventually(lambda: len(self.files("*_meteor_*.png")) == 1)
