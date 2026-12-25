@@ -2846,7 +2846,7 @@ plugin, and FLEX in Pagers), received only. Pages are private correspondence: De
 Pagers under its own heading, Private correspondence, with the line
 "Intercepting, using or disclosing private correspondence is an
 offence in many countries.", which its settings repeat; it is never
-suggested. It takes a channel of the span, 20 kHz wide, as its
+suggested. It takes a channel of the span, 17 kHz wide, as its
 **Listen** setting chooses: **The VFO**, the default, the channel at
 the VFO's frequency, which it follows as the VFO moves, whatever the
 VFO's mode, so that you hear the channel while it decodes, waiting

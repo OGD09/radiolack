@@ -63,7 +63,8 @@ import numpy as np
 
 BAUDS = (512, 1200, 2400)
 CHANNEL_RATE_HZ = 38_400.0      # 75, 32 and 16 samples a bit
-CHANNEL_WIDTH_HZ = 20_000.0     # ±4.5 kHz and the bits' sidebands, up to 2.5 kHz off
+CHANNEL_WIDTH_HZ = 17_000.0     # ±4.5 kHz and the bits' sidebands, up to 3.5 kHz off
+CHANNEL_TRANSITION_HZ = 6_000.0     # nothing from 11.5 kHz, a channel 12.5 kHz away; steeper edges make pages up
 SYNC = 0x7CD215D8
 IDLE = 0x7A89C197
 GENERATOR = 0b11101101001       # x^10 + x^9 + x^8 + x^6 + x^5 + x^3 + 1

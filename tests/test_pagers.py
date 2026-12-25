@@ -610,15 +610,14 @@ class JournalAndOutputsTest(unittest.TestCase):
 
 class PluginTest(unittest.TestCase):
     def test_the_vfo_s_channel_is_its_channel_s_width_and_rate_centred_on_the_vfo(self):
-        self.assertEqual(pagers.PLUGIN.vfo_channel({"frequency_hz": FREQUENCY_HZ}), pagers.ChannelInput(0.0, 20_000.0,
-                                                                                                      38_400.0))
+        self.assertEqual(pagers.PLUGIN.vfo_channel({"frequency_hz": FREQUENCY_HZ}),
+                         pagers.ChannelInput(0.0, 17_000.0, 38_400.0, transition_hz=6_000.0))
 
     def test_its_channel_follows_its_frequency(self):
         self.assertIsNone(pagers._channel({}))
         self.assertIsNone(pagers._channel({"frequency_hz": 0}))
         channel = pagers._channel({"frequency_hz": FREQUENCY_HZ})
-        self.assertEqual((channel.frequency_hz, channel.width_hz, channel.rate_hz),
-                         (FREQUENCY_HZ, 20_000.0, 38_400.0))
+        self.assertEqual(channel, pagers.ChannelInput(FREQUENCY_HZ, 17_000.0, 38_400.0, transition_hz=6_000.0))
 
     def test_its_declaration(self):
         plugin = pagers.PLUGIN
@@ -655,7 +654,7 @@ class PluginTest(unittest.TestCase):
         for airspy in ({2_500_000.0, 10_000_000.0}, {3_000_000.0, 6_000_000.0}):    # the R2's rates, the Mini's
             self.assertTrue(airspy & set(reservation.rates_hz))
         self.assertLessEqual(reservation.rates_hz[-1], 8e6)     # a SoapySDR source's highest
-        low, high = FREQUENCY_HZ - 10_000 - reservation.centre_hz, FREQUENCY_HZ + 10_000 - reservation.centre_hz
+        low, high = FREQUENCY_HZ - 8_500 - reservation.centre_hz, FREQUENCY_HZ + 8_500 - reservation.centre_hz
         self.assertLess(high, 0)        # all below the centre: its image, from -high to -low, lies apart
         self.assertLessEqual(-low, 0.65 * reservation.rates_hz[0] / 2)
         self.assertEqual(reservation.min_bandwidth_hz, 2 * -low)

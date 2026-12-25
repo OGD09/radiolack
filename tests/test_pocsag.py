@@ -5,7 +5,8 @@ codewords, the correction of one and two bits and the refusal of three,
 the numeric and alphanumeric contents, and the receiver on its channel at
 each rate and in both polarities, up to 2.5 kHz off, whatever the blocks,
 without the preamble, a codeword beyond correction, a transmission cut
-short, samples lost, a message without an end, and the noise alone."""
+short, samples lost, a message without an end, a voice channel beside it,
+and the noise alone."""
 
 import itertools
 import unittest
@@ -18,13 +19,14 @@ from radiolack.plugins.core import ChannelInput, _Channel
 from tests import pocsag_modulator as modulator
 
 RATE_HZ = pocsag.CHANNEL_RATE_HZ
+CHANNEL = ChannelInput(0.0, pocsag.CHANNEL_WIDTH_HZ, RATE_HZ, transition_hz=pocsag.CHANNEL_TRANSITION_HZ)
 
 
 def receive(scene, size=1280, corrections=None):
     """The pages that the receiver returns from the scene, through the
     core's channel filter, then half a second of noise; its corrections
     its own by default."""
-    filtering = _Channel(ChannelInput(0.0, pocsag.CHANNEL_WIDTH_HZ, RATE_HZ), 0.0, scene.rate_hz, 1.0)
+    filtering = _Channel(CHANNEL, 0.0, scene.rate_hz, 1.0)
     receiver = (pocsag.Receiver(filtering.rate_hz) if corrections is None
                 else pocsag.Receiver(filtering.rate_hz, corrections))
     end = scene.end + round(0.5 * scene.rate_hz)
@@ -32,6 +34,29 @@ def receive(scene, size=1280, corrections=None):
     for start in range(0, end, size):
         pages += receiver.process(filtering.filter.process(scene.block(start, min(size, end - start))))
     return pages
+
+
+class Beside:
+    """A scene of one transmission with an NFM voice beside it, noise from
+    300 to 3000 Hz at a deviation of 2.5 kHz at most, ``offset_hz`` away and
+    ``stronger_db`` stronger than the transmission."""
+
+    def __init__(self, scene, offset_hz, stronger_db):
+        self.rate_hz, self.end = scene.rate_hz, scene.end
+        count = scene.end + round(0.5 * scene.rate_hz)      # as receive() reads
+        spectrum = np.fft.rfft(np.random.default_rng(7).normal(size=count))
+        audio_hz = np.fft.rfftfreq(count, 1 / scene.rate_hz)
+        spectrum[(audio_hz < 300) | (audio_hz > 3_000)] = 0
+        audio = np.fft.irfft(spectrum, count)
+        audio = np.clip(audio / (3 * audio.std()), -1, 1)
+        turns = np.cumsum(offset_hz + 2_500.0 * audio) / scene.rate_hz
+        self._samples = scene.block(0, count)
+        after = np.mean(np.abs(self._samples[scene.end + 1_000:]) ** 2)
+        during = np.mean(np.abs(self._samples[scene.end // 4:scene.end // 2]) ** 2)
+        self._samples = self._samples + np.sqrt((during - after) * 10 ** (stronger_db / 10)) * np.exp(2j * np.pi * turns)
+
+    def block(self, start, count):
+        return self._samples[start:start + count].astype(np.complex64)
 
 
 def carried(pages):
@@ -160,7 +185,7 @@ class ReceiverTest(unittest.TestCase):
         self.assertEqual(receive(scene), [])
 
     def test_a_codeword_found_alone_opens_nothing_while_another_rate_follows(self):
-        filtering = _Channel(ChannelInput(0.0, pocsag.CHANNEL_WIDTH_HZ, RATE_HZ), 0.0, RATE_HZ, 1.0)
+        filtering = _Channel(CHANNEL, 0.0, RATE_HZ, 1.0)
         pages = some_pages()
         for preamble_bits, found in ((0, []), (576, sent(pages))):
             with self.subTest(preamble_bits=preamble_bits):
@@ -171,6 +196,17 @@ class ReceiverTest(unittest.TestCase):
                 receiver._rates[pocsag.BAUDS.index(2400)].track = (10 ** 12, False, 0.0)
                 self.assertEqual(carried(receiver.process(filtering.filter.process(scene.block(0, scene.end)))),
                                  found)
+
+    def test_a_voice_channel_beside_it_leaves_the_pages(self):
+        # 12.5 kHz away and 18 dB stronger: a filter 20 kHz wide, its edges 9.2 kHz, lost them.
+        rate_hz = 4 * RATE_HZ
+        pages = some_pages()
+        for baud, side in ((512, -1), (1200, 1)):
+            with self.subTest(baud=baud):
+                transmission = modulator.Transmission(pages, baud, 2_000, 25.0)
+                scene = modulator.Scene(rate_hz, [transmission], 6, transmission.end(rate_hz))
+                found = receive(Beside(scene, side * 12_500.0, 18.0))
+                self.assertEqual(carried(found), sent(pages))
 
     def test_a_codeword_beyond_correction_drops_its_page_alone(self):
         pages = some_pages()

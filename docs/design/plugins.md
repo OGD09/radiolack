@@ -5155,7 +5155,8 @@ Taken with the owner, in this order:
   outside the span, as APRS's.
 - **The channel**: about 20 kHz wide, as POCSAG's deviation is
   ±4.5 kHz, its rate at a whole number of samples per bit at 2400
-  bauds; the spike settles both.
+  bauds; the spike settles both. 17 kHz since the audit
+  ([Where Pagers' audit stands](#where-pagers-audit-stands-2026-12-24)).
 - **Reserved**, from Start… or `--decode pagers`: the receiver centred
   near Frequency, the channel clear of its DC and of its image, as
   AIS's; it decodes its channel, The VFO needing no reservation, as
@@ -5390,13 +5391,14 @@ clock up to 50 ppm off.
   ([Pagers' spike's result](#pagers-spikes-result-2026-12-17)).
 - Pull request 3, the plugin: `plugins/pagers.py`, in `PLUGINS` and
   `--decode pagers`, of the private family; its channel of the span,
-  20 kHz at 38.4 kS/s, at its Frequency, planned, which no band plan
+  20 kHz at 38.4 kS/s, 17 kHz since the audit, at its Frequency,
+  planned, which no band plan
   names until pull request 5: it waits, "its channel's frequency is not
   set", until one is typed, and `--decode pagers` reserves with the
   Frequency saved, or says that none is. Reserved, the receiver is
   centred 256 kHz above the channel at the first of AIS's rates that it
   takes, 1.024 MS/s on an RTL-SDR (`RESERVED_RATES_HZ`), the channel's
-  20 kHz within 65% of its half band, as AIS's 80 kHz.
+  width within 65% of its half band, as AIS's 80 kHz.
 - Read messages as, Automatic by default, reads a message's words both
   ways and keeps the reading whose characters make text: the
   alphanumeric one when every character is printable ASCII, a line feed
@@ -5431,7 +5433,7 @@ clock up to 50 ppm off.
   which `tests/test_pagers.py` compares.
 - Pull request 4, Listen: "The VFO", its default, or "Its channel" at
   its Frequency. The core's input `vfo`, the VFO's channel
-  (`Plugin.vfo_channel`): the same 20 kHz at 38.4 kS/s, filtered from
+  (`Plugin.vfo_channel`): the same width and rate, filtered from
   the receiver's samples, the filter made once and shifted to the VFO
   at each block, so that changing the VFO's mode, filter or squelch, or
   moving it by up to 1 kHz, neither stops nor restarts the decoding, and
@@ -5573,7 +5575,8 @@ Pagers' eight pull requests.
 - **Every mode, by itself**: 1600 bit/s in 2-FSK, 3200 bit/s in 2-FSK
   or 4-FSK and 6400 bit/s in 4-FSK, which each frame's
   synchronisation names, every phase, A to D, read; on Pagers' channel,
-  20 kHz at 38.4 kS/s, POCSAG and FLEX searched at once, no setting.
+  20 kHz at 38.4 kS/s, 17 kHz since Pagers' audit, POCSAG and FLEX
+  searched at once, no setting.
   Set aside: 2-FSK alone; 1600 bit/s alone.
 - **The same tab**: Messages | Addresses unchanged, a field Protocol,
   POCSAG or FLEX, and FLEX's mode, such as 3200/4. A message split
