@@ -5810,6 +5810,32 @@ far, each measured on the test modulators' transmissions:
   plugin now keeps the view chosen in its tab, its first until one is.
 - **FLEX's measure** counts the pages that POCSAG's receiver returns on
   its scenes, which send none.
+- **The channel's filter** (PAGERS-15) was 20 kHz wide, its edges as
+  gentle as the rate allows, 9.2 kHz (the core's default), so that a
+  channel 12.5 kHz away came in. It is 17 kHz wide with edges of 6 kHz
+  (`pocsag.CHANNEL_WIDTH_HZ`, `CHANNEL_TRANSITION_HZ`, the core's
+  `ChannelInput.transition_hz`): half gain 8.5 kHz off, nothing from
+  11.5 kHz. The same transmissions through both, at 25 dB, 32 pages at
+  least in each case, beside a neighbour 12.5 kHz away:
+
+  | Neighbour | Pages | 20 kHz | 17 kHz |
+  | --- | --- | --- | --- |
+  | NFM voice, 20 dB stronger | POCSAG 512, 1200, 2400 | 69, 3, 0% | 100, 100, 94% |
+  | | FLEX 1600/2, 1600/4, 3200/2, 3200/4 | 0% | 100, 75, 91, 78% |
+  | 4-FSK data, 10 dB stronger | POCSAG 512, 1200, 2400 | 100, 100, 69% | 100% |
+  | | FLEX 1600/2, 1600/4, 3200/2, 3200/4 | 88, 34, 38, 6% | 100% |
+
+  Near the threshold it finds as many pages or more: 86% rather than 69%
+  at 1200 bauds and 3 dB, 92% rather than 86% at 2400 bauds and 6 dB.
+  What it costs: a carrier may be 3.5 kHz off, the 2.5 kHz of the spike's
+  rule and the VFO's 1 kHz, where 96% at least of the pages still come at
+  12 dB, 14 dB in FLEX, rather than 4 to 5 kHz. Three limits: another
+  pager transmission 12.5 kHz away and 10 dB stronger still hides the
+  pages, whatever the filter; one page of the voice scenes at 2400 bauds
+  came wrong; and a transmission 4 to 10 kHz off gives a wrong page about
+  once in 2,000, as before. Steeper edges, 18 kHz with 4 kHz, gave one in
+  30 at 2400 bauds, tone-only pages to addresses never sent, and were set
+  aside for that.
 
 On 400 transmissions drawn at random, of both codes, at every rate and
 mode, each cut by one such event or by none, the former code gave 69

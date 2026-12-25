@@ -2855,7 +2855,9 @@ the VFO's frequency, which it follows as the VFO moves, whatever the
 VFO's mode, so that you hear the channel while it decodes, waiting
 while the channel lies outside the span; or **Its channel**, at the
 Frequency in its settings, waiting while none is set or the channel
-lies outside the span. The band plan gives the Frequency until you
+lies outside the span. The channel's filter keeps out a voice channel
+12.5 kHz away, and the pages come with the VFO or the Frequency within
+3.5 kHz of the carrier. The band plan gives the Frequency until you
 type one: 439.9875 MHz, the amateur paging frequency that IARU Region
 1's plan names as a national usage, in Europe's and France's plans,
 and 152.240 MHz, the lowest of the FCC's paging channels, in the
