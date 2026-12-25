@@ -6006,6 +6006,79 @@ class BrowserTest(unittest.TestCase):
                 page.mouse.up()
                 expect(page.get_by_role("dialog", name="200000101")).to_be_visible()
 
+    def test_a_press_on_the_pane_s_tabs_head_and_chips_holds_while_they_are_drawn_again(self):
+        # A decoder that starts or stops on another interface, or a setting changed there, draws the tabs, the chips,
+        # the handle and the head again: under a press they wait for its end, and its click acts.
+        for browser in BROWSERS:
+            server = LocalServer()
+            server.start()
+            self.addCleanup(server.stop)
+            server.start_plugin("aprs")
+            server.start_plugin("sstv")
+            with self.subTest(browser=browser), self.interfaces(browser, server.url, 2) as [page, other]:
+                for shown in (page, other):
+                    shown.keyboard.press("Escape")      # the Receivers menu
+                tabs = page.locator('#pane-tabs [role="tab"]')
+                expect(tabs).to_have_count(2)
+
+                def selected(name: str) -> None:
+                    expect(page.locator('#pane-tabs [aria-selected="true"]')).to_contain_text(name)
+
+                def held(target, meanwhile, away=None) -> None:
+                    """A press on ``target`` while ``meanwhile`` changes what the pane shows, released there or
+                    over ``away``."""
+                    for place in (target, away):
+                        if place is None:
+                            continue
+                        box = place.bounding_box()
+                        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+                        if place is target:
+                            page.mouse.down()
+                    meanwhile()
+                    page.wait_for_timeout(500)      # the state has come to this interface too
+                    page.mouse.up()
+
+                def start_ft8() -> None:
+                    server.start_plugin("ft8")
+                    expect(other.locator('#pane-tabs [role="tab"]')).to_have_count(3)
+
+                def stop(name: str) -> None:
+                    other.locator('#pane-tabs [role="tab"]', has_text=name).click()
+                    other.get_by_role("button", name=f"Stop {name}").click()
+                    expect(other.locator('#pane-tabs [role="tab"]', has_text=name)).to_have_count(0)
+
+                held(tabs.filter(has_text="SSTV"), start_ft8)
+                selected("SSTV")
+                expect(tabs).to_have_count(3)
+                held(page.locator("#plugin-chips .plugin-chip", has_text="APRS"), lambda: stop("FT8, FT4 and WSPR"))
+                selected("APRS")
+                expect(tabs).to_have_count(2)
+                page.get_by_role("button", name="Fold the decoders under the speaker").click()
+                held(page.locator("#pane-handle"), start_ft8)
+                expect(page.locator("#pane")).to_be_visible()
+                expect(tabs).to_have_count(3)
+                # Released elsewhere, the press chooses nothing, and what waited for it is drawn.
+                selected("APRS")
+                held(tabs.filter(has_text="SSTV"), lambda: stop("FT8, FT4 and WSPR"), away=page.locator("#pane-body"))
+                expect(tabs).to_have_count(2)
+                selected("APRS")
+                # The head, which a setting changed elsewhere draws again.
+                other.locator('#pane-tabs [role="tab"]', has_text="APRS").click()
+                other.get_by_role("button", name="APRS's settings").click()
+                held(page.get_by_role("button", name="Stop APRS"),
+                     lambda: other.get_by_label("Listen", exact=True).select_option("audio"))
+                expect(tabs).to_have_count(1)
+                selected("SSTV")
+                # Its plugin stopped elsewhere under the press, Stop never stops the one whose tab took its place.
+                server.start_plugin("ft8")
+                expect(tabs).to_have_count(2)
+                held(page.get_by_role("button", name="Stop SSTV"), lambda: stop("SSTV"))
+                expect(tabs).to_have_count(1)
+                selected("FT8, FT4 and WSPR")
+                page.wait_for_timeout(500)
+                expect(tabs).to_have_count(1)
+            server.stop()
+
     def test_a_vessel_s_card_stays_open_while_another_plugin_starts(self):
         # The chips under the frequency change as SSTV starts; the card of a vessel being named stays, with what
         # was typed in it: only the chips' own cards, the lock's and a suggestion's, go with their chip.
