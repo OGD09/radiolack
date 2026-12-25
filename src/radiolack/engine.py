@@ -587,6 +587,9 @@ class Engine:
         self.entity_names = saved_names(settings.get("entity_names"), ENTITY_NAMES_MAX)
         # The keys typed for LoRa, in a file of their own, and what its decoder gets of them (plugins/lorakeys.py).
         self._lora_keys = LoraKeys((store.load(KEYS_FILE) if store is not None else {}).get("keys"))
+        if self._lora_keys.left_out:
+            log.warning("saved LoRa keys left out, which do not read and stay in %s: %d", KEYS_FILE,
+                        self._lora_keys.left_out)
         self.keys = self._lora_keys.keys()
         saved_choice = settings.get("source")
         # What opens each kind of source again: the receiver used last of that kind.

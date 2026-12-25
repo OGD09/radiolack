@@ -427,7 +427,8 @@ the history under the tag `v0.1.0`.
   downlink), `schedule` (the engine's scheduler, plugins.md,
   Scheduling and Meteor-M's pull request 7a: the satellites received
   automatically, `Auto`, 20 at most, each on a receiver by its
-  settings' key with a minimum elevation, a downlink and Record the
+  settings' key with a minimum elevation, a downlink, an imaging
+  satellite's among its LRPT ones, and Record the
   audio, and its passes skipped or added by their rise, within
   `MATCH_S`, saved with the settings as `schedule`; `plan`, in a
   worker thread, each one's passes above the horizon over 24 hours;
@@ -452,10 +453,13 @@ the history under the tag `v0.1.0`.
   `check`), a scan, the recordings, kept, Follow by hand, a calibration and
   the driver's check stopped, a plugin that held the receiver suspended
   until the set (`PluginHost.suspend`, `resume`), an imaging pass Meteor-M's
-  reservation on its Doppler, any other Follow by itself with the
+  reservation on the pass's Downlink and its Doppler, any other Follow by
+  itself with the
   satellites' plugin and, when asked, the VFO's audio recorded, every
-  refusal to move the receiver naming the pass, the set bringing back the
-  receiver, the VFO, its mode and filter; Meteor-M's journal told of a pass
+  refusal to move the receiver naming the pass, but Follow of the pass's
+  own satellite, taken up again once it ended, the set bringing back the
+  receiver, the VFO, its mode and filter, and Meteor-M's Downlink, the
+  settings saved meanwhile holding the user's; Meteor-M's journal told of a pass
   of its satellites taken and, at its rise, of one skipped and why, on its
   receiver's radio or else every radio where it runs (`Scheduler._skip`,
   `Radio.pass_skipped`, through a radio's process too, and
@@ -1398,11 +1402,13 @@ the history under the tag `v0.1.0`.
   (`packet_of`), read by APRS's reader (`aprs.Stations`), its channels'
   receivers carried on by the decoder that new settings make, Meshtastic's
   packets by `meshtastic`, LoRaWAN's frames by `lorawan`, whose inverted
-  chirps are sought while it is ticked, any other
+  chirps are sought while it is ticked, on its channels and the free one,
+  a known one's place included, any other
   frame raw, an entity per channel, settings and sync word; its saved
   journal, a line per frame (`journal_line`), and its local outputs, KISS
   on port 8002 (`KISS_PORT`), LoRa APRS's packets alone as AX.25's
-  (`ax25.packet_frame`), those that it does not carry left out and counted
+  (`ax25.packet_frame`), those that it does not carry and those sent
+  without a CRC left out and counted
   (`LeftOut`), its clients `aprs.KissClient`s, and JSON on port 8439
   (`JSON_PORT`), an object per frame (`json_line`), each frame handed to
   them as a `Heard`; an
@@ -1427,9 +1433,11 @@ the history under the tag `v0.1.0`.
   decoder; `meshtastic`, Meshtastic's packets, its firmware's facts,
   nothing copied: the header in the clear (`packet_of`), a channel's
   hash, AES by `python3-cryptography`, imported when a packet needs it,
-  the default channel's published key (`DEFAULT_KEY`), the one key that
+  the default channel under its preset's name or `CUSTOM`
+  (`default_channels`), its published key (`DEFAULT_KEY`), the one key that
   Radiolack ships, a key as typed (`channel_key`), a small reader of Protocol Buffers (`parse`), a
-  content shown only where it reads whole (`message_of`, `read`), and
+  content shown only where it reads whole (`message_of`, `read`), a text as
+  sent but for what would turn or break its line (`_text`), and
   the nodes, a packet repeated told once (`Nodes`); `lorawan`, LoRaWAN
   1.0's frames, from the LoRa Alliance's TS001-1.0.4 and RP002-1.0.5:
   the header in the clear, its direction's chirps and CRC checked
@@ -1440,14 +1448,18 @@ the history under the tag `v0.1.0`.
   gives its session keys, kept once a frame has passed under them
   (`Told.learned`, the core's `Output.learned`, the engine's
   `learn_lora_key`, through a radio's process too, never from a
-  recording), and the devices, a frame sent again told once (`Devices`);
+  recording), forgotten with an AppKey removed or typed again
+  (`forget_sessions`), and the devices, a frame sent again told once, a
+  counter that goes back said so (`Devices`);
   `lorakeys`, the keys
   that the user types for LoRa (plugins.md, LoRa's keys), held by the
   engine and handed to a plugin that declares `Plugin.keys` with each
   block (`Block.keys`), through a radio's process too: their checks,
   whose errors never repeat what was typed, the one command that adds,
   replaces or removes one, this computer's interfaces' alone, and their
-  names and kinds, all that any interface gets; no `repr`, log line,
+  names and kinds, all that any interface gets, and the entries of the
+  file that do not read, counted and written back as they came
+  (`LoraKeys.left_out`); no `repr`, log line,
   message, argument or environment variable may hold one, which
   `tests/test_lorakeys.py` checks by looking for a made-up key
   everywhere: a new place where a key could go joins that test;
@@ -1649,18 +1661,19 @@ the history under the tag `v0.1.0`.
   the form that adds or changes one, its checks the engine's, Remove's
   second press, the elements' file, CelesTrak's option and the
   antenna's position, and those Received automatically, `AutoSettings`,
-  each one's receiver, minimum elevation and, without images, downlink
-  and Record the audio),
+  each one's receiver, minimum elevation, downlink and, without images,
+  Record the audio),
   `schedule.js` (the schedule's interface, plugins.md, Scheduling and
   Meteor-M's pull request 7b: a pass of the satellites' plugin matched
   with the schedule's, its kind on the timeline, scheduled, skipped or
   neither, its card's words and Skip or Schedule, the minute's notice on
   the receiver shown, for the status line and the satellites' tab, the
-  pass that holds a receiver, the satellites received automatically as
-  their settings show them, the minimum elevation typed and the
-  `schedule` commands; `pane.js` draws the Auto column, the card, a
-  sheet on one view, and the tab's notice, `main.js` the status line's
-  with its Skip),
+  pass that holds a receiver, its Follow stopped or not, the satellites
+  received automatically as their settings show them, the minimum
+  elevation typed and the `schedule` commands; `pane.js` draws the Auto
+  column, the card, a sheet on one view, and the tab's notice, `main.js`
+  the status line's, with Skip, and Follow for a pass whose Follow
+  stopped),
   `shapes.js` (plugins.md, Where the aircraft's shapes stand and Where
   APRS's tab stands: the maps' shapes, the aircraft's, APRS's stations'
   and AIS's vessels' and stations', FT8's dot, FT4's square and WSPR's diamond, which
@@ -2187,7 +2200,8 @@ the history under the tag `v0.1.0`.
   MIC computed step by step from RFC 4493 (`wan_frame`,
   `wan_join_request`, `wan_join_accept`, `cmac`, `wan`, `wan_joined`),
   which `tests/test_lorawan.py` reads and the `lora-wan` and
-  `lora-wan-join` devices serve at 868.1 MHz. `tests/test_lora_outputs.py`
+  `lora-wan-join` devices serve at 868.1 MHz; lora-packet's published
+  examples check both there (`PublishedTest`). `tests/test_lora_outputs.py`
   reads its journal's lines and its outputs back.
   `tests/drm_modulator.py` is DRM's test
   transmitter, written apart from the decoder: robustness modes A to D

@@ -9,7 +9,8 @@ every pass whose highest point reaches it is scheduled. A pass may be
 skipped, or scheduled by hand, each kept by its rise, a pass whose rise
 lies within ``MATCH_S`` of it being that pass, and forgotten ``KEPT_S``
 after it, once it has set. A satellite that sends LRPT is an imaging one,
-whose pass is Meteor-M's; for any other, its downlink, the default one by
+whose pass is Meteor-M's, on its LRPT downlink chosen, the first that
+Meteor-M takes without it; for any other, its downlink, the default one by
 Follow's order without it (``sky.default_downlink``), and whether its
 audio is recorded. ``AUTO_MAX`` satellites at most, saved with the
 settings (``stored``, ``restored``).
@@ -84,9 +85,10 @@ AUTO_FIELDS = ("number", "radio", "min_elevation_deg", "frequency_hz", "record_a
 PASS_FIELDS = ("number", "rise_s", "on")
 
 
-def imaging(satellite: Satellite) -> bool:
-    """Whether ``satellite`` sends images, LRPT, whose passes are Meteor-M's."""
-    return any(each.use == IMAGING_USE for each in downlinks(satellite))
+def imaging(satellite: Satellite, frequency_hz: int | None = None) -> bool:
+    """Whether ``satellite`` sends images, LRPT, whose passes are
+    Meteor-M's, on ``frequency_hz`` if given."""
+    return any(each.use == IMAGING_USE and frequency_hz in (None, each.frequency_hz) for each in downlinks(satellite))
 
 
 def downlink_of(satellite: Satellite, frequency_hz: int | None) -> Frequency | None:
@@ -107,7 +109,7 @@ class Auto:
     number: int
     receiver: str                   # the key that the receiver's settings are saved under
     min_elevation_deg: float = MIN_ELEVATION_DEG
-    frequency_hz: int | None = None     # its downlink, a satellite without images; None for the default
+    frequency_hz: int | None = None     # its downlink; None for the default
     record_audio: bool = False
     skipped: tuple[float, ...] = ()     # the rises of its passes skipped
     added: tuple[float, ...] = ()       # and of those scheduled by hand
@@ -219,7 +221,7 @@ class Planned:
     rise_azimuth_deg: float
     set_azimuth_deg: float
     imaging: bool
-    frequency_hz: int | None        # the downlink that Follow takes, a satellite without images
+    frequency_hz: int | None        # its downlink; None for the first that Meteor-M takes
     record_audio: bool
     takes_s: float                  # when it takes its receiver: its rise, or the set of the pass that holds it
     state: str = "unscheduled"      # or "scheduled" or "skipped"
@@ -292,11 +294,17 @@ def plan(autos: Sequence[Auto], sky: Sky, now_s: float, tracker: Tracker,
         if elements is None:
             problems[auto.number] = "it needs its orbital elements"
             continue
-        images = imaging(satellite)
-        downlink = None if images else downlink_of(satellite, auto.frequency_hz)
-        if not images and downlink is None:
-            problems[auto.number] = "it has no downlink that Follow takes"
-            continue
+        images, frequency_hz = imaging(satellite), auto.frequency_hz
+        if images:
+            if not imaging(satellite, frequency_hz):
+                problems[auto.number] = f"it sends no images on {frequency_hz / 1e6:.3f} MHz"
+                continue
+        else:
+            downlink = downlink_of(satellite, frequency_hz)
+            if downlink is None:
+                problems[auto.number] = "it has no downlink that Follow takes"
+                continue
+            frequency_hz = downlink.frequency_hz
         try:
             propagator = tracker.propagator(elements)
             # An hour more: a pass that rises near the end has its set.
@@ -312,8 +320,7 @@ def plan(autos: Sequence[Auto], sky: Sky, now_s: float, tracker: Tracker,
                 continue
             found.append(Planned(auto.number, satellite.name, auto.receiver, each.rise_s, each.set_s, each.highest_s,
                                  each.highest_elevation_deg, each.rise_azimuth_deg or 0.0,
-                                 each.set_azimuth_deg or 0.0, images,
-                                 None if downlink is None else downlink.frequency_hz,
+                                 each.set_azimuth_deg or 0.0, images, frequency_hz,
                                  False if images else auto.record_audio, each.rise_s))
     found.sort(key=lambda each: (each.rise_s, each.number))
     return found, problems
@@ -472,17 +479,17 @@ class Scheduler:
         record_audio = value.get("record_audio", False if current is None else current.record_audio)
         if not isinstance(record_audio, bool):
             raise ValueError("Record the audio is true or false")
+        if frequency_hz is not None and (isinstance(frequency_hz, bool) or not isinstance(frequency_hz, int)):
+            raise ValueError("a downlink is a frequency in Hz")
         if images:
-            if value.get("frequency_hz") is not None or value.get("record_audio") is True:
-                raise ValueError(f"{satellite.name} sends images: Meteor-M takes its passes, "
-                                 "without a downlink to follow nor audio")
-            frequency_hz, record_audio = None, False
-        else:
-            if frequency_hz is not None and (isinstance(frequency_hz, bool) or not isinstance(frequency_hz, int)):
-                raise ValueError("a downlink is a frequency in Hz")
-            if downlink_of(satellite, frequency_hz) is None:
-                raise ValueError(f"{satellite.name} has no downlink that Follow takes"
-                                 + (" on that frequency" if frequency_hz is not None and followable(satellite) else ""))
+            if value.get("record_audio") is True:
+                raise ValueError(f"{satellite.name} sends images: Meteor-M takes its passes, without audio")
+            if not imaging(satellite, frequency_hz):
+                raise ValueError(f"{satellite.name} sends no images on that frequency")
+            record_audio = False
+        elif downlink_of(satellite, frequency_hz) is None:
+            raise ValueError(f"{satellite.name} has no downlink that Follow takes"
+                             + (" on that frequency" if frequency_hz is not None and followable(satellite) else ""))
         if current is None and len(self._autos) >= AUTO_MAX:
             raise ValueError(f"{AUTO_MAX} satellites at most are received automatically")
         auto = Auto(number, receiver, min_elevation_deg, frequency_hz, record_audio,

@@ -80,6 +80,12 @@ class JsonTest(unittest.TestCase):
                 found, = objects(read(decoder(keys=True), frame(payload, sync_word=sync_word)))
                 self.assertEqual(found, {**self.PLACE, "sync_word": sync_word, "payload": payload.hex(), **told})
 
+    def test_a_join_s_answer_names_nobody(self) -> None:
+        found, = objects(read(decoder(), frame(made.wan_join_accept(), sync_word=0x34, crc_passed=None, inverted=True)))
+        self.assertEqual({key: found[key] for key in ("sender", "address", "encrypted", "repeat", "text", "crc")},
+                         {"sender": None, "address": None, "encrypted": True, "repeat": False,
+                          "text": "Join accept, encrypted", "crc": False})
+
     def test_without_its_key_a_frame_stays_encrypted(self) -> None:
         # A node read before, by the default channel's key, whose next packet is under another.
         reader = decoder(meshtastic_default=True)
@@ -128,6 +134,15 @@ class KissTest(unittest.TestCase):
         self.assertEqual([packet.tnc2(raw=True).encode("utf-8", "surrogateescape") for packet in self.packets(output)],
                          list(texts))
 
+    def test_a_packet_without_a_crc_is_left_out_and_counted(self) -> None:
+        sent = APRS_PREFIX + b"Q0AAA>APLRT1:>At sea"
+        output = read(decoder(), frame(sent), frame(sent, crc_passed=None))
+        self.assertEqual([each["crc"] for each in objects(output)], [True, False])
+        with self.assertLogs(lora.log, "WARNING") as logged:
+            self.assertEqual(len(self.packets(output)), 1)
+        self.assertEqual(logged.output, ["WARNING:radiolack.plugins.lora:plugin lora: 1 LoRa APRS packet left out of "
+                                         "KISS, sent without a CRC or that AX.25 does not carry"])
+
     def test_what_ax25_does_not_carry_is_left_out_and_counted(self) -> None:
         long = b"Q0AAA>APLRT1:>" + b"x" * ax25.MAX_INFORMATION
         output = read(decoder(), *(frame(APRS_PREFIX + text) for text in (
@@ -139,7 +154,8 @@ class KissTest(unittest.TestCase):
             self.now = lora.LOG_EVERY_S
             self.packets(output)
         self.assertEqual(logged.output, [f"WARNING:radiolack.plugins.lora:plugin lora: {count} LoRa APRS packets left out "
-                                         "of KISS, which AX.25 does not carry" for count in (4, 8)])
+                                         "of KISS, sent without a CRC or that AX.25 does not carry"
+                                         for count in (4, 8)])
         with self.assertNoLogs(lora.log):
             self.now += lora.LOG_EVERY_S
             self.assertEqual(lora.kiss([]), b"")

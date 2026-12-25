@@ -1159,7 +1159,7 @@ preferences apart from this computer's.
     | Field | Meaning |
     | --- | --- |
     | `notice_s` | How long before a rise every interface that shows its receiver says so: 60. |
-    | `auto` | The satellites received automatically, 20 at most: `number` and `name`, its catalogue number and name, the name null once it is no longer listed; `radio`, the `id` of the radio that reads its receiver, or of the one that may, when it is alone, a SoapySDR device of that driver given without its serial number, which it tells once open, null while none does; `min_elevation_deg`, from 0 to 80, 20 by default, which a pass's highest point reaches to be scheduled; `frequency_hz`, the downlink that Follow takes, null for the default one by its use (the `follow` message's), always null for an imaging satellite; `record_audio`, whether its passes record the VFO's audio, always false for an imaging satellite; `imaging`, whether it sends LRPT, its passes then Meteor-M's; and `problem`, why it has no passes, such as the antenna's position or its elements missing, or null. |
+    | `auto` | The satellites received automatically, 20 at most: `number` and `name`, its catalogue number and name, the name null once it is no longer listed; `radio`, the `id` of the radio that reads its receiver, or of the one that may, when it is alone, a SoapySDR device of that driver given without its serial number, which it tells once open, null while none does; `min_elevation_deg`, from 0 to 80, 20 by default, which a pass's highest point reaches to be scheduled; `frequency_hz`, the downlink that its passes take, null for the default: the first by its use (the `follow` message's), or, for an imaging satellite, the first of its LRPT downlinks that Meteor-M receives (2026-12-24, without a new version: an older engine lets none be chosen for it, and always gives null); `record_audio`, whether its passes record the VFO's audio, always false for an imaging satellite; `imaging`, whether it sends LRPT, its passes then Meteor-M's; and `problem`, why it has no passes, such as the antenna's position or its elements missing, or null. |
     | `passes` | The passes of those satellites that set after now and rise within 24 hours, above the horizon from `rise_s` to `set_s`, by rise, each with `highest_s` and `highest_deg`, its highest point, and its azimuths at its rise and set, in degrees from north, `imaging`, `frequency_hz` and `record_audio` as its satellite's, `takes_s`, when it takes its receiver: its rise, or, for one scheduled by hand that overlaps another, that one's set (2026-12-24, without a new version: an older engine gives none, the rise standing for it), `added` when scheduled by hand alone, below the minimum or over such an overlap, and `noticed`, true within its minute's notice, before `takes_s`. |
     | `state`, `why` | `scheduled`; `skipped`, `why` saying why: `skipped`, by an interface, `overlap`, as another pass that rises first holds its receiver, `receiver`, no radio reading its receiver at its rise, or `refused`, the radio could not take it, `refused` then saying why in a sentence; or `unscheduled`, `why` being `below`, its highest point below the minimum. |
 
@@ -1867,9 +1867,10 @@ Scheduling):
 
 `auto` names a listed satellite and the radio whose receiver its passes
 take, required when it is not ticked yet; `min_elevation_deg`, from 0 to
-80, 20 by default; for a satellite without images, `frequency_hz`, one of
-its downlinks that Follow takes, or null for the default, and
-`record_audio`, false by default; a field left out keeps its value. The
+80, 20 by default; `frequency_hz`, one of its downlinks that Follow
+takes, or, for an imaging satellite, one of its LRPT downlinks, or null
+for the default; for a satellite without images, `record_audio`, false by
+default; a field left out keeps its value. The
 receiver is kept as the radios' list names it, so that the satellite
 stays with it when its radio is removed and added again. `untick`
 forgets the satellite and its passes skipped or added, a pass under way
@@ -1880,8 +1881,8 @@ way skipped gives its receiver back at once, and one scheduled again is
 taken anew, as is one that its receiver missed at its rise. One skipped
 for an overlap, scheduled so, takes the receiver once the pass that holds
 it has set (`takes_s`). The engine refuses another field or
-value, an unlisted satellite, an imaging satellite's downlink or audio,
-a pass that it does not know, that has set or that sets before the one
+value, an unlisted satellite, a downlink that is none of those, an
+imaging satellite's audio, a pass that it does not know, that has set or that sets before the one
 that holds its receiver, and more than 20
 satellites, saying why, changing nothing; otherwise it saves them with
 the settings and every interface receives the schedule. A pass that
@@ -1975,7 +1976,13 @@ downlink and its greatest Doppler would not lie within the span, unless
 it does not tune or a plugin holds it. `offset_hz` alone changes the
 offset of the Follow under way, `number` null stops it. Every channel
 that a plugin takes on one of the satellite's downlinks, such as APRS's
-on 145.825 MHz, follows that downlink's own Doppler. Tuning the VFO
+on 145.825 MHz, follows that downlink's own Doppler. While a pass of the
+schedule holds the receiver, its Follow alone runs: once stopped or
+ended, its satellite, and no other, may be followed again until the
+pass's set, whatever the minimum elevation, on the pass's downlink by
+default, the receiver tuning if another asks for it; an imaging pass has
+no Follow (2026-12-24, without a new version: an older engine refuses it,
+naming the pass). Tuning the VFO
 another way, a typed frequency, a bookmark or the band plan, a scan,
 or a receiver that moves for another reason ends Follow (the follow
 state's `ended`); the mode and the filter do not. The engine refuses
