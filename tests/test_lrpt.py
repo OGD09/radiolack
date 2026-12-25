@@ -6,8 +6,11 @@ images, and the demodulator on a short pass."""
 from __future__ import annotations
 
 import dataclasses
+import math
+import tracemalloc
 import unittest
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
+from typing import Any
 from unittest import mock
 
 import numpy as np
@@ -25,6 +28,16 @@ def with_errors(bits: np.ndarray, share: float, seed: int) -> np.ndarray:
     rng = np.random.default_rng(seed)
     wrong = rng.random(len(bits)) < share
     return np.where(wrong, -bits, bits).astype(np.int8)
+
+
+def peak_of(work: Callable[[], Any]) -> int:
+    """The most memory, in bytes, that ``work`` holds at once."""
+    tracemalloc.start()
+    try:
+        work()
+        return tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
 
 
 def packets_of(units: list[ccsds.Vcdu]) -> list[ccsds.Packet]:
@@ -162,6 +175,60 @@ class LinkTest(unittest.TestCase):
             self.assertTrue(lrpt.marked(between))               # astride two blocks, 70% of each
             self.assertFalse(lrpt.marked(noise))
             self.assertTrue(lrpt.marked(sent[:80 * 100]))       # shorter than a block
+
+    def test_what_is_read_at_once_changes_nothing(self) -> None:
+        # Frames astride two slices, at any place of them, the batches' too.
+        for dual_basis in (False, True):
+            passing = modulator.Pass(seconds=1.2, level_db=10, dual_basis=dual_basis)
+            stream = with_errors(lrpt.patterned(soft(passing.levels)[5:], 2, 1), 0.02, 1)
+            whole = lrpt.link(stream, "72k", coded=True)
+            self.assertEqual((whole.failed, whole.dual_basis), (0, dual_basis))
+            for bits in (1 << 10, 5_000):
+                with self.subTest(dual_basis=dual_basis, bits=bits), mock.patch.object(lrpt, "SLICE_BITS", bits), \
+                        mock.patch.object(lrpt, "VITERBI_ROWS", 3), mock.patch.object(lrpt, "BASIS_FRAMES", 3), \
+                        mock.patch.object(ccsds, "CODEWORDS", 5):
+                    self.assertEqual(lrpt.link(stream, "72k", coded=True), whole)
+                    np.testing.assert_array_equal(lrpt.differential(stream[:4 * bits + 3]),
+                                                  self.differential(stream[:4 * bits + 3]))
+
+    @staticmethod
+    def differential(bits: np.ndarray) -> np.ndarray:
+        """``lrpt.differential`` a bit at a time."""
+        out = [0, 0]
+        for index in range(2, len(bits)):
+            product = int(bits[index]) * int(bits[index - 2]) * (-1 if index % 2 else 1)
+            out.append(int(math.copysign(math.sqrt(abs(product)), product)))
+        return np.array(out, np.int8)
+
+    def test_a_long_pass_takes_little_memory_beyond_its_bits(self) -> None:
+        count = 2_000_000
+        noise = np.random.default_rng(12).integers(-127, 128, count).astype(np.int8)
+        with mock.patch.object(lrpt, "SLICE_BITS", 1 << 14), mock.patch.object(lrpt, "MARKER_BLOCK", 80 * 64), \
+                mock.patch.object(lrpt, "BRANCH_DELAY", 36 * 16):
+            self.assertLess(peak_of(lambda: lrpt.frames(noise)), count / 2)
+            for step in (lrpt.differential, lrpt.deinterleave):       # which give a byte a bit
+                self.assertLess(peak_of(lambda: step(noise)), 1.5 * count)
+        codewords = np.random.default_rng(13).integers(0, 256, (800, 255))
+        with mock.patch.object(ccsds, "CODEWORDS", 16):
+            self.assertLess(peak_of(lambda: ccsds.ReedSolomon().syndromes(codewords)), 800 * 255 * 32)
+
+    def test_the_link_tells_its_progress_and_may_be_stopped(self) -> None:
+        stream = soft(modulator.Pass(seconds=1.2, level_db=10).levels)
+        shares: list[float] = []
+        with mock.patch.object(lrpt, "VITERBI_ROWS", 3):
+            lrpt.link(stream, "72k", True, progress=shares.append)
+            self.assertGreater(len(shares), 4)
+            self.assertEqual((shares, shares[-1]), (sorted(shares), 1.0))
+            for after in range(1, len(shares) + 1):
+
+                def stop(share: float) -> None:
+                    told.append(share)
+                    if len(told) == after:
+                        raise InterruptedError
+
+                told: list[float] = []
+                with self.assertRaises(InterruptedError):
+                    lrpt.link(stream, "72k", True, progress=stop)
 
     def test_noise_gives_nothing(self) -> None:
         noise = np.random.default_rng(9).integers(-127, 128, 2_000_000).astype(np.int8)
@@ -371,6 +438,26 @@ class DemodulatorTest(unittest.TestCase):
             np.testing.assert_allclose(bits(3 * core + rest)[:len(whole)], whole, atol=1)
         with mock.patch.object(lrpt_demod, "TIMING_LIMIT", np.inf):
             bits(3 * core + 8)          # its clock far ahead of the others: cut short, never an error
+
+    def test_what_is_read_at_once_changes_no_bit(self) -> None:
+        rate_hz = modulator.CHANNEL_RATE_HZ
+        samples = modulator.Pass(seconds=0.4, level_db=6, offset_hz=900, seed=5).samples(0, round(0.4 * rate_hz))
+        samples[round(0.21 * rate_hz):round(0.22 * rate_hz)] = 0
+
+        def demodulated(progress: Callable[[float], None] | None = None) -> lrpt_demod.Demodulated:
+            return lrpt_demod.demodulate(samples, rate_hz, 72_000.0, chunk_s=0.05, warmup_s=0.03, progress=progress)
+
+        whole = demodulated()
+        for rows, symbols in ((1, 7), (3, 1000)):
+            with self.subTest(rows=rows, symbols=symbols), mock.patch.object(lrpt_demod, "ROWS", rows), \
+                    mock.patch.object(lrpt_demod, "SYMBOLS", symbols):
+                shares: list[float] = []
+                each = demodulated(shares.append)
+                np.testing.assert_array_equal(each.bits, whole.bits)
+                self.assertEqual((each.locked, each.poor_joins), (whole.locked, whole.poor_joins))
+                # Told while its one batch goes on, not at its end alone.
+                self.assertGreaterEqual(len(shares), 7_000 // symbols)
+                self.assertEqual((shares, shares[-1]), (sorted(shares), 1.0))
 
     def test_a_sample_far_too_loud_costs_its_chunk_alone(self) -> None:
         rate_hz = modulator.CHANNEL_RATE_HZ

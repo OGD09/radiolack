@@ -25,6 +25,9 @@ that it cuts. Each frame is decoded by Viterbi with ``ccsds.MARGIN_BITS``
 on each side, derandomised and corrected by Reed-Solomon, in the
 conventional basis, or the dual one where it corrects more of the first
 frames (``decode_frames``, ``link``).
+The stream is read ``SLICE_BITS`` at a time, or a block or a batch of
+frames, so that the memory taken beyond the stream itself, a byte a bit,
+does not grow with the pass.
 ``decode`` takes a recording's channel into images, its mode and coding
 chosen first when not given (``choose``), on the ``DETECT_S`` where its
 signal shows the most (``strongest``).
@@ -50,7 +53,8 @@ MARKER_BLOCK = 80 * 1024                 # the 80k markers sought again over eac
 MARKER_SHARE = 0.75                      # a block's markers agreeing at least this much
 FRAME_THRESHOLD = 38                     # of the sync marker's 52 bits, agreeing at least
 VITERBI_ROWS = 256
-BASIS_FRAMES = 24                        # the frames that settle the Reed-Solomon basis
+BASIS_FRAMES = 24                        # the frames that settle the Reed-Solomon basis, among the first VITERBI_ROWS
+SLICE_BITS = 1 << 20                     # of the stream, at once; even, as I and Q alternate
 
 
 def _signs(pattern: int) -> np.ndarray:
@@ -73,11 +77,13 @@ def differential(bits: np.ndarray) -> np.ndarray:
     """The N2-x satellites' differential coding undone on soft bits: each
     bit the product of itself and the bit two before, the odd ones
     negated, its magnitude the product's square root."""
-    wide = bits.astype(np.int32)
-    product = np.zeros_like(wide)
-    product[2:] = wide[2:] * wide[:-2]
-    product[1::2] = -product[1::2]
-    return (np.sign(product) * np.sqrt(np.abs(product))).astype(np.int8)
+    out = np.zeros(len(bits), np.int8)
+    for start in range(2, len(bits), SLICE_BITS):
+        wide = bits[start - 2:start + SLICE_BITS].astype(np.int32)
+        product = wide[2:] * wide[:-2]
+        product[1::2] = -product[1::2]
+        out[start:start + SLICE_BITS] = np.sign(product) * np.sqrt(np.abs(product))
+    return out
 
 
 def _marker_levels() -> np.ndarray:
@@ -116,39 +122,39 @@ def markers(hard: np.ndarray) -> tuple[int, int, float]:
 
 def deinterleave(bits: np.ndarray) -> Deinterleaved:
     """The 80k mode's stream into its data bits, deinterleaved: each block
-    of ``MARKER_BLOCK`` bits cut at its markers and its signs set, the
-    data bits put back in order from their branches' delays. These count
+    of ``MARKER_BLOCK`` bits cut at its markers and its signs set, its
+    data bits put back in order, as they come, from their branches'
+    delays, bit j to ``j - (j mod 36) x 36 x 2048``. These count
     groups, so that one group too few or too many would mix the bits of
     18 s: a block without markers keeps its groups, silent, and markers a
     few bits early or late, where some were lost, are the next group's."""
-    hard = np.where(bits < 0, -1, 1).astype(np.int8)
-    data: list[np.ndarray] = []
-    lost = 0
+    out = np.empty(len(bits), np.int8)      # nine bits in ten, less the interleaver's span
+    count = lost = 0
     position = 0
     while position + 2 * GROUP_BITS <= len(bits):
         end = min(len(bits), position + MARKER_BLOCK)
-        offset, pattern, share = markers(hard[position:end])
+        offset, pattern, share = markers(np.where(bits[position:end] < 0, -1, 1).astype(np.int8))
         found = share >= MARKER_SHARE
         if not found:
             offset = 0
-        elif data and offset > GROUP_BITS // 2:
+        elif count and offset > GROUP_BITS // 2:
             offset -= GROUP_BITS
         start = position + offset
         groups = (end - start) // GROUP_BITS
         if found:
             # The pattern is the block's: its parity counted from the block's start.
             cells = patterned(bits[start:start + groups * GROUP_BITS], pattern, offset)
-            data.append(cells.reshape(groups, GROUP_BITS)[:, 8:].reshape(-1))
+            data = cells.reshape(groups, GROUP_BITS)[:, 8:].reshape(-1)
         else:
             lost += 1
-            data.append(np.zeros(groups * DATA_BITS, np.int8))
+            data = np.zeros(groups * DATA_BITS, np.int8)
+        index = np.arange(count, count + len(data))
+        index -= index % BRANCHES * BRANCH_DELAY
+        kept = index >= 0
+        out[index[kept]] = data[kept]
+        count += len(data)
         position = start + groups * GROUP_BITS
-    stream = np.concatenate(data) if data else np.zeros(0, np.int8)
-    usable = len(stream) - (BRANCHES - 1) * BRANCH_DELAY
-    if usable <= 0:
-        return Deinterleaved(np.zeros(0, np.int8), lost)
-    index = np.arange(usable)
-    return Deinterleaved(stream[index + (index % BRANCHES) * BRANCH_DELAY], lost)
+    return Deinterleaved(out[:max(0, count - (BRANCHES - 1) * BRANCH_DELAY)], lost)
 
 
 @dataclass
@@ -178,24 +184,23 @@ def _correlate(hard: np.ndarray, template: np.ndarray) -> np.ndarray:
 def frames(bits: np.ndarray, threshold: int = FRAME_THRESHOLD) -> list[Found]:
     """Every frame whose sync marker stands out of ``bits``, under any of
     the four patterns, the best one within each half frame kept."""
-    hard = np.where(bits < 0, -1, 1).astype(np.int8)
     template = 2 * ccsds.MARKER_BITS.astype(np.int8) - 1
     even_template = np.where(np.arange(len(template)) % 2 == 0, template, 0)
     odd_template = np.where(np.arange(len(template)) % 2 == 1, template, 0)
-    a = _correlate(hard, even_template)      # the bits at even j
-    b = _correlate(hard, odd_template)
-    # out[x] covers the bits x + j: the frame starts MARKER_OFFSET before, and bit x + j has x's parity at
-    # even j.
-    x = np.arange(len(a))
     candidates = []
-    for pattern in range(4):
-        signs = _signs(pattern)
-        # Bit x + j has the parity of x + j: even j share x's parity.
-        first = np.where(x % 2 == 0, signs[0], signs[1])
-        second = np.where(x % 2 == 0, signs[1], signs[0])
-        score = first * a + second * b
-        for index in np.flatnonzero(score >= threshold):
-            candidates.append((int(score[index]), int(index) - ccsds.MARKER_OFFSET, pattern))
+    for start in range(0, len(bits) - len(template) + 1, SLICE_BITS):
+        hard = np.where(bits[start:start + SLICE_BITS + len(template) - 1] < 0, -1, 1).astype(np.int8)
+        a = _correlate(hard, even_template)      # the bits at even j
+        b = _correlate(hard, odd_template)
+        # out[x] covers the bits x + j: the frame starts MARKER_OFFSET before, and bit x + j has x's parity at
+        # even j.
+        even = np.arange(len(a)) % 2 == 0
+        for pattern in range(4):
+            signs = _signs(pattern)
+            # Bit x + j has the parity of x + j: even j share x's parity.
+            score = np.where(even, signs[0], signs[1]) * a + np.where(even, signs[1], signs[0]) * b
+            for index in np.flatnonzero(score >= threshold):
+                candidates.append((int(score[index]), start + int(index) - ccsds.MARKER_OFFSET, pattern))
     candidates.sort(reverse=True)
     kept: list[Found] = []
     taken: list[int] = []
@@ -256,25 +261,25 @@ def _soft_frames(bits: np.ndarray, found: list[Found]) -> np.ndarray:
     return rows
 
 
-def decode_frames(bits: np.ndarray, found: list[Found], dual: bool | None = None) -> Linked:
-    """Each frame found decoded: Viterbi, the randomiser undone,
-    Reed-Solomon in the basis given, or chosen on the first frames."""
-    if not found:
-        return Linked()
-    codeblocks = []
+def decode_frames(bits: np.ndarray, found: list[Found], dual: bool | None = None,
+                  progress: Callable[[float], None] | None = None) -> Linked:
+    """Each frame found decoded, ``VITERBI_ROWS`` at a time: Viterbi, the
+    randomiser undone, Reed-Solomon in the basis given, or chosen on the
+    first frames; ``progress`` told the share done after each batch, which
+    may raise to stop."""
+    result = Linked()
     for start in range(0, len(found), VITERBI_ROWS):
-        rows = _soft_frames(bits, found[start:start + VITERBI_ROWS])
-        decoded = ccsds.viterbi(rows, ccsds.MARGIN_BITS, 8 * ccsds.CADU_BYTES)
-        frame_bytes = np.packbits(decoded, axis=1)
-        codeblocks.append(frame_bytes[:, 4:] ^ ccsds.RANDOMISER[None, :])
-    blocks = np.concatenate(codeblocks)
-    if dual is None:
-        dual = _dual_basis(blocks[:BASIS_FRAMES])
-    corrected = ccsds.ReedSolomon(dual).correct(blocks)
-    result = Linked(dual_basis=dual)
-    for each, fixed in zip(found, corrected):
-        unit = ccsds.Vcdu.read(bytes(fixed.data[:ccsds.VCDU_BYTES])) if fixed.data is not None else None
-        result.frames.append(Frame(each, unit, fixed.errors))
+        batch = found[start:start + VITERBI_ROWS]
+        decoded = ccsds.viterbi(_soft_frames(bits, batch), ccsds.MARGIN_BITS, 8 * ccsds.CADU_BYTES)
+        blocks = np.packbits(decoded, axis=1)[:, 4:] ^ ccsds.RANDOMISER[None, :]
+        if dual is None:
+            dual = _dual_basis(blocks[:BASIS_FRAMES])
+        for each, fixed in zip(batch, ccsds.ReedSolomon(dual).correct(blocks)):
+            unit = ccsds.Vcdu.read(bytes(fixed.data[:ccsds.VCDU_BYTES])) if fixed.data is not None else None
+            result.frames.append(Frame(each, unit, fixed.errors))
+        result.dual_basis = dual
+        if progress is not None:
+            progress((start + len(batch)) / len(found))
     return result
 
 
@@ -290,16 +295,23 @@ def _dual_basis(blocks: np.ndarray) -> bool:
     return dual > conventional
 
 
-def link(bits: np.ndarray, mode: str, coded: bool, dual: bool | None = None) -> Linked:
+def link(bits: np.ndarray, mode: str, coded: bool, dual: bool | None = None,
+         progress: Callable[[float], None] | None = None) -> Linked:
     """The demodulator's soft bits through Meteor-M's layers and CCSDS's,
-    in ``mode``, differentially ``coded`` or not."""
+    in ``mode``, differentially ``coded`` or not; ``progress`` told the
+    share done now and then, which may raise to stop."""
+    tell = progress or (lambda share: None)
     lost = 0
     if MODES[mode][1]:
         deinterleaved = deinterleave(bits)
         bits, lost = deinterleaved.bits, deinterleaved.lost_blocks
+        tell(FOUND_SHARE / 3)
     if coded:
         bits = differential(bits)
-    result = decode_frames(bits, frames(bits), dual)
+        tell(FOUND_SHARE * 2 / 3)
+    found = frames(bits)
+    tell(FOUND_SHARE)
+    result = decode_frames(bits, found, dual, lambda share: tell(FOUND_SHARE + (1 - FOUND_SHARE) * share))
     result.lost_marker_blocks = lost
     return result
 
@@ -317,6 +329,8 @@ DETECT_S = 30.0                          # what chooses a recording's mode and c
 LOOK_S = 1.0                             # its signal looked for this often, to find them
 CHOSEN_SHARE = 0.1                       # a decode's progress once its mode is chosen, as a pass's takes
 DEMODULATED_SHARE = 0.9                  # and once demodulated
+LINKED_SHARE = 0.98                      # and once through the link, its images left to place
+FOUND_SHARE = 0.1                        # the link's once the frames are found
 
 
 @dataclass
@@ -351,17 +365,25 @@ def strongest(samples: np.ndarray, rate_hz: float) -> int:
                                           - shown[(start - first) // step], -abs(start - middle)))
 
 
-def choose(samples: np.ndarray, rate_hz: float) -> tuple[str, bool]:
+def _between(tell: Callable[[float], None], first: float, last: float) -> Callable[[float], None]:
+    """A step's ``progress``, its share between ``first`` and ``last`` of
+    what ``tell`` is told."""
+    return lambda share: tell(first + (last - first) * share)
+
+
+def choose(samples: np.ndarray, rate_hz: float, progress: Callable[[float], None] | None = None) -> tuple[str, bool]:
     """The mode and coding of a recording from its ``strongest``
     ``DETECT_S``: 80k when its demodulator's bits carry the markers, 72k
-    otherwise, and the coding (``_coding``)."""
+    otherwise, and the coding (``_coding``); ``progress`` told the share
+    done now and then, which may raise to stop."""
+    tell = progress or (lambda share: None)
     start = strongest(samples, rate_hz)
     part = samples[start:start + round(DETECT_S * rate_hz)]
-    bits = lrpt_demod.demodulate(part, rate_hz, symbol_rate("80k")).bits
+    bits = lrpt_demod.demodulate(part, rate_hz, symbol_rate("80k"), progress=_between(tell, 0.0, 0.4)).bits
     mode = "80k" if marked(bits) else "72k"
     if mode == "72k":
-        bits = lrpt_demod.demodulate(part, rate_hz, symbol_rate(mode)).bits
-    return mode, _coding(bits, mode)
+        bits = lrpt_demod.demodulate(part, rate_hz, symbol_rate(mode), progress=_between(tell, 0.4, 0.8)).bits
+    return mode, _coding(bits, mode, _between(tell, 0.8, 1.0))
 
 
 def marked(bits: np.ndarray) -> bool:
@@ -373,10 +395,11 @@ def marked(bits: np.ndarray) -> bool:
                for start in range(0, max(1, len(hard) - MARKER_BLOCK + 1), MARKER_BLOCK // 2))
 
 
-def _coding(bits: np.ndarray, mode: str) -> bool:
+def _coding(bits: np.ndarray, mode: str, tell: Callable[[float], None]) -> bool:
     """The coding of a mode's ``bits``: the differential one unless none
     corrects more frames."""
-    return link(bits, mode, False).corrected <= link(bits, mode, True).corrected
+    plain = link(bits, mode, False, progress=_between(tell, 0.0, 0.5)).corrected
+    return plain <= link(bits, mode, True, progress=_between(tell, 0.5, 1.0)).corrected
 
 
 def decode(samples: np.ndarray, rate_hz: float, mode: str | None = None, coded: bool | None = None,
@@ -386,22 +409,22 @@ def decode(samples: np.ndarray, rate_hz: float, mode: str | None = None, coded: 
     mode and coding chosen when not given (``choose``), the coding alone
     from the same stretch's bits when the mode is; the demodulator's chunks
     as ``lrpt_demod.demodulate`` takes them; ``progress`` told the share done
-    now and then, ``CHOSEN_SHARE`` once the mode is chosen and
-    ``DEMODULATED_SHARE`` once demodulated, which may raise to stop."""
+    every few seconds, ``CHOSEN_SHARE`` once the mode is chosen,
+    ``DEMODULATED_SHARE`` once demodulated and ``LINKED_SHARE`` once its
+    images are read, which may raise to stop."""
     tell = progress or (lambda share: None)
     tell(0.0)
     if mode is None:
-        mode, chosen_coded = choose(samples, rate_hz)
+        mode, chosen_coded = choose(samples, rate_hz, _between(tell, 0.0, CHOSEN_SHARE))
         coded = chosen_coded if coded is None else coded
     tell(CHOSEN_SHARE)
-    demodulated = lrpt_demod.demodulate(
-        samples, rate_hz, symbol_rate(mode), chunk_s, warmup_s,
-        progress=lambda share: tell(CHOSEN_SHARE + (DEMODULATED_SHARE - CHOSEN_SHARE) * share))
+    demodulated = lrpt_demod.demodulate(samples, rate_hz, symbol_rate(mode), chunk_s, warmup_s,
+                                        progress=_between(tell, CHOSEN_SHARE, DEMODULATED_SHARE))
     if coded is None:
         first = 2 * round(strongest(samples, rate_hz) / rate_hz * symbol_rate(mode))
-        coded = _coding(demodulated.bits[first:first + 2 * round(DETECT_S * symbol_rate(mode))], mode)
-    linked = link(demodulated.bits, mode, coded, dual)
-    tell(DEMODULATED_SHARE + (1 - DEMODULATED_SHARE) / 2)
+        coded = _coding(demodulated.bits[first:first + 2 * round(DETECT_S * symbol_rate(mode))], mode,
+                        lambda share: tell(DEMODULATED_SHARE))
+    linked = link(demodulated.bits, mode, coded, dual, _between(tell, DEMODULATED_SHARE, LINKED_SHARE))
     packets = ccsds.Packets()
     gathered = msumr.Channels()
     for unit in linked.units:

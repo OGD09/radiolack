@@ -801,6 +801,41 @@ class DecoderTest(unittest.TestCase):
         self.assertEqual(decoding.take(), [])
 
 
+    def test_one_decode_at_a_time(self) -> None:
+        # A plugin started again while its last decode ends: the next one waits for it, or for its own stop.
+        first, second, third = meteor.Decoding(), meteor.Decoding(), meteor.Decoding()
+        started, release, under_way, most = threading.Event(), threading.Event(), [], []
+
+        def slow(spool, rate, tell, lines):
+            under_way.append(rate)
+            most.append(len(under_way))
+            started.set()
+            release.wait(10)
+            under_way.remove(rate)
+            return None, {"says": rate}
+
+        def until(done) -> None:
+            deadline = time.monotonic() + 10
+            while not done() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertTrue(done())
+
+        self.addCleanup(release.set)
+        with mock.patch.object(meteor, "decode_pass", slow), mock.patch.object(meteor, "DECODES_WAIT_S", 0.01):
+            first.add(meteor.Job(meteor.Spool(RATE_HZ, 1.0), "first"))
+            self.assertTrue(started.wait(10))
+            for decoding, rate in ((second, "second"), (third, "third")):
+                decoding.add(meteor.Job(meteor.Spool(RATE_HZ, 1.0), rate))
+            third.cancel()
+            until(lambda: not third.busy)           # though the first one still goes on
+            self.assertEqual((under_way, second.busy), (["first"], True))
+            release.set()
+            until(lambda: second.current is None and first.current is None)
+        self.assertEqual([[message["says"] for _, message in each.take()] for each in (first, second, third)],
+                         [["first"], ["second"], []])
+        self.assertEqual(most, [1, 1])
+
+
 class DeclarationTest(unittest.TestCase):
     def test_its_channel_and_its_reservation(self) -> None:
         channel = meteor.PLUGIN.channel(SETTINGS)

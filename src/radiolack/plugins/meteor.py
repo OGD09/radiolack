@@ -5,8 +5,8 @@ channel recorded while it went over, through ``lrpt``'s blocks.
 
 Its input is a channel of the span, ``CHANNEL_WIDTH_HZ`` wide at
 ``CHANNEL_RATE_HZ``, at its Downlink, 137.900 or 137.100 MHz, or the
-receiver reserved for it at 1.024 MS/s, centred ``RESERVED_OFFSET_HZ``
-above the channel, as AIS's is, so that its DC and image stay clear,
+receiver reserved for it at the first of ``RESERVED_RATES_HZ`` that it
+takes, centred ``RESERVED_OFFSET_HZ`` above the channel, as AIS's is, so that its DC and image stay clear,
 for a pass alone: the scheduler's (schedule.py), or one under way that a
 client reserves the receiver for, the channel then following the pass's
 Doppler (radio.py's ``take_pass``).
@@ -129,6 +129,10 @@ RATE = Setting("rate", "Rate", "choice", AUTOMATIC,
 SAVE_ALL = Setting("save_all", "Save every pass", "bool", True)
 KEEP_IQ = Setting("keep_iq", "Keep the pass's I/Q", "bool", False)
 LINES = Setting("lines", "Coastlines and borders", "bool", True)
+
+
+DECODES = threading.Lock()      # held by the one decode of the process: a plugin started again waits for its last one's
+DECODES_WAIT_S = 0.5            # how often one that waits looks whether its plugin stopped
 
 
 class Cancelled(Exception):
@@ -311,7 +315,11 @@ class Decoding:
 def decode_or_tell(spool: Spool, rate: str, tell: Any, lines: bool) -> tuple[Picture | None, dict[str, Any]]:
     """``decode_pass``, whatever goes wrong told by the pass's message, so
     that the plugin and the passes after it go on; ``Cancelled`` alone is
-    raised."""
+    raised. One at a time: a decode whose plugin stopped ends within a few
+    seconds, and the next one waits for it rather than take as much memory
+    beside it."""
+    while not DECODES.acquire(timeout=DECODES_WAIT_S):
+        tell(0.0)
     try:
         return decode_pass(spool, rate, tell, lines)
     except Cancelled:
@@ -324,6 +332,8 @@ def decode_or_tell(spool: Spool, rate: str, tell: Any, lines: bool) -> tuple[Pic
         else:
             why = (error.strerror if isinstance(error, OSError) else None) or type(error).__name__
         return None, {"says": f"{spool.satellite or 'LRPT'}: could not be decoded ({why})", **_base(spool)}
+    finally:
+        DECODES.release()
 
 
 def _base(spool: Spool) -> dict[str, Any]:

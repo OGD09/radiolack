@@ -213,6 +213,7 @@ TO_DUAL, TO_CONVENTIONAL = _dual()
 ROOTS = np.array([(11 * j) % 255 for j in range(112, 144)])     # the roots' logarithms
 FIRST_ROOT = 112
 ROOT_STEP = 11
+CODEWORDS = 128                         # whose syndromes are computed at once: 8 MiB each time they are held
 
 
 @dataclass
@@ -236,10 +237,13 @@ class ReedSolomon:
 
     def syndromes(self, codewords: np.ndarray) -> np.ndarray:
         """Every codeword's 32 syndromes: (n, 255) bytes in, (n, 32) out."""
-        logs = LOG[codewords]
-        terms = EXP[(logs[:, None, :] + self.powers[None, :, :]) % 255]
-        terms[np.broadcast_to((codewords == 0)[:, None, :], terms.shape)] = 0
-        return np.bitwise_xor.reduce(terms, axis=2)
+        out = np.empty((len(codewords), PARITY_BYTES), np.int64)
+        for start in range(0, len(codewords), CODEWORDS):
+            some = codewords[start:start + CODEWORDS]
+            terms = EXP[(LOG[some][:, None, :] + self.powers[None, :, :]) % 255]
+            terms[np.broadcast_to((some == 0)[:, None, :], terms.shape)] = 0
+            out[start:start + CODEWORDS] = np.bitwise_xor.reduce(terms, axis=2)
+        return out
 
     def correct(self, blocks: np.ndarray) -> list[Corrected]:
         """Each 1,020-byte codeblock, (n, 1020), its four codewords at
