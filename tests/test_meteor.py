@@ -344,6 +344,25 @@ class DecoderTest(unittest.TestCase):
         self.assertEqual(self.outputs(decoder, Block(noise, RATE_HZ, 137.1e6, HIGHEST_S, None, sky())),
                          "no satellite listed sends LRPT on 137.100 MHz")
 
+    def test_it_tells_that_it_is_busy_no_longer_with_blocks_or_without(self) -> None:
+        # Its image taken before the decoding's thread ended: the live fields say so once more, then nothing.
+        noise = modulator.noise_samples(RATE_HZ, 0, 5000, 1).astype(np.complex64)
+        context, before_s = sky(), HIGHEST_S - 3600
+        for name, given in (
+                ("blocks", lambda decoder: self.outputs(
+                    decoder, Block(noise, RATE_HZ, DOWNLINK_HZ, before_s, None, context))),
+                ("no block", lambda decoder: decoder.idle(before_s, context))):
+            with self.subTest(name=name):
+                decoder = meteor.MeteorDecoder(RATE_HZ, SETTINGS)
+                decoder._decoding._thread = threading.current_thread()
+                decoder._decoding._done.append((None, {"says": "a test"}))
+                first = given(decoder)
+                self.assertEqual([message["says"] for message in first.messages], ["a test"])
+                self.assertIs(first.live.fields["busy"], True)
+                decoder._decoding._thread = None
+                self.assertIs(given(decoder).live.fields["busy"], False)
+                self.assertNotIsInstance(given(decoder), Output)
+
     @fast
     def test_a_pass_recorded_from_its_rise_and_decoded_after_its_set(self) -> None:
         passing = modulator.Pass(seconds=6, level_db=8, offset_hz=1200, seed=4)

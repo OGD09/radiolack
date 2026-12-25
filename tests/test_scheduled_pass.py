@@ -905,11 +905,32 @@ class ClosedReceiverTest(SetPassCase):
         await self.stays_open()
         self.engine.unsubscribe(interface)
         await self.closed()
-        # The next pass opens it by itself, decoded and saved too, then it closes.
-        await self.pass_over()
+        # The next pass opens it by itself, at its rise, decoded and saved too, then it closes.
+        self.assertFalse(self.radio._plugins.running)
+        await self.pass_begins()
+        self.assertTrue(self.radio._plugins.running)
+        await eventually(lambda: self.radio.summary()["pass"] is None)
         await self.closed()
         self.assertEqual([image["saved"] for image in self.images()], [True, True])
         self.assertEqual(len(self.files("*_meteor_*.png")), 2)
+
+    async def test_the_receiver_stays_open_while_the_image_is_being_saved(self):
+        self.decodes.set()
+        save, written = self.radio._plugins._save_image, asyncio.Event()
+
+        async def slowly(*args: object) -> None:
+            await written.wait()
+            await save(*args)
+
+        with mock.patch.object(self.radio._plugins, "_save_image",
+                               lambda *args: asyncio.ensure_future(slowly(*args))):
+            await self.pass_over()
+            await eventually(self.images)
+            await self.stays_open()
+            self.assertEqual([image["saved"] for image in self.images()], [False])
+            written.set()
+            await self.closed()
+        self.assertEqual([image["saved"] for image in self.images()], [True])
 
     async def test_an_image_not_saved_closes_the_receiver_too(self):
         self.decodes.set()
