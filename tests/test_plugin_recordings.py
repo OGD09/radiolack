@@ -399,8 +399,54 @@ class RadioTest(RecordingCase):
         name = self.recorded()
         radio.configure_plugin({"id": "probe_listening", "run": True, "recording": name,
                                 "settings": {"listen": "audio", "frequency_hz": 145_050_000}})
+        entry = lambda: plugin_entry(radio.plugins_state(), "probe_listening")      # noqa: E731
+        host = radio._plugins
+        # For this run alone: what the user chose stays as it was, in the state and in what is saved.
+        self.assertEqual((entry()["settings"]["listen"], entry()["input"]), ("audio", "channel"))
+        self.assertEqual(host._runs["probe_listening"]._settings["listen"], "channel")
+        self.assertEqual(host.saved()["probe_listening"]["listen"], "audio")
+        await eventually(lambda: entry()["state"] == "stopped")
+        self.assertEqual((entry()["why"], entry()["input"]), (core.RECORDING_ENDED, "audio"))
+        radio.configure_plugin({"id": "probe_listening", "run": True})
+        self.assertEqual((entry()["input"], host._runs["probe_listening"]._settings["listen"]), ("audio", "audio"))
+
+    async def test_a_setting_changed_while_a_recording_is_decoded_is_kept(self):
+        engine = self.engine()
+        radio = engine.radios[0]
+        name = self.recorded(seconds=20.0)
+        radio.configure_plugin({"id": "probe_listening", "run": True, "recording": name,
+                                "settings": {"listen": "audio", "frequency_hz": 145_050_000}})
+        host = radio._plugins
+        run = host._runs["probe_listening"]
+        with mock.patch.object(run, "configure", wraps=run.configure) as configure:
+            # Listen is for the next run: this one's decoder is not made again.
+            radio.configure_plugin({"id": "probe_listening", "settings": {"listen": "channel"}})
+            radio.configure_plugin({"id": "probe_listening", "settings": {"listen": "audio"}})
+            configure.assert_not_called()
+            # The others reach this run too, which stays on its channel.
+            radio.configure_plugin({"id": "probe_listening", "settings": {"frequency_hz": 145_060_000}})
+            [given] = [call.args[0] for call in configure.call_args_list]
+        self.assertTrue(run.active)
+        self.assertEqual((given["listen"], given["frequency_hz"]), ("channel", 145_060_000))
+        radio.configure_plugin({"id": "probe_listening", "run": False})
         entry = plugin_entry(radio.plugins_state(), "probe_listening")
-        self.assertEqual((entry["settings"]["listen"], entry["input"]), ("channel", "channel"))
+        self.assertEqual((entry["settings"]["listen"], entry["settings"]["frequency_hz"]), ("audio", 145_060_000))
+        self.assertEqual(host.saved()["probe_listening"]["listen"], "audio")
+
+    async def test_every_shipped_plugin_s_listen_stays_as_it_was(self):
+        host = super().engine(run=False).radios[0]._plugins
+        found = {}
+        for plugin_id, plugin in host._catalogue.items():
+            if plugin.input_setting is None or plugin.own_channels is None:
+                continue
+            [setting] = [setting for setting in plugin.settings if setting.key == plugin.input_setting]
+            for value, _ in setting.options:
+                chosen = {**host._settings[plugin_id], plugin.input_setting: value}
+                kept = dict(chosen)
+                used = host._recording_settings(plugin, chosen)
+                self.assertEqual((chosen, used), (kept, {**chosen, plugin.input_setting: plugin.own_channels}))
+                found[plugin_id] = plugin.own_channels
+        self.assertEqual(found, {"aprs": "channel", "pagers": "channel", "ft8": "channels"})
 
     async def test_a_plugin_of_several_channels_decodes_those_that_a_recording_holds(self):
         engine = self.engine()
@@ -411,7 +457,7 @@ class RadioTest(RecordingCase):
         radio.configure_plugin({"id": "probe_channels", "run": True, "recording": name,
                                 "settings": {"listen": "vfo"}})
         entry = lambda: plugin_entry(radio.plugins_state(), "probe_channels")
-        self.assertEqual((entry()["settings"]["listen"], entry()["input"]), ("channels", "channels"))
+        self.assertEqual((entry()["settings"]["listen"], entry()["input"]), ("vfo", "channels"))
         await eventually(lambda: entry()["state"] == "stopped")
         self.assertEqual(entry()["why"], core.RECORDING_ENDED)
         [found] = radio._plugins._runs["probe_channels"].results.since(0)[0]

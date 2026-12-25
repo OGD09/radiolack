@@ -987,7 +987,7 @@ preferences apart from this computer's.
     | `settings` | Each setting's value, by its key, as the hello describes them: saved with the radio, a saved value that is not among its values replaced by its default; a `planned` setting that the user has not given, the band plan's, which is not saved. |
     | `lost_s` | The seconds of its input dropped since it started, because it fell behind. |
     | `frequency_hz` | Where it decodes, for its settings: its channel's centre, for a plugin that takes a `channel`, reserved or not, or the centre frequency of the receiver it reserves, for another plugin that the hello says `reserves`; null for the others, which decode the receiver's span, the VFO's channel or the VFO's audio wherever they are, and for a channel whose frequency is not set. An engine older than the field does not send it. |
-    | `input` | The input it takes, among the hello's `inputs`: the one its settings choose. An engine older than the field does not send it: the hello's `input`. |
+    | `input` | The input it takes, among the hello's `inputs`: the one its settings choose, or its own channel's, or channels', while it decodes a recording. An engine older than the field does not send it: the hello's `input`. |
     | `channel` | The channel of the span that its settings choose, its `width_hz`, the filter's passband, and its `rate_hz`, for a plugin that takes a `channel`: an interface's suggestion shows only while it fits within the span (plugins.md, ISM sensors, pull request 10). Null for another input and while its frequency is not set. An engine older than the field (2026-12-15) does not send it: null, the suggestion then asking 12.5 kHz within the span's edges. |
     | `channels` | The channels that its settings and the band plan choose, for a plugin that takes `channels`, in the plugin's order, those that it holds the receiver for first, within the span or not, 256 at most, of which those within the span are decoded in that order, each while the sum of their `cost` stays within six, one that no longer fits left out alone, each its `frequency_hz`, its centre, its `width_hz` and `rate_hz`, as `channel`'s, and its `label`, what the plugin knows it by, such as "WSPR", and its `cost`, how many of the six it counts for, 1 or more, 1 from an engine older than it (2026-12-23, without a new version): `[]` while the plan names none. Null for another input. An engine older than the field (2026-12-20) does not send it: null. |
     | `from_plan` | The keys of its `planned` settings that the band plan gives, those that the user has not given, or gave their default: an interface shows them as the plan's rather than as typed. An engine older than the field does not send it: none. |
@@ -2426,7 +2426,9 @@ file as the recordings list names it, in place of its radio's samples
 it, each stretch with its centre frequency and each block at its time,
 on which the plugin's entities age, the receiver neither read for it
 nor reserved; a plugin whose settings choose the VFO's channel or audio
-takes its channel, which its `settings` say. Read whole, the plugin
+takes its channel for that run alone, which the plugins state's `input`,
+`channel` or `channels` and `frequency_hz` say meanwhile, its `settings`
+staying the user's. Read whole, the plugin
 stops, `why` saying so, its results kept until it starts again; `run`
 false stops it before. The engine refuses it, changing nothing, from a
 remote device ("a recording is decoded from this computer alone"), with
@@ -2956,6 +2958,8 @@ and later.
   request 8a, without a new version either: an older interface lists
   them as "Key", and an older engine refuses the kind; the AppKeys,
   `lorawan_join`, with pull request 8b, likewise.
+  On 2026-12-25, a plugin's `settings` stay the user's while it decodes
+  a recording on its own channel, which its `input` gives.
 - 8 (2026-12-06): a field's key between braces in a plugin's message's
   `says`, such as `{speed_km_h}`, which the message carries as a number
   beside it and which the interface shows in the units it chooses, as
