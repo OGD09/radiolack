@@ -160,7 +160,7 @@ fictitious addresses' pages, numeric, alphanumeric and tone-only, at 512,
 1200 and 2400 bauds, in both polarities, at C/N from 6 to 20 dB in
 12.5 kHz, their carriers within 2.5 kHz of the channel's centre and their
 clocks within 50 ppm, over white noise, through the core's channel
-filter, 20 kHz wide at 38.4 kS/s. Each measure runs three
+filter, 17 kHz wide at 38.4 kS/s. Each measure runs three
 configurations, a codeword corrected of no bit, of one at most and of
 two at most. The measure answers the spike's three questions, each
 against its rule as the owner set it on 2026-12-17, before the measure:
@@ -2120,7 +2120,8 @@ PAGERS_FOUND_PCT = 95.0                 # rule 2: of each rate's pages
 PAGERS_RULE_DB = 12.0                   # at this C/N in 12.5 kHz
 PAGERS_MATCH_S = 0.01                   # a page returned is one sent when its transmission is on the air then
 PAGERS_TAIL_S = 1.0                     # noise after a scene, which lets its last transmission end
-PAGERS_CHANNEL = ChannelInput(0.0, pocsag.CHANNEL_WIDTH_HZ, pocsag.CHANNEL_RATE_HZ)
+PAGERS_CHANNEL = ChannelInput(0.0, pocsag.CHANNEL_WIDTH_HZ, pocsag.CHANNEL_RATE_HZ,
+                              transition_hz=pocsag.CHANNEL_TRANSITION_HZ)
 
 
 def corrected_name(corrections: int) -> str:

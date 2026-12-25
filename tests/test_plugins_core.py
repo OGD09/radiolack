@@ -16,7 +16,7 @@ import numpy as np
 from radiolack import pngfile
 from radiolack.plugins import PLUGINS, adsb, aprs, core, ism
 from radiolack.plugins.core import (ChannelInput, Live, Mesh, Output, Picture, Plugin, PluginRun, Reservation, Results,
-                                    Setting, TransmitFunction, channel_waits, load_plugins, rate_waits)
+                                    Setting, TransmitFunction, _Channel, channel_waits, load_plugins, rate_waits)
 from tests import probe_plugins
 from tests.fakes import captured_log
 from tests.test_sstv import png_pixels
@@ -36,6 +36,12 @@ def eventually(condition, timeout_s: float = 5.0) -> None:
 
 def tone(count: int, offset_hz: float, rate_hz: float = RATE_HZ) -> np.ndarray:
     return (0.1 * np.exp(2j * np.pi * offset_hz * np.arange(count) / rate_hz)).astype(np.complex64)
+
+
+def gain(taken: _Channel, frequency_hz: float) -> float:
+    """What a channel's filter does to a tone, in dB, once it is full."""
+    heard = taken.filter.process(tone(round(RATE_HZ), frequency_hz))
+    return 20 * math.log10(np.sqrt(np.mean(np.abs(heard[len(heard) // 2:]) ** 2)) / 0.1)
 
 
 class Changes:
@@ -655,6 +661,18 @@ class ChannelTest(unittest.TestCase):
             ChannelInput(1e6, 25_000.0, 25_000.0)
         with self.assertRaisesRegex(ValueError, "short text"):
             ChannelInput(1e6, 10_000.0, 25_000.0, label="x" * 41)
+
+    def test_a_channel_s_filter_takes_its_transition(self) -> None:
+        # Half gain at the width's edge, nothing half the transition beyond it; the widest by default.
+        for transition_hz, whole_hz, nothing_hz in ((None, 1_200.0, 8_800.0), (2_000.0, 3_900.0, 6_100.0)):
+            taken = _Channel(ChannelInput(0.0, 10_000.0, 25_000.0, transition_hz=transition_hz), 0.0, RATE_HZ, 1.0)
+            for frequency_hz, gain_db, within_db in ((whole_hz, 0.0, 0.1), (5_000.0, -6.0, 0.2)):
+                with self.subTest(transition_hz=transition_hz, frequency_hz=frequency_hz):
+                    self.assertAlmostEqual(gain(taken, frequency_hz), gain_db, delta=within_db)
+            self.assertLess(gain(taken, nothing_hz), -65.0)
+        for wrong_hz in (0.0, -1.0, 7_500.1, math.nan):
+            with self.subTest(wrong_hz=wrong_hz), self.assertRaisesRegex(ValueError, "transition"):
+                ChannelInput(1e6, 10_000.0, 25_000.0, transition_hz=wrong_hz)
 
     def test_a_plugin_s_several_channels_keep_its_bounds(self) -> None:
         plugin = probe_plugins.CHANNELS
