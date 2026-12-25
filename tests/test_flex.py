@@ -139,20 +139,6 @@ class ContentTest(unittest.TestCase):
                     pages = flex.phase_pages(wrong, [0] * 88, 0.0, 1600, 2, "A", 0, 0)
                     self.assertEqual([page.capcode for page in pages], kept)
 
-    def test_a_message_s_own_check(self):
-        # Sums made by hand from SPRA193's 2.2.2, 2.4.1 and 2.5.1, apart from both programs: 128, whose two
-        # highest of eight bits make 2; 252 + 255 + 31, 26 in eight bits; 24, then 255 + 255 + 31 more.
-        for kind, vector, words in ((modulator.NUMERIC, 0xD << 17, (0x000083,)),
-                                    (modulator.NUMERIC, 0x5 << 17, (0x1FFFFE,)),
-                                    (modulator.ALPHANUMERIC, 0, (0x1800 | 458, 0x1FFFFF)),
-                                    (flex.SECURE, 0, (0x1800 | 458, 0x1FFFFF))):
-            with self.subTest(kind=kind, words=words):
-                self.assertTrue(flex.message_ok(kind, vector, words))
-                for bit in range(21):
-                    self.assertFalse(flex.message_ok(kind, vector, (*words[:-1], words[-1] ^ 1 << bit)))
-        self.assertFalse(flex.message_ok(modulator.NUMERIC, 0xF << 17, (0x000083,)))
-        self.assertTrue(flex.message_ok(modulator.BINARY, 0, (1, 2)))      # its check is not read
-
     def test_a_vector_that_gives_its_message_no_word_leaves_its_page_out(self):
         # Stopped the plugin before (IndexError): an alphanumeric message without its header word.
         secure = 0
@@ -304,39 +290,6 @@ class AssemblyTest(unittest.TestCase):
         # Another group's message before its own, whose assignment was missed, takes nobody's.
         self.assertEqual(self.read([self.assignment(1, 0, 8)], [self.to_group("OF OTHERS", 6)],
                                    [self.to_group("FOR ONE", 8)]), [((1,), "FOR ONE")])
-
-    def test_a_message_whose_own_check_fails_is_dropped_and_counted(self):
-        numeric, check = modulator.numeric_words("0123456789")
-        entries = [short_entry(1, modulator.ALPHANUMERIC, modulator.alphanumeric_fragments("HELLO")[0]),
-                   short_entry(2, modulator.NUMERIC, numeric, check), short_entry(3, modulator.BINARY, [1, 2])]
-        for wrong, texts, refused in ((None, ["HELLO", "0123456789", "000001 000002"], 0),
-                                      (0, ["0123456789", "000001 000002"], 1), (1, ["HELLO", "000001 000002"], 1),
-                                      (2, ["HELLO", "0123456789", "000001 000003"], 0)):
-            with self.subTest(wrong=wrong):
-                sent_so = [short_entry(entry.address - modulator.SHORT_OFFSET, entry.kind,
-                                       [*entry.words[:-1], entry.words[-1] ^ (index == wrong)], entry.extra)
-                           for index, entry in enumerate(entries)]
-                assembler = flex.Assembler()
-                pages = flex.phase_pages(modulator.phase_words(sent_so), [0] * 88, 0.0, 1600, 2, "A", 0, 0)
-                self.assertEqual([message.text for message in assembler.pages(pages)], texts)
-                self.assertEqual(assembler.refused, refused)
-
-    def test_a_fragment_whose_check_fails_drops_its_message_counted_once(self):
-        fragments = modulator.alphanumeric_fragments("ABCDEFGHIJ" * 9, 30)
-        for wrong in range(3):
-            with self.subTest(wrong=wrong):
-                assembler = flex.Assembler()
-                for frame, words in enumerate(fragments):
-                    words = tuple(word ^ (index == 1 and frame == wrong) << 9 for index, word in enumerate(words))
-                    self.assertEqual(assembler.pages([flex.Page(1.875 * frame, 1600, 2, "A", 0, frame, 40_000,
-                                                                flex.ALPHANUMERIC, 0, words, 0)]), [])
-                self.assertEqual(assembler.refused, 1)
-        # A group's whose assignment was missed had no message to give.
-        page = self.to_group("OF OTHERS", 5)
-        assembler = flex.Assembler()
-        assembler.pages([flex.Page(page.time_s, 1600, 2, "A", 0, 5, page.address, page.vector_type, 0,
-                                   (page.words[0] ^ 1, *page.words[1:]), 0)])
-        self.assertEqual(assembler.refused, 0)
 
     def test_a_message_longer_than_any_is_dropped(self):
         message, frames = modulator.fragmented(np.random.default_rng(16), (1600, 2), 0, 0)

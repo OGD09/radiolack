@@ -72,9 +72,7 @@ the user gave an address, nor a page that Only these addresses drops.
 Its transmit function, Send a page (``pagersend``), is declared and
 shown greyed: Radiolack does not transmit (pull request 8).
 
-The plugin logs nothing: neither an address nor a content, nor how many
-FLEX messages it dropped by their own check, which it counts
-(``PagersDecoder.refused``).
+The plugin logs nothing: neither an address nor a content.
 """
 
 from __future__ import annotations
@@ -314,7 +312,6 @@ class PagersDecoder:
             raise ValueError(f"its channel comes at {rate_hz:g} Hz rather than {pocsag.CHANNEL_RATE_HZ:g} Hz")
         self._receiver = pocsag.Receiver(pocsag.CHANNEL_RATE_HZ)
         self._flex = flex.Receiver(pocsag.CHANNEL_RATE_HZ)
-        self._refused_before = 0                    # by the receivers of the channels before
         self._frequency_hz: float | None = None     # the channel's when the receivers began
         self._time_s = 0.0                          # when the radio read the latest block's last sample
         self._read_as = str(settings.get(READ_AS.key, READ_AS.default))
@@ -331,13 +328,6 @@ class PagersDecoder:
         self._receiver, self._flex = previous._receiver, previous._flex
         self._frequency_hz, self._time_s = previous._frequency_hz, previous._time_s
         self._heard = previous._heard
-        self._refused_before = previous._refused_before
-
-    @property
-    def refused(self) -> int:
-        """FLEX messages dropped by their own check since the plugin
-        started (``flex.message_ok``), to whatever capcodes."""
-        return self._refused_before + self._flex.refused
 
     def process(self, block: Block) -> Output | None:
         heard = self._follow(block)
@@ -385,7 +375,6 @@ class PagersDecoder:
         heard = self._dated(self._receiver.restart(missing), self._flex.restart(missing),
                             latest_s + missing / pocsag.CHANNEL_RATE_HZ)
         if moved:
-            self._refused_before = self.refused
             self._receiver = pocsag.Receiver(pocsag.CHANNEL_RATE_HZ)
             self._flex = flex.Receiver(pocsag.CHANNEL_RATE_HZ)
             self._frequency_hz = block.frequency_hz

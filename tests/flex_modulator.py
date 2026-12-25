@@ -28,8 +28,7 @@ two computations:
   0, 1, 2 and 0 again, and message number, its signature and three
   seven-bit characters a word, End of Text filling the rest (Table 2-5,
   2.4); the numeric digits, four bits each from bit 0, the space filling
-  (Tables 2-1, 2-10), its check's sum shortened to eight bits, whose two
-  highest are added to the six others (2.2.2); the four levels, +4800 Hz for 10, +1600 Hz for 11,
+  (Tables 2-1, 2-10); the four levels, +4800 Hz for 10, +1600 Hz for 11,
   -1600 Hz for 01 and -4800 Hz for 00 (Table 3-7).
 - McCulley, "FLEX paging protocol" (M.S. thesis, Virginia Tech, 1997),
   2.2 and 2.3: +4.8 kHz a binary 1 at two levels; a block's codewords
@@ -215,8 +214,7 @@ def numeric_words(text: str, numbered: bool = False) -> tuple[list[int], int]:
     words = [sum(bit << place for place, bit in enumerate(bits[start:start + 21])) for start in range(0, len(bits), 21)]
     if len(words) > 8:
         raise ValueError("a numeric message takes eight words at most")
-    total = _sum_groups(words) & 0xFF
-    check = ~((total >> 6) + (total & 0x3F)) & 0x3F
+    check = ~_sum_groups(words) & 0x3F
     words[0] |= check >> 4 & 0x3
     return words, check & 0xF
 

@@ -5773,25 +5773,14 @@ far, each measured on the test modulators' transmissions:
   messages as, made the decoder again and lost the page, the fragments
   and the groups being received, which no setting changes: the next
   decoder takes the receivers from the one before it (`carry`).
-- **FLEX's empty messages and checksums** (PAGERS-03, PAGERS-05). A vector that gives an alphanumeric message
+- **FLEX's empty messages and checksums** (PAGERS-03, and PAGERS-05 but
+  the messages' own checks). A vector that gives an alphanumeric message
   no word stopped the plugin (IndexError), and an idle block's words, all
   0 and all 1, both valid codewords, read as one after a loss. Such a
   page is left out, and the checksum that ITU-R M.584-2 gives the Block
   Information Word and every vector (Annex 2, 1.4.1), which an idle word
   fails, is checked. The FLEX test transmitter now fills its idle blocks
   with the reversals that the Recommendation gives them.
-- **A FLEX message's own check** (PAGERS-05). TI's SPRA193 gives an
-  alphanumeric or secure message's fragment a check of 10 bits (2.4.1,
-  2.5.1) and a numeric message one of 6 bits (2.2.2), which multimon-ng
-  does not read. A message whose check fails, though its codewords pass,
-  is dropped whole, as the owner decided on 2026-12-25
-  (`flex.message_ok`). **Not validated on a real signal**: only the FLEX
-  test transmitter, written from the same document, has sent such checks.
-  Were they misread, real messages would go without a word: those dropped
-  are counted since the plugin's start, apart from ordinary losses
-  (`PagersDecoder.refused`), never logged; showing the count in the tab
-  waits for its mock-up. A binary message has a check of 12 bits too
-  (2.3.1), which Radiolack does not read: such messages stay as they were.
 - **FLEX's groups** (PAGERS-06). Sixteen temporary addresses serve every
   group: kept by address alone, as multimon-ng does, two groups announced
   for two frames became one, and a message sent in another frame took
