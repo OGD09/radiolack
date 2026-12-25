@@ -7,7 +7,8 @@ format version: ``settings.json`` holds each receiver's settings and the
 interfaces' preferences, ``bookmarks.json`` the bookmarks,
 ``observations.json`` what detection found (observations.py),
 ``satellites.json`` the user's satellites (satellites.py),
-``elements.json`` the satellites' orbital elements (elements.py) and
+``elements.json`` the satellites' orbital elements (elements.py),
+``remote.json`` what remote access keeps (remote.py) and
 ``lora-keys.json`` the keys typed for LoRa (plugins/lorakeys.py), of which
 no note nor log line says anything but the file's name.
 
@@ -37,6 +38,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from .remote import REMOTE_FILE
+
 FORMAT_VERSION = 1
 SETTINGS_FILE = "settings.json"
 BOOKMARKS_FILE = "bookmarks.json"
@@ -45,6 +48,7 @@ SCANS_FILE = "scans.json"
 SATELLITES_FILE = "satellites.json"     # the user's satellites (satellites.py)
 ELEMENTS_FILE = "elements.json"         # the satellites' orbital elements (elements.py)
 KEYS_FILE = "lora-keys.json"            # the keys typed for LoRa (plugins/lorakeys.py)
+_CLEANED_UP = (KEYS_FILE, REMOTE_FILE)  # the files whose old temporary ones are removed
 _MAX_FILE_BYTES = 4 * 1024 * 1024       # far more than Radiolack writes
 _OLD_S = 60.0                           # a temporary file untouched for this long: no write goes on
 
@@ -102,7 +106,7 @@ class Store:
         """The content of file ``name`` without its version: empty when the
         file does not exist or cannot be read, which the store then notes."""
         path = self.directory / name
-        if name == KEYS_FILE:
+        if name in _CLEANED_UP:
             self._clean_up(name)
         try:
             with path.open("rb") as file:
@@ -165,7 +169,7 @@ class Store:
                 with contextlib.suppress(OSError):
                     os.unlink(temporary)
         self._errors.pop(name, None)
-        if name == KEYS_FILE:
+        if name in _CLEANED_UP:
             self._clean_up(name)
         return True
 
