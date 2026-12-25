@@ -1320,7 +1320,9 @@ the history under the tag `v0.1.0`.
   messages (`messages`); `Qso`, on its caller's clock, sending nothing:
   Call CQ in the settings' Mode, FT8 or FT4, Reply on a CQ in the CQ's
   mode, its sender's call sign alone, Auto Seq while
-  armed, Halt and Stop after, the watchdog, Auto Seq's steps never
+  armed, RR73 sent again only when the other station repeats its report
+  and its 73 ending the QSO at any step, Halt and Stop after, the
+  watchdog, Auto Seq's steps never
   holding it off; and `send`, which refuses while off, without a
   standard call sign or a locator, outside the QSO's slots, or where
   the signal lies outside the licence's bands, then hands the audio to
@@ -1558,7 +1560,9 @@ the history under the tag `v0.1.0`.
   decoding a recording stands, the I/Q recordings of the folder that a
   plugin may decode (`recordingsHeld`), what its tab says of the one it
   decodes (`decodedText`) and the clock of its results meanwhile
-  (`resultsClock`)) and
+  (`resultsClock`), and those of a plugin's several channels that a
+  receiver's samples, or a recording's, give and that are decoded at
+  once, by `core`'s rule (`channelsWithin`, `firstDecoded`)) and
   `pane.js` (the plugins' pane,
   plugins.md, Where the pane stands: the Decode menu's lines, a
   decoder's start on a recording of the folder, the pane
@@ -1731,14 +1735,16 @@ the history under the tag `v0.1.0`.
   to the half second, with
   its share gone and the seconds left, the clock's offset, the median of
   each station's latest `dt_s` as the plugin's, amber beyond 2 s, or what
-  to do while none of its frequencies lies within the span, and its
+  to do while none of its frequencies lies within the span, more do than
+  it decodes at once or nothing was decoded for five minutes, and its
   band hopping, where the receiver is and goes next, a band skipped in
   amber, or that it needs a reserved receiver (`hopText`); the
   frequencies it decodes, for the head; and the map's legend, the bands
   heard and the modes, which `mapview.js`'s `setLegend` draws),
   `loratab.js` (plugins.md, Where LoRa stands, pull request 4b: the line
   under the head, in `#pane-slots` too, the channels it decodes within
-  the span, by format, or that none lies there (`channelsLine`); its
+  the span, by format, how many it leaves out and the sample rate that
+  they need, or that none lies there (`channelsLine`); its
   table, one set of columns for every format (`loraRow`,
   `loraColumns`), which `pane.js` draws in one piece, a heading's row
   before each format; an entity's card, its format then all its fields

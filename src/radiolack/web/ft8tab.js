@@ -1,17 +1,20 @@
 /*
  * What FT8, FT4 and WSPR's tab says beyond the other plugins' (docs/design/plugins.md,
- * FT8 and WSPR's tab, layout A, and FT4's pull request 9b): the line under its head,
- * each mode's slot of UTC with its share gone and the seconds left, FT4's start to
- * the half second, the computer's clock against
- * the signals' times, amber beyond `CLOCK_WARN_S`, or what to do while none
- * of its frequencies lies within the span, and its band hopping, the band
- * of the receiver it holds, the one skipped and the next (`hopText`); the frequencies it decodes, for
- * the head; and the map's legend, the bands heard in their colours and the
- * modes by their shapes. pane.js draws them; the map, the table and the
- * journal are every plugin's.
+ * FT8 and WSPR's tab, layout A, FT4's pull request 9b, and Where FT8 and
+ * WSPR's audit stands): the line under its head, each mode's slot of UTC
+ * with its share gone and the seconds left, FT4's start to the half second,
+ * the computer's clock against the signals' times, amber beyond
+ * `CLOCK_WARN_S`, what to do (`advice`) while none of its frequencies lies
+ * within the span, while more lie there than it decodes at once or while
+ * nothing is decoded, and its band hopping, the band of the receiver it
+ * holds, the one skipped and the next (`hopText`); the frequencies it
+ * decodes, for the head; and the map's legend, the bands heard in their
+ * colours and the modes by their shapes. pane.js draws them; the map, the
+ * table and the journal are every plugin's.
  */
 
 import { formatFrequency } from './frequency.js';
+import { channelsWithin, firstDecoded } from './plugins.js';
 import { COLOURS, colourOf, shapeOf } from './shapes.js';
 
 /** @typedef {import('./stream.js').PluginChannel} PluginChannel */
@@ -28,8 +31,16 @@ const MODE_SETTINGS = Object.freeze({ FT8: 'ft8', FT4: 'ft4', WSPR: 'wspr' });
 /** The clock's offset is taken from the stations heard over the latest two minutes, three at least (ft8plugin). */
 export const CLOCK_WINDOW_S = 120;
 export const CLOCK_COUNT = 3;
-/** Beyond this offset, s, the line asks to set the computer's time: FT8's decoder takes ±2.5 s at most. */
+/** Beyond this offset, s, the line asks to set the computer's time. */
 export const CLOCK_WARN_S = 2;
+/** How far off the clock may be, s, for each mode's signals to be found (ft8plugin.SLOTS' search_s). */
+export const CLOCK_LIMIT_S = Object.freeze({ FT8: 2.5, FT4: 1.25, WSPR: 2.5 });
+/** Once the tab has shown no message for this long, s, the line says what may keep them away: two of WSPR's slots
+ * whole. */
+export const QUIET_S = 300;
+/** Not drawn for longer than this, s, the line starts counting again: its tab, which draws it every second, was
+ * hidden or gone, and the plugin may have stopped meanwhile. */
+export const HIDDEN_S = 5;
 /** What the line says while none of its frequencies lies within the span. */
 export const NONE_WITHIN = 'No FT8, FT4 or WSPR frequency of the band plan within the span: tune to one, or Listen '
   + 'to the VFO.';
@@ -56,7 +67,7 @@ const MINUS = '−';
  * @typedef {object} SlotsLine
  * @property {Slot[]} slots                               each mode decoded, in `SLOT_S`'s order
  * @property {{text: string, warn: boolean} | null} clock  the clock's offset, once enough stations are heard
- * @property {string | null} advice                       what to do while none of its frequencies is in the span
+ * @property {string | null} advice                       what to do while it cannot decode all that it should
  * @property {{text: string, warn: boolean} | null} hop    its band hopping, while Follow WSPR's band hopping is on
  */
 
@@ -138,33 +149,56 @@ export function hopText(state) {
 }
 
 /**
- * The channels that lie within a receiver's span, whole.
- * @param {PluginChannel[]} channels
- * @param {{centreHz: number, rateHz: number} | null} capture  the span, null without a receiver
- * @returns {PluginChannel[]}
+ * The modes that the plugin decodes: those of the channels decoded, which
+ * the engine names for the modes ticked alone, or, on the VFO, those that
+ * its settings tick.
+ * @param {PluginState} state
+ * @param {PluginChannel[] | null} decoded  its channels decoded, null when it listens to the VFO
+ * @returns {Mode[]}
  */
-export function channelsWithin(channels, capture) {
-  if (!capture) return [];
-  return channels.filter((channel) => Math.abs(channel.frequencyHz - capture.centreHz) + channel.widthHz / 2
-    <= capture.rateHz / 2);
+function modesDecoded(state, decoded) {
+  return /** @type {Mode[]} */ (Object.keys(SLOT_S)).filter((mode) => decoded === null
+    ? state.settings[MODE_SETTINGS[mode]] !== false : decoded.some((channel) => channel.label === mode));
 }
 
 /**
- * The modes that the plugin decodes, as its settings tick them and, on
- * its channels, as they lie within the span.
+ * Those of its channels that the plugin decodes on a receiver, and how
+ * many lie within the span: the engine decodes the first alone, as many as
+ * their costs allow (plugins.js, firstDecoded).
  * @param {PluginState} state
- * @param {PluginChannel[] | null} within  its channels within the span, null when it listens to the VFO
- * @returns {Mode[]}
+ * @param {{centreHz: number, rateHz: number} | null} capture
+ * @returns {{decoded: PluginChannel[], within: number}}
  */
-function modesDecoded(state, within) {
-  return /** @type {Mode[]} */ (Object.keys(SLOT_S)).filter((mode) => state.settings[MODE_SETTINGS[mode]]
-    !== false && (within === null || within.some((channel) => channel.label === mode)));
+function channelsDecoded(state, capture) {
+  const within = channelsWithin(state.channels ?? [], capture);
+  return { decoded: firstDecoded(within), within: within.length };
+}
+
+/** Since when the line has shown the plugin running without a message, s, and when it last did; null otherwise. */
+let quiet = /** @type {{sinceS: number, drawnS: number} | null} */ (null);
+
+/**
+ * How long, s, the line has shown the plugin running without a message: the
+ * tab counts it, as the engine gives neither its start nor its silence. It
+ * starts again once not drawn for `HIDDEN_S`, or when the clock goes back.
+ * @param {boolean} runs  whether it runs without a message now
+ * @param {number} nowS
+ * @returns {number}
+ */
+function quietFor(runs, nowS) {
+  const before = quiet;
+  const goesOn = before !== null && nowS >= before.drawnS && nowS - before.drawnS <= HIDDEN_S;
+  quiet = runs ? { sinceS: goesOn ? before.sinceS : nowS, drawnS: nowS } : null;
+  return quiet === null ? 0 : nowS - quiet.sinceS;
 }
 
 /**
  * The line under the head while the plugin runs or waits: each mode's
- * slot, the clock's offset, or what to do while none of its frequencies
- * lies within the span; null while it is off or stopped.
+ * slot, the clock's offset, and what to do while none of its frequencies
+ * lies within the span, once it has shown no message for `QUIET_S`, as a
+ * clock too far off finds no signal to measure it by, or while more
+ * frequencies lie within the span than it decodes at once; null while it is
+ * off or stopped.
  * @param {PluginState | undefined} state
  * @param {PluginMessage[]} messages  its latest messages
  * @param {{centreHz: number, rateHz: number} | null} capture  the receiver shown's span
@@ -172,29 +206,49 @@ function modesDecoded(state, within) {
  * @returns {SlotsLine | null}
  */
 export function slotsLine(state, messages, capture, nowS) {
+  const runs = state?.state === 'running' && !state.recording;
+  const quietS = quietFor(runs && !messages.length, nowS);
   if (!state || (state.state !== 'running' && state.state !== 'waiting') || state.recording) return null;
-  const onChannels = state.input === 'channels';
-  const within = onChannels ? channelsWithin(state.channels ?? [], capture) : null;
-  const modes = modesDecoded(state, within);
+  const { decoded, within } = state.input === 'channels' ? channelsDecoded(state, capture)
+    : { decoded: null, within: 0 };
+  const modes = modesDecoded(state, decoded);
   const offset = clockOffset(messages, nowS);
-  return { slots: modes.map((mode) => slotAt(mode, nowS)), clock: offset && clockText(offset),
-    advice: onChannels && !modes.length ? NONE_WITHIN : null, hop: hopText(state) };
+  let advice = null;
+  if (decoded && !decoded.length) {
+    advice = NONE_WITHIN;
+  } else if (quietS > QUIET_S && modes.length) {
+    advice = quietText(modes);
+  } else if (decoded && decoded.length < within) {
+    advice = `${decoded.length} of the ${within} frequencies in the span are decoded: untick a mode for the others.`;
+  }
+  return { slots: modes.map((mode) => slotAt(mode, nowS)), clock: offset && clockText(offset), advice,
+    hop: hopText(state) };
 }
 
 /**
- * Where it decodes, for the head: its frequencies within the span, each by
- * its mode, "FT8 14.074 · FT4 14.080 · WSPR 14.0956 MHz"; null while it listens to the
- * VFO or none lies there, the head then saying its input.
+ * What may keep every message away: a band without a signal, or a clock
+ * further off than the modes decoded allow, the largest limit of theirs.
+ * @param {Mode[]} modes
+ * @returns {string}
+ */
+function quietText(modes) {
+  const limit = Math.max(...modes.map((mode) => CLOCK_LIMIT_S[mode]));
+  return `Nothing decoded yet: a quiet band, or the computer's clock more than ${limit} s off.`;
+}
+
+/**
+ * Where it decodes, for the head: its frequencies decoded, each by its
+ * mode, "FT8 14.074 · FT4 14.080 · WSPR 14.0956 MHz"; null while it listens
+ * to the VFO or none lies within the span, the head then saying its input.
  * @param {PluginState | undefined} state
  * @param {{centreHz: number, rateHz: number} | null} capture
  * @returns {string | null}
  */
 export function headWhere(state, capture) {
   if (!state || state.input !== 'channels') return null;
-  const within = channelsWithin(state.channels ?? [], capture)
-    .filter((channel) => modesDecoded(state, null).some((mode) => mode === channel.label));
-  if (!within.length) return null;
-  return `${within.map((channel) => `${channel.label} ${formatFrequency(channel.frequencyHz - AUDIO_CENTRE_HZ)}`)
+  const { decoded } = channelsDecoded(state, capture);
+  if (!decoded.length) return null;
+  return `${decoded.map((channel) => `${channel.label} ${formatFrequency(channel.frequencyHz - AUDIO_CENTRE_HZ)}`)
     .join(' · ')} MHz`;
 }
 

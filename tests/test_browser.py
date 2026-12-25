@@ -46,7 +46,7 @@ from radiolack.plugins import lrpt_demod, meteor, pagers, swath
 from radiolack.satellites import checked_satellite
 from radiolack.schedule import Auto, plan
 from radiolack.sky import Sky, Tracker
-from radiolack.recordings import ChannelRecording, recording_name, wav_header
+from radiolack.recordings import ChannelRecording, IQRecording, recording_name, wav_header
 from radiolack.remote import REMOTE_FILE, RemoteAccess
 from radiolack.report import ISSUES_URL
 from radiolack.rtltcp import RtlSdrSource, RtlTcpSource
@@ -58,7 +58,7 @@ from radiolack.store import (BOOKMARKS_FILE, ELEMENTS_FILE, OBSERVATIONS_FILE, S
                              SETTINGS_FILE, Store, shown_path)
 from radiolack.synthetic import Emitter, Schedule, SyntheticBand
 from radiolack.updates import UpdateResult
-from tests import ism_modulator, lora_modulator, lrpt_modulator, satellite_sky
+from tests import ft8_modulator, ism_modulator, lora_modulator, lrpt_modulator, satellite_sky
 from tests.fake_rtl_tcp import FLIGHTS
 from tests.fakes import (FAKE_RTL_TCP, LOOPBACK, FakeRtlTcpRuns, FakeUpdates, free_port, plug_usb_device,
                          stand_in_soapysdr)
@@ -5082,6 +5082,42 @@ class BrowserTest(unittest.TestCase):
                 expect(page.locator("#ps-ft8-hop_20m")).to_be_checked()
                 expect(slots.locator(".slot-hop")).to_have_text(
                     "Band hopping moves a receiver reserved for it alone: stop, then start it reserved.")
+
+    def test_ft8_decodes_a_recording_that_holds_one_of_its_channels(self):
+        # A recording of the fictitious band around 6 m's FT8 dial, too narrow for FT4's and WSPR's, beside one of
+        # another band: Decode offers the first alone under "On a recording…" and decodes it to its end, its
+        # stations kept, without a line of slots, which are the clock's.
+        started, rate_hz, seconds = 1_797_163_197.0, 8_000 * 3, 21      # a slot of 12:00:00 UTC whole, from 3 s before
+        centre_hz = ft8_modulator.BAND_FT8_DIAL_HZ + ft8_modulator.AUDIO_CENTRE_HZ - 8_000
+        band = ft8_modulator.Band(clock=lambda: started, snr_db=0.0)
+        rng = np.random.default_rng(1)
+        noise = 0.05 / math.sqrt(2) * (rng.normal(size=rate_hz * seconds) + 1j * rng.normal(size=rate_hz * seconds))
+        samples = noise + band.samples(0.0, rate_hz, rate_hz * seconds, 0.05,
+                                       ft8_modulator.BAND_FT8_DIAL_HZ - centre_hz)
+        for browser in BROWSERS:
+            folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+            for at_hz, sound in ((centre_hz, samples), (144_800_000.0, noise)):
+                recording = IQRecording(folder, started, at_hz, rate_hz, hardware="a test", make_folder=False,
+                                        report=lambda recording, event, value: None, datatype="cf32_le")
+                recording.start()
+                self.assertTrue(recording.write(sound.astype("<c8").tobytes(), at_hz, started + seconds, False))
+                recording.stop()
+                self.assertTrue(recording.join(10.0))
+            url = self.serve(recordings=folder)
+            with self.subTest(browser=browser), self.interfaces(browser, url, 1) as [page]:
+                self.open_menu(page, "decode")
+                line = page.locator('#decode-list li[data-plugin="ft8"]')
+                line.get_by_role("switch", name="Run FT8, FT4 and WSPR").click()
+                line.get_by_role("button", name="On a recording…").click()
+                rows = line.locator(".start-recordings li")
+                expect(rows).to_have_count(1)
+                expect(rows).to_contain_text(f"24 kS/s {DOT} 0:{seconds}")
+                expect(line).to_contain_text("1 other I/Q recording does not hold what it decodes.")
+                rows.get_by_role("button", name=re.compile(r"^Decode the recording of ")).click()
+                head = page.locator("#pane-head")
+                expect(head).to_contain_text("Decoded to its end", timeout=CALLSIGN_WAIT_MS)
+                expect(page.locator("#pane-body tbody")).to_contain_text("Q3SEA")
+                expect(page.locator("#pane-slots")).to_be_hidden()
 
     @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
     def test_lora_s_and_the_ism_sensors_suggestions_show_whole_together_on_a_phone(self):

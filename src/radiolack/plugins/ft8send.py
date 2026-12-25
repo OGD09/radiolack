@@ -38,10 +38,12 @@ the journal reads its sender's call sign alone, checked by packing it and
 reading it back through ft8_message.py, nothing else of the message
 received entering a message sent, and arms Tx2 in the other parity's
 slots, the report the SNR of the CQ heard; Auto Seq moves on as the
-other station's messages come, and only while armed; Halt disarms it;
-Stop after, the watchdog, 6 minutes by default after the last Call CQ or
-Reply, disarms it and stops Auto Seq with it. Each transmission is
-``send``'s.
+other station's messages come, and only while armed: a report at once in
+answer to a CQ, without the locator, takes Tx4; Tx5 goes once, and again
+only when the other station repeats its report, not having heard it; its
+73 ends the QSO wherever it stands. Halt disarms it; Stop after, the
+watchdog, 6 minutes by default after the last Call CQ or Reply, disarms
+it and stops Auto Seq with it. Each transmission is ``send``'s.
 
 ``send`` refuses first itself: while the function is off, without the
 station's call sign or locator, or with ones that are not standard,
@@ -336,6 +338,7 @@ class Qso:
         self.report_db: int | None = None       # the report that it sends
         self.heard_db: int | None = None        # the report that the other station sent
         self.next: int | None = None            # the message to send, 1 to 6
+        self.waits = False                      # Tx5 sent: not again unless the other station asks for it
         self.armed_s: float | None = None       # the last Call CQ or Reply, for the watchdog
         self.stopped: str | None = None         # why it stopped: halted, ended or the watchdog
 
@@ -348,7 +351,7 @@ class Qso:
         parity."""
         self.them = self.report_db = self.heard_db = None
         self.mode, self.slot = self.settings.mode, self.settings.slot
-        self.next, self.armed_s, self.stopped = 1, now_s, None
+        self._arm(1, now_s)
 
     def reply(self, message: ft8_message.Message, snr_db: float, t0_s: float, now_s: float,
               mode: str = FT8) -> None:
@@ -363,14 +366,17 @@ class Qso:
         them = checked_call(message.de)
         self.them, self.report_db, self.heard_db = them, _report(snr_db), None
         self.mode, self.slot = mode, SLOTS[1 - SLOTS.index(slot_of(t0_s, mode))]
-        self.next, self.armed_s, self.stopped = 2, now_s, None
+        self._arm(2, now_s)
 
     def halt(self) -> None:
         """Halt: nothing more is sent until Call CQ or Reply."""
         self._stop(HALTED)
 
+    def _arm(self, number: int, now_s: float) -> None:
+        self.next, self.waits, self.armed_s, self.stopped = number, False, now_s, None
+
     def _stop(self, why: str) -> None:
-        self.next, self.armed_s, self.stopped = None, None, why
+        self.next, self.waits, self.armed_s, self.stopped = None, False, None, why
 
     def heard(self, message: ft8_message.Message, snr_db: float, call: str, now_s: float,
               mode: str = FT8) -> None:
@@ -389,37 +395,44 @@ class Qso:
         except ValueError:
             return
         extra = message.extra
-        if self.next == 1 and self.them is None and message.locator is not None:
-            self.them, self.report_db, self.next = sender, _report(snr_db), 3
+        roger = message.report is not None and extra.startswith("R")
+        report = message.report is not None and not roger
+        if self.next == 1:
+            if message.locator is not None or report:       # its report at once, its locator left out
+                self.them, self.report_db = sender, _report(snr_db)
+                self.heard_db, self.next = message.report, 4 if report else 3
             return
         if sender != self.them:
             return
-        if self.next == 2 and message.report is not None and not extra.startswith("R"):
+        if extra == "73":
+            self._stop(ENDED)
+        elif self.next == 2 and report:
             self.heard_db, self.next = message.report, 4
-        elif self.next == 3 and message.report is not None and extra.startswith("R"):
-            self.heard_db, self.next = message.report, 5
+        elif self.next in (3, 5) and roger:                 # its report again: it did not hear Tx5
+            self.heard_db, self.next, self.waits = message.report, 5, False
         elif self.next == 4 and extra in ("RRR", "RR73"):
             self.next = 6
-        elif self.next == 5 and extra == "73":
-            self._stop(ENDED)
 
     def _watch(self, now_s: float) -> None:
         if self.armed_s is not None and now_s - self.armed_s > self.settings.stop_after_s:
-            self._stop(WATCHDOG)
+            self._stop(ENDED if self.waits else WATCHDOG)
 
     def due(self, t0_s: float, now_s: float) -> int | None:
         """The message to send in the slot that begins at ``t0_s``, or
-        None: disarmed, stopped by the watchdog, or a slot of the other
-        parity."""
+        None: disarmed, stopped by the watchdog, Tx5 sent, or a slot of
+        the other parity."""
         self._watch(now_s)
-        if not self.armed or slot_of(t0_s, self.mode) != self.slot:
+        if not self.armed or self.waits or slot_of(t0_s, self.mode) != self.slot:
             return None
         return self.next
 
     def sent(self, number: int) -> None:
-        """A message sent: Tx6 ends the QSO."""
+        """A message sent: Tx6 ends the QSO, and Tx5 all but ends it, sent
+        again only if the other station asks (``heard``)."""
         if number == 6:
             self._stop(ENDED)
+        elif number == 5:
+            self.waits = True
 
 
 def licensed(station: transmit.Station, low_hz: float, high_hz: float, plan: BandPlan) -> bool:

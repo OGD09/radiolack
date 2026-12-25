@@ -18,10 +18,14 @@ SCRIPT = """
 const t = await import(process.argv[1]);
 const shapes = await import(process.argv[2]);
 const NOW = Date.UTC(2026, 11, 21, 12, 4, 49) / 1000;
-const channel = (label, dialHz) => ({ frequencyHz: dialHz + 1500, widthHz: 3200, rateHz: 12000, label });
+const channel = (label, dialHz) => ({ frequencyHz: dialHz + 1500, widthHz: 3200, rateHz: 12000, label, cost: 1 });
 const CHANNELS = [channel('WSPR', 50293000), channel('FT8', 50313000), channel('FT4', 50318000),
   channel('FT8', 14074000)];
 const SPAN = { centreHz: 50200000, rateHz: 1024000 };
+// 160, 80 and 40 m within 6 MS/s, as the band plans name them: eight frequencies, six decoded.
+const WIDE = [channel('WSPR', 1836600), channel('FT8', 1840000), channel('WSPR', 3568600), channel('FT8', 3573000),
+  channel('FT4', 3575000), channel('WSPR', 7038600), channel('FT4', 7047500), channel('FT8', 7074000)];
+const WIDE_SPAN = { centreHz: 4080000, rateHz: 6000000 };
 const state = (fields) => ({ id: 'ft8', state: 'running', why: null, settings: { listen: 'channels', ft8: true,
   wspr: true }, lostS: 0, frequencyHz: null, input: 'channels', channel: null, channels: CHANNELS, fromPlan: [],
   journal: null, journalStopped: null, outputs: [], refused: 0, imageProblem: null, recording: null, channelIq: null,
@@ -34,7 +38,7 @@ const signals = [9, 0.6, 0.2, 0.4, 0.3, 0.5].map((dt, i) => message(NOW - 15 + i
 const entity = (key, fields) => ({ key, firstS: 1, lastS: 2, news: 1, fields });
 console.log(JSON.stringify({
   constants: { id: t.FT8_ID, slots: t.SLOT_S, window: t.CLOCK_WINDOW_S, count: t.CLOCK_COUNT,
-    centre: t.AUDIO_CENTRE_HZ },
+    centre: t.AUDIO_CENTRE_HZ, limits: t.CLOCK_LIMIT_S, quiet: t.QUIET_S, hidden: t.HIDDEN_S },
   slots: [t.slotAt('FT8', NOW), t.slotAt('WSPR', NOW), t.slotAt('FT8', NOW - 4), t.slotAt('FT4', NOW),
     t.slotAt('FT4', NOW + 4)],
   offsets: [t.clockOffset(signals, NOW), t.clockOffset(signals.slice(4), NOW),
@@ -44,14 +48,47 @@ console.log(JSON.stringify({
     t.clockOffset([message(NOW - 30, 5, 'Q5AB'), message(NOW - 20, 5, 'Q5AB'), ...signals.slice(3)], NOW)],
   clocks: [{ offsetS: 0.4, count: 12 }, { offsetS: -0.36, count: 5 }, { offsetS: 2.6, count: 9 },
     { offsetS: -2.04, count: 9 }, { offsetS: 2, count: 3 }].map(t.clockText),
-  within: t.channelsWithin(CHANNELS, SPAN).map((one) => one.frequencyHz),
+  wide: [t.slotsLine(state({ channels: WIDE }), signals, WIDE_SPAN, NOW), t.headWhere(state({ channels: WIDE }), WIDE_SPAN),
+    // Those left out are of a mode that no other channel decodes: its slot does not show.
+    t.slotsLine(state({ channels: [...WIDE.filter((one) => one.label !== 'FT4'), channel('FT4', 7047500)] }), signals,
+      WIDE_SPAN, NOW).slots.map((slot) => slot.mode)],
+  // The line drawn every second, `shown` for so many seconds after a time before NOW: each advice, with the second it
+  // came at. A pause leaves it undrawn.
+  quiet: [
+    [[301, state({})], [1, state({}), signals.slice(0, 1)], [302, state({})]],
+    [[600, state({ state: 'waiting' })], [302, state({})], [1, state({ state: 'waiting' })], [300, state({})]],
+    // Stopped, off or on a recording, then running again.
+    [[300, state({})], [1, undefined], [300, state({})], [1, state({ state: 'stopped' })], [300, state({})],
+      [1, state({ recording: { name: 'r', seconds: 1, read: 0, ended: false } })], [302, state({})]],
+    // Five seconds between two drawings, then six, and the clock set back an hour.
+    [[200, state({})], { pause: 4 }, [98, state({})], { pause: 5 }, [300, state({})], { pause: -3600 }, [302, state({})]],
+    [[302, state({ channels: [channel('FT4', 50318000)] })]],
+    [[302, state({ input: 'vfo', settings: { ft8: true, ft4: true, wspr: false } })],
+      [1, state({ input: 'vfo', settings: { ft8: false, ft4: false, wspr: false } })],
+      [1, state({ channels: [channel('FT8', 14074000)] })], [1, state({ channels: WIDE }), [], WIDE_SPAN]],
+  ].map((steps) => {
+    t.slotsLine(undefined, [], null, NOW);
+    let nowS = NOW, drawn = 0, last = null;
+    const advices = [];
+    for (const step of steps) {
+      if (!Array.isArray(step)) { nowS += step.pause; continue; }
+      const [seconds, shown, messages, span] = step;
+      for (let second = 0; second < seconds; second += 1, nowS += 1, drawn += 1) {
+        const advice = t.slotsLine(shown, messages ?? [], span ?? SPAN, nowS)?.advice ?? null;
+        if (advice !== last) advices.push([drawn, advice]);
+        last = advice;
+      }
+    }
+    return advices;
+  }),
   lines: [
     t.slotsLine(state({}), signals, SPAN, NOW),
     t.slotsLine(state({ state: 'waiting', why: 'none of its channels lies within the span' }), [],
       { centreHz: 145e6, rateHz: 2.4e6 }, NOW),
     t.slotsLine(state({ input: 'vfo', settings: { listen: 'vfo', ft8: true, ft4: false, wspr: false } }), [], null,
       NOW),
-    t.slotsLine(state({ settings: { listen: 'channels', ft8: false, ft4: true, wspr: true } }), [], SPAN, NOW),
+    t.slotsLine(state({ settings: { listen: 'channels', ft8: false, ft4: true, wspr: true },
+      channels: CHANNELS.filter((one) => one.label !== 'FT8') }), [], SPAN, NOW),
     t.slotsLine(state({ state: 'off' }), [], SPAN, NOW), t.slotsLine(undefined, [], SPAN, NOW),
     t.slotsLine(state({ recording: { name: 'r', seconds: 1, read: 0, ended: false } }), [], SPAN, NOW)],
   hops: [
@@ -61,7 +98,7 @@ console.log(JSON.stringify({
     t.hopText(state({ settings: hopping, hop: held({ band: null, next: null, nextS: null }) })),
     t.hopText(state({ settings: hopping })), t.hopText(state({ hop: held({}) }))],
   hopLine: t.slotsLine(state({ settings: hopping, hop: held({}) }), [], SPAN, NOW).hop,
-  heads: [t.headWhere(state({}), SPAN), t.headWhere(state({ settings: { ft8: false, ft4: false, wspr: true } }), SPAN),
+  heads: [t.headWhere(state({}), SPAN), t.headWhere(state({ channels: CHANNELS.slice(0, 1) }), SPAN),
     t.headWhere(state({}), null), t.headWhere(state({ input: 'vfo' }), SPAN), t.headWhere(undefined, SPAN)],
   legend: t.legendItems([
     entity('A', { mode: 'FT8', shape: 'point', band: '6 m', colour: 'band-6m' }),
@@ -94,6 +131,12 @@ class Ft8TabTest(unittest.TestCase):
         self.assertEqual(constants["slots"], {mode: slot.period_s for mode, slot in ft8plugin.SLOTS.items()})
         self.assertEqual((constants["window"], constants["count"], constants["centre"]),
                          (ft8plugin.OFFSET_S, ft8plugin.OFFSET_COUNT, ft8plugin.AUDIO_CENTRE_HZ))
+        self.assertEqual(constants["limits"], {mode: slot.search_s for mode, slot in ft8plugin.SLOTS.items()})
+        # Long enough for two slots of every mode, whole, wherever in one the plugin starts.
+        self.assertGreaterEqual(constants["quiet"], 2.5 * max(slot.period_s for slot in ft8plugin.SLOTS.values()))
+        # pane.js draws the line every second: a late second or two is no pause.
+        self.assertRegex((WEB_DIR / "pane.js").read_text(), r"setInterval\(.*#drawHead\(\).*, 1000\);")
+        self.assertGreaterEqual(constants["hidden"], 3)
 
     def test_each_mode_s_slot_of_utc(self):
         # 12:04:49 UTC: FT8's slot of 12:04:45, 4 s gone of 15; WSPR's of 12:04, 49 s gone of 120; FT4's of
@@ -124,8 +167,34 @@ class Ft8TabTest(unittest.TestCase):
             {"text": "Clock −2.0 s, corrected · set the computer's time", "warn": True},
             {"text": "Clock +2.0 s on 3 stations", "warn": False}])
 
-    def test_the_channels_within_the_span(self):
-        self.assertEqual(self.found["within"], [50_294_500, 50_314_500, 50_319_500])
+    def test_more_frequencies_within_the_span_than_it_decodes_at_once(self):
+        line, head, modes = self.found["wide"]
+        self.assertEqual(line["advice"], "6 of the 8 frequencies in the span are decoded: untick a mode for the others.")
+        self.assertEqual([slot["mode"] for slot in line["slots"]], ["FT8", "FT4", "WSPR"])
+        # The head names those decoded alone, the first of the plugins state's.
+        self.assertEqual(head, "WSPR 1.8366 · FT8 1.840 · WSPR 3.5686 · FT8 3.573 · FT4 3.575 · WSPR 7.0386 MHz")
+        self.assertEqual(modes, ["FT8", "WSPR"])
+
+    def test_nothing_decoded_for_long_says_what_may_keep_it_away(self):
+        quiet = "Nothing decoded yet: a quiet band, or the computer's clock more than {} s off."
+        far, half = quiet.format(2.5), quiet.format(1.25)
+        messages, waiting, again, hidden, ft4, vfo = self.found["quiet"]
+        # Beyond five minutes without a message, not at five; one heard, then none, as after a start: from there.
+        self.assertEqual(messages, [[603, far]])
+        # From the first line that shows it running, not while it waits.
+        self.assertEqual(waiting, [[901, far], [902, None]])
+        # A stop, seen or not, or a recording starts the count again.
+        self.assertEqual(again, [[1204, far]])
+        # Not drawn for more than five seconds, its tab hidden or the plugin stopped, it starts again, as it does
+        # when the clock goes back.
+        self.assertEqual(hidden, [[297, far], [298, None], [899, far]])
+        self.assertEqual(ft4, [[301, half]])            # FT4 alone allows half as much
+        self.assertEqual(vfo, [
+            [301, far],
+            [302, None],        # no mode ticked on the VFO: nothing to decode, which its boxes show
+            # None of its frequencies within the span: what to do about that alone.
+            [303, "No FT8, FT4 or WSPR frequency of the band plan within the span: tune to one, or Listen to the VFO."],
+            [304, far]])        # more frequencies than it decodes too: what keeps every message away comes first
 
     def test_the_line_under_the_head(self):
         lines = self.found["lines"]
@@ -136,7 +205,8 @@ class Ft8TabTest(unittest.TestCase):
         # None of its frequencies within the span: what to do instead.
         self.assertEqual(lines[1], {"slots": [], "clock": None, "hop": None, "advice": (
             "No FT8, FT4 or WSPR frequency of the band plan within the span: tune to one, or Listen to the VFO.")})
-        # On the VFO, the modes ticked, wherever it is; on its channels, those ticked within the span.
+        # On the VFO, the modes ticked, wherever it is; on its channels, those of the channels within the span,
+        # which the engine names for the modes ticked alone.
         self.assertEqual([slot["mode"] for slot in lines[2]["slots"]], ["FT8"])
         self.assertIsNone(lines[2]["advice"])
         self.assertEqual([slot["mode"] for slot in lines[3]["slots"]], ["FT4", "WSPR"])
