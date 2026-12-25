@@ -36,7 +36,11 @@ not there skips the pass, which the log says, as it says the passes
 skipped for an overlap. A radio whose source tells which receiver it reads
 only once open, as for a pass, takes those of the receiver that it may
 read (``Radio.may_read``), when alone to, until it tells
-(``receiver_learnt``). What became of each pass on its receiver
+(``receiver_learnt``). An RTL-SDR ticked by its serial number that no
+radio is known to read is sought once, at each such rise, among those
+plugged in (rtldevices.py), none opened: alone there, the radio that opens
+the first receiver by its index reads it; with others, nothing tells
+which one that index is, and the pass is skipped. What became of each pass on its receiver
 (``Outcome``) stays known until it has set: it is given once, one skipped
 at its rise stays so unless a client schedules it, and a receiver that did
 not take its pass is free for the next one. The clients learn the schedule
@@ -57,6 +61,7 @@ from typing import Any
 
 from .orbits import Pass, PredictionError
 from .report import unreported
+from .rtldevices import RtlDevice, reads_as_index
 from .rtltcp import finite_number
 from .satellites import Frequency, Satellite
 from .sky import Sky, Tracker, default_downlink, downlinks, followable
@@ -368,16 +373,20 @@ class Scheduler:
     """The engine's scheduler (module docstring). ``sky`` gives the sky
     that the radios share, ``radios`` the radios, ``on_change`` tells the
     clients that the schedule changed, and ``on_settings`` saves the
-    settings; ``clock`` gives the time, in seconds since 1970."""
+    settings; ``rtl_devices`` lists the RTL-SDR receivers plugged in, None
+    where nothing can; ``clock`` gives the time, in seconds since 1970."""
 
     def __init__(self, saved: object, *, sky: Callable[[], Sky], radios: Callable[[], Sequence[Any]],
                  on_change: Callable[[], None], on_settings: Callable[[], None],
+                 rtl_devices: Callable[[], Sequence[RtlDevice] | None] = lambda: None,
                  clock: Callable[[], float] = time.time) -> None:
         self._autos: dict[int, Auto] = {auto.number: auto for auto in restored(saved)}
         self._sky = sky
         self._radios = radios
         self._on_change = on_change
         self._on_settings = on_settings
+        self._rtl_devices = rtl_devices
+        self._plugged: dict[str, str] = {}      # the key of the radio that reads each receiver found by ``_seek``
         self.clock = clock
         self._tracker = Tracker()       # used by one planning at a time, in its worker thread
         self._found: list[Planned] = []     # as the latest planning gave them
@@ -405,13 +414,32 @@ class Scheduler:
     def _radio_of(self, receiver: str) -> Any:
         """The radio that reads ``receiver``, or else the one that may, if
         it is alone: one whose source does not tell yet which it reads
-        (``Radio.may_read``)."""
+        (``Radio.may_read``); or else the one that the latest rise found
+        to read it (``_seek``)."""
         radios = self._radios()
         for radio in radios:
             if radio.settings_key == receiver:
                 return radio
         may_read = [radio for radio in radios if radio.may_read(receiver)]
-        return may_read[0] if len(may_read) == 1 else None
+        if len(may_read) == 1:
+            return may_read[0]
+        return next((radio for radio in radios if radio.settings_key == self._plugged.get(receiver)), None)
+
+    def _seek(self, receiver: str) -> None:
+        """At the rise of a pass whose ``receiver`` no radio is known to
+        read: an RTL-SDR ticked by its serial number, the one receiver
+        plugged in, is what the radio that opens the first by its index
+        reads. The list is read from sysfs, which opens none."""
+        kind, _, serial = receiver.partition(" ")
+        if kind != "rtl_sdr":
+            return
+        listed = self._rtl_devices() or ()
+        if len(listed) != 1 or listed[0].serial != serial:
+            return
+        for radio in self._radios():
+            kind, _, device = radio.settings_key.partition(" ")
+            if kind == "rtl_sdr" and reads_as_index(device, 1):
+                self._plugged[receiver] = radio.settings_key
 
     def state(self) -> dict[str, Any]:
         """The schedule message (docs/design/protocol.md)."""
@@ -700,6 +728,9 @@ class Scheduler:
 
     def _give(self, each: Planned) -> None:
         """Give ``each`` to the radio that reads its receiver, or skip it."""
+        self._plugged.pop(each.receiver, None)      # another may be plugged in since
+        if self._radio_of(each.receiver) is None:
+            self._seek(each.receiver)
         radio = self._radio_of(each.receiver)
         if radio is None:
             self._skip(each, "receiver")

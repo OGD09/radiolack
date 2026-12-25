@@ -77,8 +77,9 @@ the history under the tag `v0.1.0`.
   switches between kinds of
   sources, restores and saves the settings and the source in use, a
   receiver's own once its source learns which it reads; lists the RTL-SDR
-  receivers plugged in for the interface that asks, reading sysfs then
-  and never otherwise, and opens one by its serial number for any client;
+  receivers plugged in for the interface that asks, reading sysfs then,
+  and at the rise of a pass whose receiver, ticked by its serial number, no
+  radio is known to read (`Scheduler._seek`), never otherwise, and opens one by its serial number for any client;
   searches for
   SoapySDR devices when this computer's interface asks, never at start
   nor for a remote client, never the drivers of the devices in use, and
@@ -446,7 +447,9 @@ the history under the tag `v0.1.0`.
   (`end_pass`), a receiver not there or a radio's refusal skipping it, one
   in its process refusing a moment later (`refused`), a SoapySDR device
   given without its serial number, which it tells once open, found by its
-  driver when alone (`Radio.may_read`), the satellites ticked following
+  driver when alone (`Radio.may_read`), an RTL-SDR ticked by its serial
+  number, alone plugged in, found at the rise on the radio that opens the
+  first by its index (`_seek`), the satellites ticked following
   the receiver that a radio learns (`receiver_learnt`), the
   clients told as the minute's notice, `NOTICE_S`, begins and ends; the
   schedule message and the `schedule` command, any client's; the radio's

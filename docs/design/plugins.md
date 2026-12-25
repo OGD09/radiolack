@@ -415,7 +415,13 @@ satellites plugin's passes
   saved for that receiver, or, for another one, is given back. The
   satellites ticked before it told follow the receiver, as those ticked
   on the first RTL-SDR follow the one chosen by its serial number, alone
-  plugged in. A pass skipped at its
+  plugged in. The other way round, an RTL-SDR ticked by its serial number
+  and a Radiolack started again with `--rtl-sdr` alone, as the service:
+  at the rise, and only then, the list of the RTL-SDR receivers plugged
+  in is read from sysfs, none opened (the owner, 2026-12-25). That
+  receiver alone there, the radio that opens the first one reads it and
+  takes the pass; with several, librtlsdr's order is not the list's, so
+  nothing is guessed and the pass is skipped. A pass skipped at its
   rise stays so, though its receiver comes back, unless a client
   schedules it.
 - **The problem reports**, which the user may make public, leave out what

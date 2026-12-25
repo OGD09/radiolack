@@ -11,17 +11,21 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import shutil
+import tempfile
 import time
 import unittest
+from pathlib import Path
 from typing import Any
 from unittest import mock
 
 from radiolack import schedule
+from radiolack.rtldevices import RtlDevice, list_devices
 from radiolack.satellites import checked_satellite
 from radiolack.schedule import Auto, Outcome, Planned, Scheduler, plan, restored, settled
 from radiolack.sky import Sky, Tracker
 from tests import satellite_sky
-from tests.fakes import captured_log
+from tests.fakes import captured_log, plug_usb_device
 from tests.test_satellites_plugin import needs_sgp4
 
 RECEIVER = "rtl_sdr:00000001"
@@ -298,6 +302,8 @@ class SchedulerTest(unittest.IsolatedAsyncioTestCase):
         self.sky = a_sky(self.highest_s, second=True)
         self.changes = 0
         self.saves = 0
+        self.looks = 0
+        self.usb = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.begin()
 
     def begin(self) -> None:
@@ -305,8 +311,14 @@ class SchedulerTest(unittest.IsolatedAsyncioTestCase):
         self.now = self.highest_s - 1800
         self.radios = [FakeRadio(1)]
         self.scheduler = Scheduler(None, sky=lambda: self.sky, radios=lambda: self.radios,
-                                   on_change=self.changed, on_settings=self.saved, clock=lambda: self.now)
+                                   on_change=self.changed, on_settings=self.saved, clock=lambda: self.now,
+                                   rtl_devices=self.rtl_devices)
         self.addCleanup(self.scheduler.close)
+
+    def rtl_devices(self) -> list[RtlDevice] | None:
+        """Those that a fake sysfs tree lists, each look counted."""
+        self.looks += 1
+        return list_devices(self.usb)
 
     def changed(self) -> None:
         self.changes += 1
@@ -642,6 +654,65 @@ class SchedulerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((again["state"], again["added"]), ("scheduled", True))
         [added] = self.scheduler.stored()["auto"][0]["added"]
         self.assertAlmostEqual(added, below["rise_s"], delta=0.1)
+
+    async def test_a_receiver_ticked_by_its_serial_number_alone_plugged_in_is_found_at_the_rise(self):
+        self.radios[:] = [FakeRadio(1, "rtl_sdr 00000042")]
+        plug_usb_device(self.usb, "1-1", serial="00000042")
+        first = await self.ticked()
+        # Radiolack started again with --rtl-sdr alone: nothing is read before the rise.
+        self.radios[:] = [FakeRadio(1, "rtl_tcp"), FakeRadio(2, "rtl_sdr 0")]
+        await self.at(first["rise_s"] - 30)
+        self.assertEqual((self.looks, self.described(satellite_sky.NUMBER)["radio"]), (0, None))
+        await self.at(first["rise_s"] + 1)
+        self.assertEqual((self.numbers(0), self.numbers(1)), ([], [satellite_sky.NUMBER]))
+        self.assertEqual(self.described(satellite_sky.NUMBER)["radio"], 2)
+        # Read once for the pass, which its radio keeps until its set, the satellite ticked on that receiver still.
+        for later_s in (2, 60, 120):
+            await self.at(first["rise_s"] + later_s)
+        self.assertEqual((self.looks, self.radios[1].ended), (1, 0))
+        await self.at(first["set_s"] + 1)
+        self.assertEqual((self.looks, self.radios[1].ended), (1, 1))
+        self.assertEqual(self.scheduler.stored()["auto"][0]["receiver"], "rtl_sdr 00000042")
+        # Another receiver in its place at the next rise: not that one.
+        shutil.rmtree(self.usb / "1-1")
+        plug_usb_device(self.usb, "1-1", serial="00000043")
+        following = next(each for each in self.scheduler.state()["passes"] if each["rise_s"] > self.now)
+        with captured_log() as log:
+            await self.at(following["rise_s"] + 1)
+        self.assertRegex(log.left_out[0], "is skipped: its receiver is not there$")
+        self.assertEqual((self.looks, self.numbers(1)), (2, [satellite_sky.NUMBER]))
+
+    async def test_a_receiver_ticked_by_its_serial_number_is_never_guessed(self):
+        one, other = ("1-1", {"serial": "00000042"}), ("1-2", {"serial": "00000043"})
+        for name, plugged, key, looks in (
+                ("several plugged in", (one, other), "rtl_sdr 0", 1),
+                ("none", (), "rtl_sdr 0", 1),
+                ("another opened by its serial number", (one,), "rtl_sdr 00000043", 1),
+                ("an rtl_tcp that the user runs", (one,), "rtl_tcp", 1)):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as usb:
+                self.usb, self.looks = Path(usb), 0
+                for where, described in plugged:
+                    plug_usb_device(self.usb, where, **described)
+                self.begin()
+                self.radios[:] = [FakeRadio(1, "rtl_sdr 00000042")]
+                first = await self.ticked()
+                self.radios[:] = [FakeRadio(1, key)]
+                with captured_log() as log:
+                    await self.at(first["rise_s"] + 1)
+                    await self.at(first["rise_s"] + 2)
+                self.assertRegex(log.left_out[0], "is skipped: its receiver is not there$")
+                self.assertEqual((self.looks, self.numbers()), (looks, []))
+        # Nor sought for another kind of receiver, or for one that a radio reads.
+        for key, after in (("soapy hackrf 0001", "rtl_sdr 0"), ("rtl_sdr 00000042", "rtl_sdr 00000042")):
+            with self.subTest(key=key, after=after):
+                self.looks = 0
+                self.begin()
+                self.radios[:] = [FakeRadio(1, key)]
+                first = await self.ticked()
+                self.radios[:] = [FakeRadio(1, after)]
+                with captured_log():
+                    await self.at(first["rise_s"] + 1)
+                self.assertEqual(self.looks, 0)
 
     async def test_a_receiver_that_is_not_there_skips_the_pass(self):
         first = await self.ticked()
