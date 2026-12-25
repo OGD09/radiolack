@@ -7494,12 +7494,16 @@ Taken with the owner after the spike, one question at a time:
 
 ### Where FT8 and WSPR's audit stands (2026-12-24)
 
-The plugin's audit found seventeen points. Two wait for the owner's
-choice: how unticking the band hopping is answered while the receiver is
-reserved for it (FT8-12), and the messages that are not read, contests',
-DXpeditions' and WSPR's with a prefix or suffix (FT8-15). The others are
-fixed:
+The plugin's audit found seventeen points. One waits for the owner's
+choice: the messages that are not read, contests', DXpeditions' and
+WSPR's with a prefix or suffix (FT8-15). The others are fixed:
 
+- **The hopping unticked while reserved** (FT8-12, 2026-12-25).
+  Unticking Follow WSPR's band hopping, or the last band ticked, while
+  the receiver is reserved for it was refused by asking to tick it. It
+  stays refused, the receiver being reserved for the hopping alone, but
+  the refusal says to release the receiver first
+  (`PluginHost._move_held`).
 - **Slots after a loss** (FT8-02). A channel's audio followed the clock
   by a twentieth of each block's lateness, whatever made the block late:
   after a loss under half a second, or a computer held up for longer,

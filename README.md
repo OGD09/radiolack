@@ -3160,7 +3160,9 @@ where it goes next (**Hopping: 40 m, 20 m at 12:10**), with a band
 skipped in amber and why; while the box is on and the receiver is not
 reserved for it, the line says so, as the box then moves nothing.
 Changing the boxes moves the receiver at once when the band in use
-changes. Releasing the receiver, or stopping the decoder, brings it
+changes. While the receiver is reserved, unticking the hopping or the
+last band ticked is refused: release the receiver first. Releasing the
+receiver, or stopping the decoder, brings it
 back where the reservation found it; a scheduled satellite pass that
 takes the receiver stops the hopping until its end, the receiver then
 going to the band of that time, and no scan or calibration starts while
