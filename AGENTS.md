@@ -1100,7 +1100,9 @@ the history under the tag `v0.1.0`.
   batch read and the next codeword found where it should come, each
   codeword corrected of one bit at most, the owner's choice at the
   spike (`CORRECTIONS`), a page returned only whole, every codeword
-  passing and an address or idle codeword ending it (`Page`), of
+  passing and an address or idle codeword ending it (`Page`), or the
+  transmission's clean end after a batch's last codeword, by the
+  channel's power (`_Rate.stops`), of
   `MESSAGE_WORDS_MAX` codewords at most, and samples lost told by
   `Receiver.restart`, which gives the pages arrived whole before them;
   `flex`, FLEX's blocks from its spike (plugins.md, FLEX in Pagers),

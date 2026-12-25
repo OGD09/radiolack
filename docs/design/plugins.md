@@ -5810,6 +5810,18 @@ far, each measured on the test modulators' transmissions:
   plugin now keeps the view chosen in its tab, its first until one is.
 - **FLEX's measure** counts the pages that POCSAG's receiver returns on
   its scenes, which send none.
+- **A page that fills its last batch** (PAGERS-04). Some transmitters,
+  UniPager among them by its source, send no idle codeword after it: with
+  nothing to end it, the page was dropped at any level, about one length
+  in sixteen of a page sent alone. The transmission's clean end now ends
+  it too, as the owner decided on 2026-12-25 (`_Rate.stops`): every word
+  right up to the batch's sixteenth, the next synchronisation codeword
+  missing, and the channel's power steady to the last bits, then under
+  half within four bits (`END_RAMP_BITS`) and for the rest of that
+  codeword's time. A fade within a longer page still drops it, as do
+  samples lost there. So does a transmitter that keeps its carrier on
+  after the last bit, which nothing tells from a page that goes on.
+@FADES@
 - **The channel's filter** (PAGERS-15) was 20 kHz wide, its edges as
   gentle as the rate allows, 9.2 kHz (the core's default), so that a
   channel 12.5 kHz away came in. It is 17 kHz wide with edges of 6 kHz
