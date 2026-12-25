@@ -376,21 +376,29 @@ def mesh_content(port: int, payload: bytes) -> bytes:
     return number_field(1, port) + bytes_field(2, payload)
 
 
-def mesh_position(latitude: float, longitude: float, altitude_m: int = 0, speed: int = 0, track: int = 0) -> bytes:
-    return (fixed_field(1, round(latitude * 1e7)) + fixed_field(2, round(longitude * 1e7)) + number_field(3, altitude_m)
-            + number_field(15, speed) + number_field(16, track * 100_000))
+def mesh_position(latitude: float, longitude: float, altitude_m: int = 0, speed: int = 0, track: int = 0,
+                  precision: int = 0) -> bytes:
+    """A position; for a ``precision`` under 32 bits, the middle of the cell
+    that keeps as many of each coordinate."""
+    places = [round(latitude * 1e7), round(longitude * 1e7)]
+    if 0 < precision < 32:
+        size = 2 ** (32 - precision)
+        places = [math.floor(place / size) * size + size // 2 for place in places]
+    return (fixed_field(1, places[0]) + fixed_field(2, places[1]) + number_field(3, altitude_m)
+            + number_field(15, speed) + number_field(16, track * 100_000)
+            + (number_field(23, precision) if precision else b""))
 
 
 def mesh_packet(sender: int, packet_id: int, content: bytes, *, to: int = MESH_ALL, hops_left: int = 3,
                 hops_first: int = 3, channel: str = "LongFast", key: bytes = MESH_PUBLISHED_KEY,
-                authenticated: bool = False) -> bytes:
+                authenticated: bool = False, via_internet: bool = False) -> bytes:
     """A packet: its header, then ``content`` under the channel's key, in
     counter mode or authenticated by CCM, or in the clear for no key."""
     channel_hash = 0xAE if authenticated else 0
     for byte in channel.encode() + key:
         channel_hash ^= byte
     header = (to.to_bytes(4, "little") + sender.to_bytes(4, "little") + packet_id.to_bytes(4, "little")
-              + bytes([hops_left + hops_first * 32, channel_hash, 0, 0]))
+              + bytes([hops_left + 16 * via_internet + hops_first * 32, channel_hash, 0, 0]))
     if key:
         from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
         from cryptography.hazmat.primitives.ciphers.aead import AESCCM

@@ -8437,7 +8437,10 @@ LoRaWAN frame has been received with it yet.
   to `transmit.request`, counted for LoRa. JSON on port 8439: `time`,
   `format`, `frequency_hz`, `spreading_factor`, `bandwidth_hz`, `coding`,
   `sync_word`, `snr_db`, `level_dbfs`, `crc`, `sender`, `address`,
-  `encrypted`, `repeat`, `text` and `payload`, the bytes as received;
+  `encrypted`, `repeat`, `text` and `payload`, the bytes as received; for
+  Meshtastic alone, `via_mqtt`, whether the packet came through the
+  internet before a gateway sent it, and `precision_bits`, the bits that a
+  node kept of each coordinate of its position, 32 for all, where it says;
   `address`, `encrypted` and `repeat` for Meshtastic and LoRaWAN alone, no
   `sender` for a raw frame, null for a join's answer that names nobody. Once a key is typed, the settings say that
   what it decrypts is written there in the clear, as the mock-ups show.

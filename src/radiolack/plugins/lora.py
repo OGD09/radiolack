@@ -560,13 +560,14 @@ class LoraDecoder:
         if self._mesh_default:
             channels = *channels, *meshtastic.default_channels(frame.spreading, frame.bandwidth_hz)
         # The values that the line shows between braces, for an interface to convert, as APRS's.
-        fields, name, says, repeated, encrypted, values = self._nodes.read(packet, channels, now_s)
+        fields, name, says, repeated, encrypted, values, precision = self._nodes.read(packet, channels, now_s)
         number = meshtastic.node_name(packet.sender)
         output.entities[f"{FORMAT_NAMES[MESHTASTIC]} {number}"] = {
             "address": number, **fields, "family": MESHTASTIC, "colour": MESHTASTIC, "shape": MESH_SHAPE, **heard}
         if not repeated:
             output.messages.append({"says": says, "sender": name, **values, "format": FORMAT_NAMES[MESHTASTIC], **heard})
         return {"sender": name, "address": number, "encrypted": encrypted, "repeat": repeated,
+                "via_mqtt": packet.via_mqtt, **({} if precision is None else {"precision_bits": precision}),
                 "text": _filled(says, values)}
 
     def _read_wan(self, frame: lorawan.Data | lorawan.JoinRequest | lorawan.JoinAccept, heard: dict[str, Any],

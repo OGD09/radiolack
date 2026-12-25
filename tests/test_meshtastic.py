@@ -132,19 +132,40 @@ class ReadTest(unittest.TestCase):
                 self.assertEqual(message(mesh_packet(BUOY, 1, mesh_content(port, payload)), DEFAULT), (says, fields))
 
     def test_what_recent_firmwares_add_reads_too(self) -> None:
-        # The bits that a position kept (field 23), a packet that came through the internet (via_mqtt, 0x10), and a
-        # name as long as the firmware lets one be.
-        rounded = made.mesh_position(-46.35, -123.1) + made.number_field(23, 13)
+        # The bits that a position kept (field 23) and a packet that came through the internet (via_mqtt).
+        rounded = made.mesh_position(-46.35, -123.1, precision=13)
         found = message(mesh_packet(BUOY, 1, mesh_content(3, rounded)), DEFAULT)
         assert found is not None
-        self.assertEqual((found[1]["latitude"], found[1]["longitude"]), (-46.35, -123.1))
-        relayed = bytearray(mesh_packet(BUOY, 1, TEXT))
-        relayed[12] |= 0x10
-        self.assertEqual(message(bytes(relayed), DEFAULT), ('Text: "Sea calm"', {}))
-        name = "Buoy north of the reef, the second of 40"
-        self.assertEqual(len(name), 40)
-        sent = mesh_packet(BUOY, 1, mesh_content(4, made.bytes_field(2, name.encode())))
-        self.assertEqual(message(sent, DEFAULT), (f"Its name: {name}", {"name": name}))
+        self.assertEqual((found[1]["latitude"], found[1]["longitude"]), (-46.3732736, -123.0766080))
+        relayed = mesh_packet(BUOY, 1, TEXT, via_internet=True)
+        self.assertEqual(message(relayed, DEFAULT), ('Text: "Sea calm"', {}))
+        for sent, through in ((relayed, True), (mesh_packet(BUOY, 1, TEXT), False)):
+            packet = meshtastic.packet_of(sent)
+            assert packet is not None
+            self.assertEqual((packet.via_mqtt, packet.hop_limit, packet.hops), (through, 3, 0))
+
+    def test_the_bits_that_a_position_kept(self) -> None:
+        for bits, told in ((13, 13), (1, 1), (32, 32), (40, 32), (0, None)):
+            with self.subTest(bits=bits):
+                sent = meshtastic.Message(3, made.mesh_position(-46.35, -123.1, precision=bits), None)
+                self.assertEqual(meshtastic.precision_bits(sent), told)
+        # Neither a position without coordinates nor another message has any.
+        rounded = made.mesh_position(-46.35, -123.1, precision=13)
+        for port, payload in ((3, made.number_field(23, 13)), (3, b""), (8, rounded)):
+            self.assertIsNone(meshtastic.precision_bits(meshtastic.Message(port, payload, None)))
+
+    def test_a_name_is_bounded_as_the_firmware_bounds_it(self) -> None:
+        # 39 bytes and 4: a longer one is cut between two characters, never within one.
+        whole = "Buoy north of the reef, the second of 9"
+        self.assertEqual(len(whole), 39)
+        for name, short, shown in ((whole, "BN", f"{whole}, BN"), (whole + "0", "BUOYS", f"{whole}, BUOY"),
+                                   ("W" * 90, "é" * 3, f"{'W' * 39}, éé"), ("é" * 30, "abc\u20ac", f"{'é' * 19}, abc")):
+            with self.subTest(name=name):
+                sent = made.bytes_field(2, name.encode()) + made.bytes_field(3, short.encode())
+                found = message(mesh_packet(BUOY, 1, mesh_content(4, sent)), DEFAULT)
+                assert found is not None
+                self.assertEqual(found[0], f"Its name: {shown}")
+                self.assertEqual(", ".join(found[1].values()), shown)
 
     def test_a_text_shows_as_sent(self) -> None:
         # Among them an emoji that Python's Unicode may not know yet, and one made of three, joined.

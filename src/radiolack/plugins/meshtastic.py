@@ -8,7 +8,8 @@ MeshRadio.h, DisplayFormatters.cpp, GPS.cpp), and its message definitions
 is copied from them.
 
 A packet begins with a header in the clear (``Packet``): the addressee,
-the sender, the packet's id, its hops and a hash of its channel, one byte.
+the sender, the packet's id, its hops, whether it came through the internet
+before a gateway sent it (``via_mqtt``), and a hash of its channel, one byte.
 The rest is its content, encrypted by its channel's key: AES in counter
 mode, or CCM on a channel that authenticates its packets, whose tag then
 proves the key, the nonce made of the packet's id and its sender.
@@ -48,6 +49,7 @@ SYNC_WORD = 0x2B
 BANDWIDTH_HZ = 250_000.0        # the default preset's, LongFast, and most others'
 HEADER = struct.Struct("<IIIBBBB")
 BROADCAST = 0xFFFFFFFF
+VIA_MQTT = 0x10                 # the header's flag of a packet that came through the internet
 # The key of the channel that every device powers up on, published in the firmware's Channels.h (defaultpsk).
 DEFAULT_KEY = bytes.fromhex("d4f1bb3a20290759f0bcffabcf4e6901")
 AUTHENTICATED = 0xAE            # what a channel that authenticates its packets adds to its hash
@@ -76,6 +78,8 @@ OTHER_PORTS = {2: "Remote hardware", 5: "Routing", 6: "Administration", 7: "Comp
 NODES_MAX = 5_000               # the nodes kept, at most, the core's bound on a plugin's entities
 REPEATS_S = 600.0               # a packet heard again within this long is a repeat
 REPEATS_MAX = 5_000
+NAME_BYTES, SHORT_NAME_BYTES = 39, 4            # a node's names, at most, as the firmware bounds them
+WHOLE_BITS = 32                 # a coordinate's: a position that keeps them all is as its node has it
 SHOWN_VALUES = ("speed_km_h", "altitude_m")     # what a position's line names between braces, for the units chosen
 
 # What a line of text shows as spaces: control characters, line and paragraph separators, and the embeddings, overrides
@@ -100,6 +104,7 @@ class Packet:
     hop_start: int      # 0 from a firmware that does not say
     channel_hash: int
     content: bytes
+    via_mqtt: bool = False      # it came through the internet, its sender perhaps far beyond radio's reach
 
     @property
     def hops(self) -> int | None:
@@ -167,7 +172,8 @@ def packet_of(payload: bytes) -> Packet | None:
     to, sender, packet_id, flags, channel_hash, _, _ = HEADER.unpack_from(payload)
     if sender in (0, BROADCAST):
         return None
-    return Packet(to, sender, packet_id, flags & 7, flags >> 5, channel_hash, payload[HEADER.size:])
+    return Packet(to, sender, packet_id, flags & 7, flags >> 5, channel_hash, payload[HEADER.size:],
+                  bool(flags & VIA_MQTT))
 
 
 def node_name(number: int) -> str:
@@ -347,12 +353,33 @@ def _read_position(payload: bytes) -> Said | None:
     return said, found
 
 
+def precision_bits(message: Message) -> int | None:
+    """The bits of each coordinate that a position's node kept, 1 to
+    ``WHOLE_BITS``: it cuts both to as many, and sends the middle of the
+    cell that is left (PositionPrecision.cpp). None for another message,
+    or a position that does not say."""
+    fields = parse(message.payload) if message.port == POSITION else None
+    if not fields or any(_one(fields, number, FIXED32) is None for number in (1, 2)):
+        return None
+    bits = _one(fields, 23, VARINT)
+    return min(bits, WHOLE_BITS) if bits else None
+
+
+def _bounded(data: bytes | None, most: int) -> bytes | None:
+    """A text in UTF-8 cut to ``most`` bytes, between two characters."""
+    if data is None or len(data) <= most:
+        return data
+    while data[most] & 0xC0 == 0x80 and most:       # within a character
+        most -= 1
+    return data[:most]
+
+
 def _read_node(payload: bytes) -> Said | None:
     fields = parse(payload)
     if fields is None:
         return None
-    found = {key: text for key, number in (("name", 2), ("short_name", 3))
-             if (text := _text(_one(fields, number, BYTES)))}
+    found = {key: text for key, number, most in (("name", 2, NAME_BYTES), ("short_name", 3, SHORT_NAME_BYTES))
+             if (text := _text(_bounded(_one(fields, number, BYTES), most)))}
     return ("Its name" + (f": {', '.join(found.values())}" if found else ", without one")), found
 
 
@@ -411,9 +438,10 @@ def read(message: Message) -> Said:
 class Told(NamedTuple):
     """What a packet told: its sender's fields and name, what it says,
     whether it repeats a packet already told, which a key given since does
-    not read, whether its content stays encrypted, and the values of the
+    not read, whether its content stays encrypted, the values of the
     keys that ``says`` holds between braces in Radiolack's own words: a text
-    may hold some too, which show as sent."""
+    may hold some too, which show as sent, and the bits that its position
+    kept (``precision_bits``)."""
 
     fields: dict[str, Any]
     name: str
@@ -421,6 +449,7 @@ class Told(NamedTuple):
     repeated: bool
     encrypted: bool
     values: dict[str, Any]
+    precision_bits: int | None
 
 
 class Nodes:
@@ -485,5 +514,6 @@ class Nodes:
             node["encrypted"] = False
             node["channel"] = message.channel or "in the clear"
         return Told(dict(node), self._name(packet.sender), says, repeated, message is None,
-                    {key: given[key] for key in SHOWN_VALUES if key in given})
+                    {key: given[key] for key in SHOWN_VALUES if key in given},
+                    None if message is None else precision_bits(message))
 

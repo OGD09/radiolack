@@ -72,13 +72,25 @@ class JsonTest(unittest.TestCase):
         for sync_word, payload, told in (
                 (0x12, packet, {"format": "LoRa APRS", "sender": "Q0AAA", "text": "Q0AAA>APLRT1:>At sea <0xff>"}),
                 (0x2B, text, {"format": "Meshtastic", "sender": "!0badf00d", "address": "!0badf00d", "encrypted": False,
-                              "repeat": False, "text": 'Text to all: "Sea calm"'}),
+                              "repeat": False, "via_mqtt": False, "text": 'Text to all: "Sea calm"'}),
                 (0x34, uplink, {"format": "LoRaWAN", "sender": "Tide", "address": "0BADF00D", "encrypted": False,
                                 "repeat": False, "text": 'Uplink 1, port 2: 30 2E 39 20 6D "0.9 m"'}),
                 (0x57, b"\x01", {"format": "Other", "text": "sync word 0x57, 1 byte: 01"})):
             with self.subTest(sync_word=sync_word):
                 found, = objects(read(decoder(keys=True), frame(payload, sync_word=sync_word)))
                 self.assertEqual(found, {**self.PLACE, "sync_word": sync_word, "payload": payload.hex(), **told})
+
+    def test_a_node_s_packet_through_the_internet_and_the_bits_of_its_position(self) -> None:
+        reader = decoder(meshtastic_default=True)
+        position = mesh_content(3, made.mesh_position(-46.35, -123.1, precision=13))
+        sent = mesh_packet(made.BUOY, 1, position, via_internet=True)
+        found, = objects(read(reader, frame(sent, sync_word=0x2B, spreading=11, bandwidth_hz=250_000.0)))
+        self.assertEqual((found["via_mqtt"], found["precision_bits"]), (True, 13))
+        self.assertEqual(found["text"], "Position -46.37327, -123.07661, 0 km/h, 0 m")
+        # What its key does not read says nothing of a position.
+        hidden = mesh_packet(made.BUOY, 2, position, channel="Boats", key=made.MESH_KEY[::-1])
+        found, = objects(read(reader, frame(hidden, sync_word=0x2B, spreading=11, bandwidth_hz=250_000.0)))
+        self.assertEqual((found["encrypted"], found["via_mqtt"], "precision_bits" in found), (True, False, False))
 
     def test_a_join_s_answer_names_nobody(self) -> None:
         found, = objects(read(decoder(), frame(made.wan_join_accept(), sync_word=0x34, crc_passed=None, inverted=True)))
