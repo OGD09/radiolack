@@ -5,7 +5,8 @@ codewords, the correction of one and two bits and the refusal of three,
 the numeric and alphanumeric contents, and the receiver on its channel at
 each rate and in both polarities, up to 2.5 kHz off, whatever the blocks,
 without the preamble, a codeword beyond correction, a transmission cut
-short, samples lost, a message without an end, a voice channel beside it,
+short, samples lost, a message without an end, a transmission that stops
+after a page's last word, a fade there, a voice channel beside it,
 and the noise alone."""
 
 import itertools
@@ -19,6 +20,7 @@ from radiolack.plugins.core import ChannelInput, _Channel
 from tests import pocsag_modulator as modulator
 
 RATE_HZ = pocsag.CHANNEL_RATE_HZ
+BATCH = pocsag.BATCH_CODEWORDS
 CHANNEL = ChannelInput(0.0, pocsag.CHANNEL_WIDTH_HZ, RATE_HZ, transition_hz=pocsag.CHANNEL_TRANSITION_HZ)
 
 
@@ -74,6 +76,29 @@ def address_times(transmission, rate_hz):
     places = [place for place, word in enumerate(stream) if word >> 31 == 0 and word != modulator.IDLE]
     bits = [transmission.preamble_bits + place // 16 * 544 + 32 + place % 16 * 32 for place in places]
     return [transmission.start / rate_hz + transmission.delay_s + bit * transmission.bit_s for bit in bits]
+
+
+def to_the_last_word(batches=2):
+    """A page whose last word is its transmission's last codeword, and the
+    codewords of its transmission, which no idle codeword ends."""
+    page = modulator.Page(1_000_002, 3, tuple(range(1, BATCH * batches - 4)))
+    stream = [modulator.IDLE] * 4 + [modulator.address_codeword(page.address, page.function)]
+    return page, stream + [modulator.message_codeword(word) for word in page.words]
+
+
+class Faded:
+    """A scene of one transmission at ``share(elapsed)`` of its amplitude,
+    ``elapsed`` in seconds from its start, the noise unchanged."""
+
+    def __init__(self, scene, share):
+        self.rate_hz, self.end = scene.rate_hz, scene.end
+        self._scene, self._share = scene, share
+        self._sent, = scene.transmissions
+
+    def block(self, start, count):
+        wave = self._sent.samples(start, count, self.rate_hz)
+        elapsed = (np.arange(start, start + count) - self._sent.start) / self.rate_hz
+        return self._scene.block(start, count) + ((self._share(elapsed) - 1) * wave).astype(np.complex64)
 
 
 def some_pages():
@@ -197,6 +222,67 @@ class ReceiverTest(unittest.TestCase):
                 self.assertEqual(carried(receiver.process(filtering.filter.process(scene.block(0, scene.end)))),
                                  found)
 
+    def test_a_page_ends_with_a_transmission_that_stops_after_its_last_word(self):
+        # As a transmitter sends that adds no idle codeword to a batch its page fills.
+        for baud, level_db, batches in itertools.product(pocsag.BAUDS, (12.0, 30.0), (1, 2)):
+            with self.subTest(baud=baud, level_db=level_db, batches=batches):
+                page, stream = to_the_last_word(batches)
+                sent_so = modulator.Transmission([page], baud, 2_000, level_db, offset_hz=-1_500.0, clock_ppm=40.0,
+                                                 inverted=batches == 2, stream=stream)
+                scene = modulator.Scene(RATE_HZ, [sent_so], 21, sent_so.end(RATE_HZ))
+                self.assertEqual(carried(receive(scene)), sent([page]))
+
+    def test_a_tone_only_page_s_address_codeword_takes_no_correction(self):
+        tone, text = modulator.Page(8 * 125_000 + 7, 1), modulator.numeric_page(8 * 125_000 + 7, "42")
+        address = modulator.address_codeword(tone.address, tone.function)
+        batch = modulator.codewords([tone])
+        for name, page, stream in (("an idle codeword ends it", tone, batch),
+                                   ("the transmission's end ends it", tone, [modulator.IDLE] * 15 + [address]),
+                                   ("it has a message", text, modulator.codewords([text]))):
+            for wrong, baud in itertools.product((0, 1), pocsag.BAUDS):
+                with self.subTest(name, wrong=wrong, baud=baud):
+                    given = [word ^ wrong << 9 if word == address else word for word in stream]
+                    sent_so = modulator.Transmission([page], baud, 2_000, 30.0, stream=given)
+                    scene = modulator.Scene(RATE_HZ, [sent_so], 25, sent_so.end(RATE_HZ))
+                    self.assertEqual(carried(receive(scene)), [] if wrong and page is tone else sent([page]))
+
+    def test_its_last_word_beyond_correction_drops_it(self):
+        page, stream = to_the_last_word()
+        stream[-1] ^= 0b101 << 12
+        sent_so = modulator.Transmission([page], 1200, 2_000, 30.0, stream=stream)
+        self.assertEqual(receive(modulator.Scene(RATE_HZ, [sent_so], 22, sent_so.end(RATE_HZ))), [])
+
+    def test_a_fade_where_a_batch_ends_drops_a_longer_page(self):
+        # The page goes on for a batch after the fade, which hides its synchronisation codeword.
+        page, stream = to_the_last_word(3)
+        for baud in pocsag.BAUDS:
+            sent_so = modulator.Transmission([page], baud, 2_000, 25.0, stream=stream)
+            bit_s = sent_so.bit_s
+            end_s = (sent_so.preamble_bits + 2 * pocsag.BATCH_BITS) * bit_s
+            scene = modulator.Scene(RATE_HZ, [sent_so], 23, sent_so.end(RATE_HZ))
+            fades = {"comes over 16 bits": lambda t: np.clip((end_s + 8 * bit_s - t) / (16 * bit_s), 0, 1),
+                     "comes slowly, deepest there": lambda t: np.where(t < end_s, np.clip((end_s - t) / (300 * bit_s), 0.1, 1),
+                                                                       0.0),
+                     "comes before the last word ends": lambda t: np.where(t < end_s - 3 * bit_s, 1.0, 0.0),
+                     "goes before the codeword ends": lambda t: np.where((t > end_s) & (t < end_s + 24 * bit_s), 0.0, 1.0)}
+            for name, share in fades.items():
+                with self.subTest(baud=baud, fade=name):
+                    self.assertNotIn(page.address, [each.address for each in receive(Faded(scene, share))
+                                                    if each.words != page.words])
+
+    def test_samples_lost_where_a_batch_ends_drop_the_page(self):
+        page, stream = to_the_last_word()
+        for baud in pocsag.BAUDS:
+            sent_so = modulator.Transmission([page], baud, 2_000, 30.0, stream=stream)
+            scene = modulator.Scene(RATE_HZ, [sent_so], 24, sent_so.end(RATE_HZ) + round(RATE_HZ / 2))
+            samples = _Channel(CHANNEL, 0.0, RATE_HZ, 1.0).filter.process(scene.block(0, scene.end))
+            end = sent_so.end(RATE_HZ)
+            for heard in (0, 16 * RATE_HZ / baud):      # up to the last word, and half a codeword of what follows
+                with self.subTest(baud=baud, heard=heard):
+                    receiver, cut = pocsag.Receiver(RATE_HZ), round(end + heard)
+                    pages = receiver.process(samples[:cut]) + receiver.restart(500) + receiver.process(samples[cut + 500:])
+                    self.assertEqual(pages, [])
+
     def test_a_voice_channel_beside_it_leaves_the_pages(self):
         # 12.5 kHz away and 18 dB stronger: a filter 20 kHz wide, its edges 9.2 kHz, lost them.
         rate_hz = 4 * RATE_HZ
@@ -223,7 +309,7 @@ class ReceiverTest(unittest.TestCase):
                 if kept:
                     self.assertEqual([page.corrected for page in found], [0, 0, bin(flips).count("1"), 0])
 
-    def test_a_page_that_no_codeword_ends_is_dropped(self):
+    def test_a_page_that_nothing_ends_is_dropped(self):
         first = modulator.numeric_page(8 * 1_000 + 1, "123")
         cut = modulator.alphanumeric_page(8 * 2_000, "A" * 42)       # frame 0, 15 message codewords
         self.assertEqual(len(cut.words), 15)
@@ -231,7 +317,13 @@ class ReceiverTest(unittest.TestCase):
         stream += [modulator.message_codeword(word) for word in cut.words]
         transmission = modulator.Transmission([first, cut], 1200, 300, 20.0, stream=stream)
         scene = modulator.Scene(RATE_HZ, [transmission], 6, transmission.end(RATE_HZ))
-        self.assertEqual(carried(receive(scene)), sent([first]))
+        self.assertEqual(carried(receive(scene)), sent([first, cut]))   # the transmission's end ended it
+        # Its carrier held after its last bit: nothing tells the page from one that goes on.
+        end, block = transmission.end(RATE_HZ), scene.block
+        amplitude = np.sqrt(np.mean(np.abs(block(end - 1_000, 1_000)) ** 2))
+        with mock.patch.object(scene, "block", lambda start, count: (
+                block(start, count) + amplitude * (np.arange(start, start + count) >= end)).astype(np.complex64)):
+            self.assertEqual(carried(receive(scene)), sent([first]))
 
     def test_samples_lost_drop_the_page_being_read_alone(self):
         # Five long pages, a short one before the second in its batch.
