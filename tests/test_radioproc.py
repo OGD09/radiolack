@@ -28,6 +28,7 @@ from radiolack.demod import FRAME_KIND_AUDIO
 from radiolack.engine import Engine, Subscription
 from radiolack.keptscans import KeptScans
 from radiolack.plugins import PLUGINS, ax25, ism
+from radiolack.plugins.meteor import MIN_PASS_S
 from radiolack.radioproc import FRAME, STUCK_EXIT, Channel
 from radiolack.radioproxy import CLOSE_S, RadioProcess
 from radiolack.recordings import WAV_HEADER
@@ -662,12 +663,16 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         self.engine.edit_satellites({"action": "add", **satellite_sky.weather_entry()})
         radio = self.engine.add_radio({"kind": "rtl_sdr", "device": "meteor"})
         path = self.root / "elements.json"
-        # Up, it sets a few seconds after its process took the pass: too short a pass to decode, which it says.
-        path.write_bytes(satellite_sky.omm(satellite_sky.overhead(time.time() + 12 - satellite_sky.SETS_AFTER_S)))
+        sets_s = time.time() + 12
+        path.write_bytes(satellite_sky.omm(satellite_sky.overhead(sets_s - satellite_sky.SETS_AFTER_S)))
         self.engine.configure_satellite_elements({"path": str(path)}, self.engine.subscribe())  # which shows radio 1
         self.engine.configure_antenna_position({"latitude": satellite_sky.POSITION[0],
                                                 "longitude": satellite_sky.POSITION[1]})
         await until(lambda: satellite_sky.NUMBER in self.engine.sky.elements)
+        # Ticked so close to its set that the pass is too short to decode, whatever the computer's speed: decoding
+        # the shortest one takes a minute or more, during which the receiver stays open.
+        left_s = MIN_PASS_S - 1
+        await asyncio.sleep(max(0.0, sets_s - left_s - time.time()))
         self.engine.configure_schedule({"auto": {"number": satellite_sky.NUMBER, "radio": radio.id,
                                                  "min_elevation_deg": 0}})
         await self.engine.scheduler.planned_now()
@@ -682,7 +687,7 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         self.engine.configure_radios({"id": radio.id}, subscription)
         radio.configure_plugin({"results": ["meteor"]}, subscription)
         await message_where(subscription, state("plugin_results", lambda message: any(
-            "too short to decode" in each["fields"].get("says", "") for each in message["messages"])))
+            "'s pass takes the receiver until" in each["fields"].get("says", "") for each in message["messages"])))
         await until(lambda: len(self.runs.started()) == 2)
 
     @needs_sgp4
