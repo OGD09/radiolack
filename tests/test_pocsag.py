@@ -232,6 +232,20 @@ class ReceiverTest(unittest.TestCase):
                 scene = modulator.Scene(RATE_HZ, [sent_so], 21, sent_so.end(RATE_HZ))
                 self.assertEqual(carried(receive(scene)), sent([page]))
 
+    def test_a_tone_only_page_s_address_codeword_takes_no_correction(self):
+        tone, text = modulator.Page(8 * 125_000 + 7, 1), modulator.numeric_page(8 * 125_000 + 7, "42")
+        address = modulator.address_codeword(tone.address, tone.function)
+        batch = modulator.codewords([tone])
+        for name, page, stream in (("an idle codeword ends it", tone, batch),
+                                   ("the transmission's end ends it", tone, [modulator.IDLE] * 15 + [address]),
+                                   ("it has a message", text, modulator.codewords([text]))):
+            for wrong, baud in itertools.product((0, 1), pocsag.BAUDS):
+                with self.subTest(name, wrong=wrong, baud=baud):
+                    given = [word ^ wrong << 9 if word == address else word for word in stream]
+                    sent_so = modulator.Transmission([page], baud, 2_000, 30.0, stream=given)
+                    scene = modulator.Scene(RATE_HZ, [sent_so], 25, sent_so.end(RATE_HZ))
+                    self.assertEqual(carried(receive(scene)), [] if wrong and page is tone else sent([page]))
+
     def test_its_last_word_beyond_correction_drops_it(self):
         page, stream = to_the_last_word()
         stream[-1] ^= 0b101 << 12

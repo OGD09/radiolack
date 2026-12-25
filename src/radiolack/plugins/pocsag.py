@@ -41,16 +41,19 @@ bit counted: one bit by default (``CORRECTIONS``), the owner's choice at
 the pagers' spike over the two that its third rule allowed, so that a
 codeword received four bits wrong is never taken for another
 (docs/design/plugins.md, Pagers' spike's result); the code corrects two
-(``MAX_CORRECTIONS``), which the measure tries. A page
-whose codewords do not all pass, or that nothing ends, is dropped whole,
-never returned in part, as is one longer than ``MESSAGE_WORDS_MAX``, a
-transmitter that no longer stops. An address or idle codeword ends a
+(``MAX_CORRECTIONS``), which the measure tries. A page whose codewords
+do not all pass, or that nothing ends, is dropped whole, never returned
+in part, as is one longer than ``MESSAGE_WORDS_MAX``, a transmitter that
+no longer stops, and a tone-only page whose address codeword took a
+correction: nothing else vouches for it, and a codeword at random passes
+once in 62 with a bit corrected. An address or idle codeword ends a
 page, or the transmission's own end after a batch's last codeword, as
 some transmitters send no idle codeword after a page that fills its
 batch: the next synchronisation codeword missing, and the channel's
 power, that of the batch and steady to the last bits, gone within
-``END_RAMP_BITS`` and for the rest of that codeword (``_Rate.stops``). A fade that hides as much of the
-channel takes longer to come: its page is dropped.
+``END_RAMP_BITS`` and for the rest of that codeword (``_Rate.stops``). A
+fade that hides as much of the channel takes longer to come: its page is
+dropped.
 
 The code does not tell samples lost: it is cyclic, so that half a
 message's codewords, and nine addresses in ten, still pass when read a
@@ -491,7 +494,8 @@ class _Rate:
 
     def close(self, inverted: bool, pages: list[Page]) -> None:
         page, self.open = self.open, None
-        if page is not None and not page.failed:
+        # A tone-only page has its address codeword alone to vouch for it: received without a correction.
+        if page is not None and not page.failed and (page.words or not page.corrected):
             pages.append(Page(page.start / self.rate_hz, self.baud, inverted, page.address, page.function,
                               tuple(page.words), page.corrected))
 
