@@ -48,8 +48,8 @@ transmitter that no longer stops. An address or idle codeword ends a
 page, or the transmission's own end after a batch's last codeword, as
 some transmitters send no idle codeword after a page that fills its
 batch: the next synchronisation codeword missing, and the channel's
-power, steady to the last bits, gone within ``END_RAMP_BITS`` and for the
-rest of that codeword (``_Rate.stops``). A fade that hides as much of the
+power, that of the batch and steady to the last bits, gone within
+``END_RAMP_BITS`` and for the rest of that codeword (``_Rate.stops``). A fade that hides as much of the
 channel takes longer to come: its page is dropped.
 
 The code does not tell samples lost: it is cyclic, so that half a
@@ -86,6 +86,7 @@ CORRECTIONS = 1                 # the receiver's, the owner's choice at the spik
 END_BITS = 4                    # the bits over which the channel's power is averaged around a transmission's end
 END_RAMP_BITS = 4               # what a transmitter takes to stop at most
 END_SHARE = 0.5                 # what stays of its power once it has stopped, the noise's, at most
+END_LEVEL = 0.25                # its last codeword's power at least, beside its batch's: less is a fade
 MESSAGE_WORDS_MAX = 2_000       # a page's codewords: 10,000 digits or 5,714 characters, 28 s at 2400 bauds
 CHUNK = 4_096                   # samples taken at a time: each rate keeps two batches and more
 NUMERIC = "0123456789.U -]["    # Table 3, by character value; the spare one (1010) shown as a dot
@@ -448,15 +449,16 @@ class _Rate:
     def stops(self, following: int) -> bool:
         """Whether the transmission stopped where its next batch's
         synchronisation codeword would start, at sample ``following``: its
-        power steady to its last bits, then gone within ``END_RAMP_BITS``
-        and for the rest of that codeword. A fade as long takes longer to
-        come."""
+        last codeword as strong as its batch (``END_LEVEL``), its power
+        steady to its last bits, then gone within ``END_RAMP_BITS`` and for
+        the rest of that codeword. A fade as long takes longer to come."""
         edge = following - (self.n - 1)
+        batch = self.power.mean(edge - BATCH_BITS * self.n, 1, BATCH_BITS * self.n)[0]
         level = self.power.mean(edge - CODEWORD_BITS * self.n, 1, CODEWORD_BITS * self.n)[0]
         length = END_BITS * self.n
         before = self.power.mean(edge - length, 1, length)[0]
         after = self.power.mean(edge + END_RAMP_BITS * self.n, (CODEWORD_BITS - END_RAMP_BITS) // END_BITS, length)
-        return bool(before > END_SHARE * level and after.max() < END_SHARE * level)
+        return bool(level > END_LEVEL * batch and before > END_SHARE * level and after.max() < END_SHARE * level)
 
     def read_batch(self, sync: int, inverted: bool, offset: float, count: int, pages: list[Page]) -> None:
         """Read the first ``count`` codewords after the synchronisation

@@ -247,6 +247,8 @@ class ReceiverTest(unittest.TestCase):
             end_s = (sent_so.preamble_bits + 2 * pocsag.BATCH_BITS) * bit_s
             scene = modulator.Scene(RATE_HZ, [sent_so], 23, sent_so.end(RATE_HZ))
             fades = {"comes over 16 bits": lambda t: np.clip((end_s + 8 * bit_s - t) / (16 * bit_s), 0, 1),
+                     "comes slowly, deepest there": lambda t: np.where(t < end_s, np.clip((end_s - t) / (300 * bit_s), 0.1, 1),
+                                                                       0.0),
                      "comes before the last word ends": lambda t: np.where(t < end_s - 3 * bit_s, 1.0, 0.0),
                      "goes before the codeword ends": lambda t: np.where((t > end_s) & (t < end_s + 24 * bit_s), 0.0, 1.0)}
             for name, share in fades.items():
@@ -293,7 +295,7 @@ class ReceiverTest(unittest.TestCase):
                 if kept:
                     self.assertEqual([page.corrected for page in found], [0, 0, bin(flips).count("1"), 0])
 
-    def test_a_page_that_no_codeword_ends_is_dropped(self):
+    def test_a_page_that_nothing_ends_is_dropped(self):
         first = modulator.numeric_page(8 * 1_000 + 1, "123")
         cut = modulator.alphanumeric_page(8 * 2_000, "A" * 42)       # frame 0, 15 message codewords
         self.assertEqual(len(cut.words), 15)
@@ -301,7 +303,13 @@ class ReceiverTest(unittest.TestCase):
         stream += [modulator.message_codeword(word) for word in cut.words]
         transmission = modulator.Transmission([first, cut], 1200, 300, 20.0, stream=stream)
         scene = modulator.Scene(RATE_HZ, [transmission], 6, transmission.end(RATE_HZ))
-        self.assertEqual(carried(receive(scene)), sent([first]))
+        self.assertEqual(carried(receive(scene)), sent([first, cut]))   # the transmission's end ended it
+        # Its carrier held after its last bit: nothing tells the page from one that goes on.
+        end, block = transmission.end(RATE_HZ), scene.block
+        amplitude = np.sqrt(np.mean(np.abs(block(end - 1_000, 1_000)) ** 2))
+        with mock.patch.object(scene, "block", lambda start, count: (
+                block(start, count) + amplitude * (np.arange(start, start + count) >= end)).astype(np.complex64)):
+            self.assertEqual(carried(receive(scene)), sent([first]))
 
     def test_samples_lost_drop_the_page_being_read_alone(self):
         # Five long pages, a short one before the second in its batch.
