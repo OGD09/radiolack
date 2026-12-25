@@ -25,14 +25,16 @@ frame's format shows in its sync word and its first bytes
 - LoRaWAN, 0x34, while its box is ticked (``lorawan``): an entity per
   device, by its address or, once its keys read it, by the name that the
   user gave it, and a message per frame, "encrypted" where no key reads it;
-  its networks' downlinks, whose chirps are inverted, are sought too then;
+  its networks' downlinks, whose chirps are inverted, are sought too then,
+  on its channels and the free one;
 - anything else, or a LoRa APRS frame that does not read, raw: one entity
   per channel, settings and sync word, its frames counted, and a message
   per frame, its bytes in hexadecimal.
 
-A frame of a format that is not ticked shows raw on the free channel alone:
-elsewhere it is left out. One without a CRC, which may carry wrong bytes,
-is kept only with a known sync word, and its message says so.
+A frame of Meshtastic or LoRaWAN, while its format is not ticked, shows raw
+on the free channel alone: elsewhere it is left out. One without a CRC,
+which may carry wrong bytes, is kept only with a known sync word, and its
+message says so.
 
 The band plan names the known channels (``decoder: "lora"``), an entry's
 name saying its format. The channels are decoded in this order, up to the
@@ -46,10 +48,10 @@ names LoRa or where the free channel lies.
 Its saved journal has a line per frame, the repeats included
 (``journal_line``): its format, frequency, settings and SNR, then its sender
 and what it says, or LoRa APRS's raw TNC2 line. Its local outputs are KISS,
-LoRa APRS's frames alone, as AX.25's for the programs that read APRS's
-(``kiss``), whose own frames ``transmit.request`` refuses, and JSON, an
-object per frame of every format (``json_line``). What a key decrypts is in
-the clear in the journal and in JSON.
+LoRa APRS's frames alone, those without a CRC left out, as AX.25's for the
+programs that read APRS's (``kiss``), whose own frames ``transmit.request``
+refuses, and JSON, an object per frame of every format (``json_line``). What
+a key decrypts is in the clear in the journal and in JSON.
 
 An error of the plugin is logged and shown by its type and code lines
 alone, as the private family's (``Plugin.private_errors``), and nothing
@@ -66,7 +68,7 @@ import re
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Any
 
@@ -194,6 +196,10 @@ def _channels(settings: Mapping[str, Value], planned: Sequence[tuple[int, str]])
         channels.setdefault((frequency_hz, bandwidth_hz), channel(frequency_hz, bandwidth_hz, FREE_LABEL))
     add(MESH, FORMAT_NAMES[MESHTASTIC], meshtastic.BANDWIDTH_HZ)
     add(WAN, FORMAT_NAMES[LORAWAN], lorawan.BANDWIDTH_HZ)
+    if free is not None and settings.get(WAN.key, WAN.default):
+        taken = channels[free[:2]]
+        if taken.label not in (FREE_LABEL, FORMAT_NAMES[LORAWAN]):      # heard both ways then (``_listen``)
+            channels[free[:2]] = replace(taken, cost=taken.cost * COSTS[FORMAT_NAMES[LORAWAN]])
     return tuple(channels.values())
 
 
@@ -277,11 +283,12 @@ def _reservation(settings: Mapping[str, Value], planned: Sequence[tuple[int, str
 def packet_of(text: bytes) -> ax25.Packet | None:
     """The packet that LoRa APRS's ``text``, its prefix left out, writes as
     TNC2 does, ``SOURCE>DESTINATION,PATH:INFORMATION``, or None where it
-    does not. A call sign that AX.25 cannot carry, longer or with letters in
-    its SSID, stays whole in its address's call sign; a digipeater before
-    the latest one marked has repeated the packet too."""
+    does not. An address in small letters reads as in capitals; a call sign
+    that AX.25 cannot carry, longer or with letters in its SSID, stays whole
+    in its address's call sign; a digipeater before the latest one marked
+    has repeated the packet too."""
     head, colon, information = text.partition(b":")
-    source, arrow, rest = head.decode("ascii", errors="replace").partition(">")
+    source, arrow, rest = head.decode("ascii", errors="replace").upper().partition(">")
     fields = [source, *rest.split(",")]
     if not colon or not arrow or len(fields) > MAX_ADDRESSES:
         return None
@@ -301,7 +308,7 @@ def packet_of(text: bytes) -> ax25.Packet | None:
 class Heard:
     """A frame as the local outputs take it: its JSON output's ``line``,
     whether it is a LoRa APRS packet, and its AX.25 ``frame`` then, None
-    where AX.25 does not carry it."""
+    where KISS leaves it out."""
 
     line: str
     packet: bool = False
@@ -352,8 +359,8 @@ class LeftOut:
             if not self._count or now_s - self._logged_s < LOG_EVERY_S:
                 return
             count, self._count, self._logged_s = self._count, 0, now_s
-        log.warning("plugin %s: %d LoRa APRS packet%s left out of KISS, which AX.25 does not carry", ID, count,
-                    "" if count == 1 else "s")
+        log.warning("plugin %s: %d LoRa APRS packet%s left out of KISS, sent without a CRC or that AX.25 does not "
+                    "carry", ID, count, "" if count == 1 else "s")
 
 
 _left_out = LeftOut()
@@ -361,7 +368,9 @@ _left_out = LeftOut()
 
 def kiss(frames: Sequence[Heard]) -> bytes:
     """The KISS output's bytes of a block's frames: LoRa APRS's packets,
-    each a data frame, those that AX.25 does not carry left out."""
+    each a data frame, but those that AX.25 does not carry, and those sent
+    without a CRC: its programs take every frame for one whose check
+    passed, and nothing there would tell them otherwise."""
     packets = [frame.frame for frame in frames if frame.packet]
     _left_out.add(packets.count(None))
     return aprs.kiss([frame for frame in packets if frame is not None])
@@ -429,13 +438,14 @@ class LoraDecoder:
         self._listening = previous._listening
         self._stations = previous._stations
         self._nodes = previous._nodes
-        self._devices = previous._devices
+        self._devices, self._keys = previous._devices, previous._keys
         self._raw = previous._raw
 
     def process(self, block: Block) -> Output | None:
         assert block.channel is not None
         self._last_s = block.time_s
-        if isinstance(block.keys, Keys):
+        if isinstance(block.keys, Keys) and block.keys is not self._keys:
+            self._devices.forget_sessions(self._keys.joiners, block.keys.joiners)
             self._keys = block.keys
         begun_s = block.time_s - len(block.samples) / block.rate_hz
         listening = self._listen(block.channel, block.rate_hz * block.rate_scale, begun_s)
@@ -469,7 +479,9 @@ class LoraDecoder:
         spreading: Sequence[int] = SPREADING_FACTORS
         if taken.label == FREE_LABEL and self._free is not None:
             spreading = (self._free[2],)
-        inverted = self._wan and taken.label in (FORMAT_NAMES[LORAWAN], FREE_LABEL)
+        place = taken.frequency_hz, taken.rate_hz / OVERSAMPLING
+        inverted = self._wan and (taken.label in (FORMAT_NAMES[LORAWAN], FREE_LABEL)
+                                  or self._free is not None and self._free[:2] == place)
         key = (taken, rate_hz, spreading, inverted)
         for each, listening in list(self._listening.items()):
             if now_s - listening.last_s > IDLE_S or (each[0] == taken and each != key):
@@ -516,12 +528,12 @@ class LoraDecoder:
             output.messages[-1]["says"] += " (no CRC)"
         name, sender = FORMAT_NAMES[name], told.get("sender")
         if packet is not None:
-            line = packet.tnc2(raw=True)        # APRS's programs read the packet's bytes as they came
+            line = packet.tnc2(raw=True)        # APRS's programs read the information's bytes as they came
         else:
             line = f"{sender}: {told['text']}" if sender else told["text"]
         output.journal.append((now_s, journal_line(frame, heard, name, line)))
         output.frames.append(Heard(json_line(now_s, frame, heard, name, told), packet is not None,
-                                   None if packet is None else _ax25_frame(packet)))
+                                   None if packet is None or frame.crc_passed is None else _ax25_frame(packet)))
 
     # Each reader below puts its format's entities and message in ``output``, and returns what the frame told, for
     # the journal and JSON.
@@ -544,14 +556,14 @@ class LoraDecoder:
 
     def _read_mesh(self, packet: meshtastic.Packet, frame: Frame, heard: dict[str, Any], now_s: float,
                    output: Output) -> dict[str, Any]:
-        default = meshtastic.preset_channel(frame.spreading, frame.bandwidth_hz) if self._mesh_default else None
-        channels = self._keys.channels if default is None else (*self._keys.channels, default)
-        fields, name, says, repeated, encrypted = self._nodes.read(packet, channels, now_s)
+        channels = self._keys.channels
+        if self._mesh_default:
+            channels = *channels, *meshtastic.default_channels(frame.spreading, frame.bandwidth_hz)
+        # The values that the line shows between braces, for an interface to convert, as APRS's.
+        fields, name, says, repeated, encrypted, values = self._nodes.read(packet, channels, now_s)
         number = meshtastic.node_name(packet.sender)
         output.entities[f"{FORMAT_NAMES[MESHTASTIC]} {number}"] = {
             "address": number, **fields, "family": MESHTASTIC, "colour": MESHTASTIC, "shape": MESH_SHAPE, **heard}
-        # The values that the line shows between braces, for an interface to convert, as APRS's.
-        values = {key: fields[key] for key in ("speed_km_h", "altitude_m") if key in fields and f"{{{key}}}" in says}
         if not repeated:
             output.messages.append({"says": says, "sender": name, **values, "format": FORMAT_NAMES[MESHTASTIC], **heard})
         return {"sender": name, "address": number, "encrypted": encrypted, "repeat": repeated,
@@ -569,7 +581,7 @@ class LoraDecoder:
             found = self._devices.read(frame, self._keys.devices, now_s, joiners)
         if isinstance(found, str):
             output.messages.append({"says": found, **told})
-            return {"encrypted": True, "repeat": False, "text": found}
+            return {"sender": None, "address": None, "encrypted": True, "repeat": False, "text": found}
         fields = found.fields
         sender = fields.get("name", "Join request" if isinstance(frame, lorawan.JoinRequest) else fields.get("address"))
         if found.unread is not None:

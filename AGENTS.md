@@ -1387,11 +1387,13 @@ the history under the tag `v0.1.0`.
   (`packet_of`), read by APRS's reader (`aprs.Stations`), its channels'
   receivers carried on by the decoder that new settings make, Meshtastic's
   packets by `meshtastic`, LoRaWAN's frames by `lorawan`, whose inverted
-  chirps are sought while it is ticked, any other
+  chirps are sought while it is ticked, on its channels and the free one,
+  a known one's place included, any other
   frame raw, an entity per channel, settings and sync word; its saved
   journal, a line per frame (`journal_line`), and its local outputs, KISS
   on port 8002 (`KISS_PORT`), LoRa APRS's packets alone as AX.25's
-  (`ax25.packet_frame`), those that it does not carry left out and counted
+  (`ax25.packet_frame`), those that it does not carry and those sent
+  without a CRC left out and counted
   (`LeftOut`), its clients `aprs.KissClient`s, and JSON on port 8439
   (`JSON_PORT`), an object per frame (`json_line`), each frame handed to
   them as a `Heard`; an
@@ -1416,9 +1418,11 @@ the history under the tag `v0.1.0`.
   decoder; `meshtastic`, Meshtastic's packets, its firmware's facts,
   nothing copied: the header in the clear (`packet_of`), a channel's
   hash, AES by `python3-cryptography`, imported when a packet needs it,
-  the default channel's published key (`DEFAULT_KEY`), the one key that
+  the default channel under its preset's name or `CUSTOM`
+  (`default_channels`), its published key (`DEFAULT_KEY`), the one key that
   Radiolack ships, a key as typed (`channel_key`), a small reader of Protocol Buffers (`parse`), a
-  content shown only where it reads whole (`message_of`, `read`), and
+  content shown only where it reads whole (`message_of`, `read`), a text as
+  sent but for what would turn or break its line (`_text`), and
   the nodes, a packet repeated told once (`Nodes`); `lorawan`, LoRaWAN
   1.0's frames, from the LoRa Alliance's TS001-1.0.4 and RP002-1.0.5:
   the header in the clear, its direction's chirps and CRC checked
@@ -1429,14 +1433,18 @@ the history under the tag `v0.1.0`.
   gives its session keys, kept once a frame has passed under them
   (`Told.learned`, the core's `Output.learned`, the engine's
   `learn_lora_key`, through a radio's process too, never from a
-  recording), and the devices, a frame sent again told once (`Devices`);
+  recording), forgotten with an AppKey removed or typed again
+  (`forget_sessions`), and the devices, a frame sent again told once, a
+  counter that goes back said so (`Devices`);
   `lorakeys`, the keys
   that the user types for LoRa (plugins.md, LoRa's keys), held by the
   engine and handed to a plugin that declares `Plugin.keys` with each
   block (`Block.keys`), through a radio's process too: their checks,
   whose errors never repeat what was typed, the one command that adds,
   replaces or removes one, this computer's interfaces' alone, and their
-  names and kinds, all that any interface gets; no `repr`, log line,
+  names and kinds, all that any interface gets, and the entries of the
+  file that do not read, counted and written back as they came
+  (`LoraKeys.left_out`); no `repr`, log line,
   message, argument or environment variable may hold one, which
   `tests/test_lorakeys.py` checks by looking for a made-up key
   everywhere: a new place where a key could go joins that test;
@@ -2176,7 +2184,8 @@ the history under the tag `v0.1.0`.
   MIC computed step by step from RFC 4493 (`wan_frame`,
   `wan_join_request`, `wan_join_accept`, `cmac`, `wan`, `wan_joined`),
   which `tests/test_lorawan.py` reads and the `lora-wan` and
-  `lora-wan-join` devices serve at 868.1 MHz. `tests/test_lora_outputs.py`
+  `lora-wan-join` devices serve at 868.1 MHz; lora-packet's published
+  examples check both there (`PublishedTest`). `tests/test_lora_outputs.py`
   reads its journal's lines and its outputs back.
   `tests/drm_modulator.py` is DRM's test
   transmitter, written apart from the decoder: robustness modes A to D

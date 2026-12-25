@@ -289,7 +289,7 @@ stops Radiolack.
 | `--port PORT` | Listens on this port instead of any free one. |
 | `--remote [PORT]` | Turns remote access on at start, on PORT (default: the port used last, 8443 the first time), and prints the addresses that devices open, the certificate's fingerprint and the access code: see [Without a window](#without-a-window). |
 | `--scan memory`, `--scan sweep`, `--scan signals` | Starts a scan at start without waiting for an interface: the memory scan, the range scan with its saved settings (`sweep`), or the range scan over the current window, stopping to listen (`signals`): see [Without a window](#without-a-window). When it cannot start, Radiolack says why and runs on without it. |
-| `--decode PLUGIN` | Starts a decoder at start without waiting for an interface, `adsb`, which reserves the receiver at 1090 MHz, `aprs`, which decodes its channel at the band plan's APRS frequency, `satellites`, which predicts the satellites' passes, `sstv`, which receives SSTV's images in the VFO's audio, `ism`, which reserves the receiver centred 200 kHz above the ISM sensors' channel at the band plan's frequency, `ais`, which reserves the receiver centred 256 kHz above its channel at the band plan's 162.000 MHz, between AIS 1 and AIS 2, `pagers`, which reserves the receiver centred 256 kHz above its channel at the Frequency set in its settings or given by the band plan and decodes that channel, `meteor`, which holds no receiver and decodes each pass that the schedule gives it after its set, `ft8`, which decodes FT8, FT4 and WSPR on the band plan's dial frequencies within the span or on the VFO, as its Listen setting chooses, and reserves the receiver to follow WSPR's band hopping when its saved settings do, or `lora`, which decodes LoRa APRS on the band plan's frequencies within the span, and the free channel typed in its settings, on the span as it is, neither reserving nor tuning the receiver: see [Decoding](#decoding). Given several times, it starts each one. When one cannot start, Radiolack says why and runs on without it. |
+| `--decode PLUGIN` | Starts a decoder at start without waiting for an interface, `adsb`, which reserves the receiver at 1090 MHz, `aprs`, which decodes its channel at the band plan's APRS frequency, `satellites`, which predicts the satellites' passes, `sstv`, which receives SSTV's images in the VFO's audio, `ism`, which reserves the receiver centred 200 kHz above the ISM sensors' channel at the band plan's frequency, `ais`, which reserves the receiver centred 256 kHz above its channel at the band plan's 162.000 MHz, between AIS 1 and AIS 2, `pagers`, which reserves the receiver centred 256 kHz above its channel at the Frequency set in its settings or given by the band plan and decodes that channel, `meteor`, which holds no receiver and decodes each pass that the schedule gives it after its set, `ft8`, which decodes FT8, FT4 and WSPR on the band plan's dial frequencies within the span or on the VFO, as its Listen setting chooses, and reserves the receiver to follow WSPR's band hopping when its saved settings do, or `lora`, which decodes the formats ticked in its settings, LoRa APRS at first, on the band plan's frequencies within the span, and the free channel typed there, on the span as it is, neither reserving nor tuning the receiver: see [Decoding](#decoding). Given several times, it starts each one. When one cannot start, Radiolack says why and runs on without it. |
 | `--output PLUGIN:FORMAT[:PORT]` | Turns a decoder's local output on at start, and saves it, as ADS-B's Local outputs do: `adsb:beast`, Beast on port 30005, `adsb:avr`, AVR on port 30002, `adsb:sbs`, SBS on port 30003, `aprs:kiss`, APRS's frames as a KISS TNC on port 8001, `ism:json`, the ISM sensors' frames as JSON lines on port 8434, `ais:nmea`, AIS's `!AIVDM` sentences on port 10110, `ais:json`, AIS's messages as JSON lines on port 8435, `pagers:multimonng`, the pagers' pages as multimon-ng's lines on port 8437, `pagers:json`, the pagers' pages as JSON lines on port 8436, `ft8:json`, FT8's, FT4's and WSPR's messages as JSON lines on port 8438, `ft8:wsjtx`, those messages as WSJT-X's network messages sent to port 2237, `lora:kiss`, LoRa APRS's frames as a KISS TNC on port 8002, or `lora:json`, every LoRa frame as JSON lines on port 8439, unless `PORT` or a port saved before says otherwise, served on 127.0.0.1 alone while the decoder runs, which it does not start: see [Decoding](#decoding). Given several times, it turns on each one. When a value is not one, or one cannot be turned on, Radiolack says why and runs on without it. |
 | `--bias-tee` | Turns the antenna power on at start (4.5 V on the antenna socket of an RTL-SDR Blog V3 or V4, or a SoapySDR device's own, once it opens) for the first receiver given or reopened: see [Antenna power](#antenna-power). Off without it; never saved. The simulated band and a SoapySDR device without antenna power ignore it, which Radiolack says. |
 | `--rtl-sdr [DEVICE]` | Reads the RTL-SDR receiver plugged into this computer instead of the sources used last, through an rtl_tcp that Radiolack runs. DEVICE is the receiver's index or serial number (default 0, the first one): see [RTL-SDR receivers](#rtl-sdr-receivers). |
@@ -3212,7 +3212,8 @@ shows by its address, with its frames' counter, port and size,
 "encrypted"; the network's answers show too, and a request to join gives
 the device's identifiers. The frequencies that a network adds, and its
 channels of 500 kHz, go through the free channel, which reads LoRaWAN too
-while it is ticked.
+while it is ticked. A private network's frames, sent with LoRa APRS's sync
+word, 0x12, show raw under Other, even with their device's keys typed.
 
 Under **Keys**, **Add a key…** takes the keys of your own channels and
 devices. **Meshtastic**: a channel's name and key, both as its
@@ -3225,12 +3226,15 @@ hexadecimal, and as text where it is one. Or, under **AppKey**, its
 **DevEUI** and its **AppKey**: Radiolack reads the device from the next
 time that it joins its network, once it has heard its request and the
 network's answer, a few seconds later, and keeps the session's keys until
-the device joins again. A device may go months without joining: switch it
-off and on. In the Americas', Australia's and China's plans the answer
-comes on other frequencies, most often beyond the receiver's span: type
-the session keys there. Once saved, a
-key is never shown again: its name alone stays, to replace or remove it.
-Keys are typed on the computer that runs Radiolack alone, 50 at most;
+the device joins again, or until you remove the AppKey or type it again. A
+device may go months without joining: switch it off and on. In the
+Americas', Australia's and China's plans the answer comes on other
+frequencies, most often beyond the receiver's span: type the session keys
+there. In the line of a device read, "counter back from 57" says that its
+frames' counter, which only goes up, went down: someone sent an old frame
+again, or the device started again. Once saved, a key is never shown again:
+its name alone stays, to replace or remove it. Keys are typed on the
+computer that runs Radiolack alone, 50 at most;
 paired devices see their names, and what they decrypt. They stay in a
 file that only you can read ([Settings and bookmarks](#settings-and-bookmarks)), as they are: whoever
 can read your files can read them.
@@ -3247,7 +3251,8 @@ sender and what it says, or LoRa APRS's packet as TNC2 writes it. Two
 local outputs, off at first, serve this computer's programs: **KISS, LoRa
 APRS alone**, on port 8002, for the programs that read APRS's packets,
 which refuses and counts what they send to transmit, and leaves out the
-call signs that AX.25 cannot carry; and **JSON, every frame**, on port
+packets that AX.25 cannot carry and those sent without a CRC, whose bytes
+nothing proves right; and **JSON, every frame**, on port
 8439, an object a line with the frame's bytes as received (`nc 127.0.0.1
 8439`). What your keys decrypt is in the clear in the journal and in
 JSON: what you save or serve so is yours to protect.
@@ -3447,7 +3452,9 @@ Radiolack keeps its settings and bookmarks in `~/.config/radiolack`
   from ([Decoding](#decoding)).
 - `lora-keys.json` holds the keys typed for LoRa ([Decoding](#decoding)),
   unencrypted: do not share it, nor a backup that holds it, with anyone
-  who should not read your channels.
+  who should not read your channels. A key there that does not read, saved
+  by a later Radiolack or changed by hand, stays there unused, and
+  Radiolack's output says how many at start.
 - `observations.json` holds the channels of the History
   ([Scanners](#scanners)). It reaches the disk at most every 10 minutes, a
   few seconds after a Clear, and when Radiolack stops.

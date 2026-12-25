@@ -1069,6 +1069,7 @@ class PluginHost:
         if not ending.join(ENDING_WAIT_S):
             raise ValueError(f"{plugin.name} has not finished decoding its latest block: "
                              "it starts once that block ends")
+        self._take_learned(ending)
         del self._ending[plugin.id]
 
     def _start(self, plugin: Plugin, recording: RecordingSource | None = None) -> None:
@@ -1134,14 +1135,23 @@ class PluginHost:
         with unreported(self._catalogue[plugin_id].unreported):
             log.warning(message, *values, stacklevel=2)
 
-    def _run_changed(self, plugin_id: str) -> None:
-        """A run's state changed, in its thread: the interfaces learn it, and
-        one stopped by an error sends its latest results."""
-        run = self._runs.get(plugin_id)
-        if run is None or self._closed:
-            return
+    def _take_learned(self, run: PluginRun) -> None:
+        """Have the keys that a run completed kept."""
         while run.learned:      # the decoder's thread appending meanwhile
             self._learned(run.learned.popleft())
+
+    def _run_changed(self, plugin_id: str) -> None:
+        """A run's state changed, in its thread: the interfaces learn it, and
+        one stopped by an error sends its latest results. One that a client
+        stopped gives the keys that its latest block completed, no more."""
+        if self._closed:
+            return
+        if plugin_id in self._ending:
+            self._take_learned(self._ending[plugin_id])
+        run = self._runs.get(plugin_id)
+        if run is None:
+            return
+        self._take_learned(run)
         if not run.active:
             self._release_from(plugin_id)       # a plugin stopped by an error holds nothing
             # Its recording read to its end, its journal is whole.

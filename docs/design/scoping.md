@@ -234,7 +234,8 @@ Out of scope:
 - Opening a receiver to anyone on the internet (a public WebSDR).
 - Driving other radio programs.
 - Decrypting what is encrypted, but in LoRa's plugin with a key that
-  the user types (2026-12-23); never guessing or breaking a key.
+  the user types, or the published one of Meshtastic's default channel
+  while its box is ticked (2026-12-23); never guessing or breaking a key.
 
 Dropped from the current code: the VHF airband explorer and its Gqrx bridge.
 Their migrated history in `data/` stays untouched; it is never written,
