@@ -5840,6 +5840,17 @@ far, each measured on the test modulators' transmissions:
   them pages cut or to another address, as before. Without `END_LEVEL`,
   a fade of 24 dB just where a batch ended let one page in 900 through
   cut.
+- **A tone-only page's address** (PAGERS-07). A codeword at random
+  passes the code once in 62 with a bit corrected, and one that begins
+  with 0 made a page to an address never sent, with nothing else to
+  vouch for it. As the owner decided on 2026-12-25, a page without a
+  message is returned only when its address codeword needed no
+  correction, whatever ends it, the transmission's clean end included; a
+  page with a message is as before. Under bursts of interference (3 to
+  40 ms, 3 dB stronger, three a second, 1,840 s), 10 of the 13 wrong
+  pages go, and 4 of the 217 tone-only pages sent; without bursts, none
+  of 354 at 10, 12 and 15 dB, and 2 of 123 at 8 dB. Beside the voice 30
+  dB stronger, the transmissions that gave three wrong pages give none.
 - **The channel's filter** (PAGERS-15) was 20 kHz wide, its edges as
   gentle as the rate allows, 9.2 kHz (the core's default), so that a
   channel 12.5 kHz away came in. It is 17 kHz wide with edges of 6 kHz
@@ -5869,6 +5880,12 @@ far, each measured on the test modulators' transmissions:
   to 10 kHz off gives a wrong page about once in 2,000, as before.
   Steeper edges, 18 kHz with 4 kHz, gave one in 30 at 2400 bauds,
   tone-only pages to addresses never sent, and were set aside for that.
+- **Processor time on the new channel**: not settled. POCSAG and FLEX
+  together, the filter included, took 14.8% of one core, then 11.8%,
+  over the spike's rule of 10%, on a computer loaded to 4 to 8 by other
+  sessions: neither a pass nor a failure, to be measured again on an
+  idle one. Timed turn by turn, the former filter and the new one cost
+  the same, 8.0% and 8.2% under that load.
 
 On 400 transmissions drawn at random, of both codes, at every rate and
 mode, each cut by one such event or by none, the former code gave 69

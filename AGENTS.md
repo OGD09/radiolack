@@ -1099,7 +1099,8 @@ the history under the tag `v0.1.0`.
   as a transmission at twice a rate comes close to its codeword), each
   batch read and the next codeword found where it should come, each
   codeword corrected of one bit at most, the owner's choice at the
-  spike (`CORRECTIONS`), a page returned only whole, every codeword
+  spike (`CORRECTIONS`), a tone-only page's address codeword of none, a
+  page returned only whole, every codeword
   passing and an address or idle codeword ending it (`Page`), or the
   transmission's clean end after a batch's last codeword, by the
   channel's power (`_Rate.stops`), of
