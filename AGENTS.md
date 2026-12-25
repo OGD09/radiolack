@@ -1128,7 +1128,10 @@ the history under the tag `v0.1.0`.
   correction, bit-reversed, the checksum of the Frame and Block
   Information Words and of each vector (`checksum_ok`), a
   phase's pages from its Block Information Word, addresses and vectors,
-  short and temporary addresses alone (`phase_pages`, `Page`), the
+  short and temporary addresses alone (`phase_pages`, `Page`), a
+  message's own check from TI's SPRA193, a binary one's left unread
+  (`message_ok`), the messages that fail it dropped and counted
+  (`refused`, of `checked`), the
   numeric, short, alphanumeric and binary contents, `Assembler`, a
   message's fragments put back together and a group's message sent to
   the capcodes that short instructions assigned to its temporary
@@ -1575,7 +1578,9 @@ the history under the tag `v0.1.0`.
   plugins that run on other receivers, the order that the tabs keep
   and the tab that a Stop shows, its results' columns, in an order
   whatever entity came first (`tableColumns`), where Seen goes among
-  them (`seenAt`), cells,
+  them (`seenAt`), a text that may be long, the pagers' message, right
+  after its address (`isLongText`), the FLEX messages dropped by their
+  own check, the line under the pagers' head (`droppedLine`), cells,
   order and journal, the table's sections by group
   (`tableSections`), the entities with the names the user gave them and
   what an entity's card shows (`namedEntities`, `nameKey`,

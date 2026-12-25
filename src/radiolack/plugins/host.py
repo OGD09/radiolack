@@ -1444,8 +1444,10 @@ class PluginHost:
             entities, messages, latest = run.results.since(0 if reset else sequence)
             followed[plugin_id] = (run, latest, version)
             images = {"images": run.results.images()} if run.plugin.images else {}
+            count = run.results.dropped
+            dropped = {} if count is None else {"dropped": {"count": count[0], "of": count[1]}}
             subscription.reply({"type": "plugin_results", "id": plugin_id, "reset": reset,
-                                "entities": entities, "messages": messages, **images})
+                                "entities": entities, "messages": messages, **images, **dropped})
 
 
 def _restored_outputs(plugin: Plugin, saved: object) -> dict[str, dict[str, Any]]:

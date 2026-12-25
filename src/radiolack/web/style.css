@@ -793,6 +793,10 @@ table.results + table.results caption { padding-top: 16px; }
 table.results tr.group th { position: static; padding: 6px 10px; background: var(--well); font-size: 11.5px; font-weight: 400; letter-spacing: 0; text-transform: none; }
 table.results td.latest { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 table.results td { padding: 4px 10px; border-bottom: 1px solid var(--line-soft); white-space: nowrap; }
+/* The pagers' message, after its address: on one line, in the place that the other columns leave, its spaces kept. */
+table.results td.long { width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+table.results th.long .sort { min-width: 110px; }
+html.one-view table.results th.long .sort { min-width: 180px; }
 .results-wrap .empty, .journal .empty { padding: 4px 12px; }
 /* A plugin's map above its table, beside it when the pane takes the whole window. */
 #pane-body.with-map, #pane-body.with-switch { display: flex; flex-direction: column; overflow: hidden; }
@@ -973,6 +977,8 @@ html.pane-full:not(.one-view) .images-side-map { flex: 1 1 0; min-height: 200px;
 .map-details div { min-width: 0; }
 .map-details dt { font-size: 11px; color: var(--muted); }
 .map-details dd { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.map-details div.long { grid-column: 1 / -1; }
+.map-details div.long dd { max-height: 12em; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .map-choices { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .map-choices button {
   width: 100%; min-height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 12px;
@@ -988,7 +994,7 @@ table.results tr.picked .pick { color: var(--accent); }
 ol.journal { list-style: none; margin: 0; padding: 4px 0; font-variant-numeric: tabular-nums; }
 ol.journal li { display: flex; gap: 10px; padding: 3px 12px; border-bottom: 1px solid var(--line-soft); }
 ol.journal time { color: var(--muted); flex: none; }
-ol.journal span { min-width: 0; }
+ol.journal span { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* LoRa's format and sender, before what the message says. */
 ol.journal .format { flex: none; color: var(--muted); }
 ol.journal .who { flex: none; font-weight: 600; }

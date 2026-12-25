@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import logging
 import unittest
+from dataclasses import replace
 from unittest import mock
 
 import numpy as np
@@ -283,7 +284,7 @@ class InterruptedTest(unittest.TestCase):
 
     def test_the_vfo_moved_to_another_channel_mixes_no_page(self):
         # A network's channels send their frames at the same time: the first blocks of one's, the others of the
-        # other's, make a message of both that every codeword passes.
+        # other's, make a message of both that every codeword passes, if not its own check.
         text = "A MESSAGE OF THE FIRST CHANNEL, LONG ENOUGH TO FILL FOUR BLOCKS"
         other = "SOMETHING ELSE, TO SOMEBODY ELSE, ON THE NETWORK S OTHER CHANNEL"[:len(text)]
         self.assertEqual(len(text), len(other))
@@ -295,12 +296,15 @@ class InterruptedTest(unittest.TestCase):
         # The VFO moved between the frame's third block and its fourth, a hundred samples later.
         cut = 1_000 + self.FLEX_LEAD + round((0.115 + 2 * 0.16) * CHANNEL_RATE_HZ)
         before, after = blocks(np.concatenate((first[:cut], second[cut:cut + 100]))), second[cut + 100:]
-        mixed = said(heard(before + blocks(after, cut + 100)))
-        self.assertEqual([address for address, _ in mixed], ["1111111", "1111112", "1222223"])
-        self.assertTrue(mixed[1][1].startswith(text[:20]) and mixed[1][1].endswith(other[-20:]), mixed[1])
-        # What had arrived whole from the first channel is kept.
-        found = heard(before + blocks(after, cut + 100, frequency_hz=FREQUENCY_HZ + 25_000.0))
-        self.assertEqual(said(found), [("1111111", "SHORT"), ("1222223", "THE NEXT")])
+        kept = [("1111111", "SHORT"), ("1222223", "THE NEXT")]
+        self.assertEqual(said(heard(before + blocks(after, cut + 100))), kept)
+        with mock.patch.object(flex, "message_ok", return_value=True):
+            mixed = said(heard(before + blocks(after, cut + 100)))
+            self.assertEqual([address for address, _ in mixed], ["1111111", "1111112", "1222223"])
+            self.assertTrue(mixed[1][1].startswith(text[:20]) and mixed[1][1].endswith(other[-20:]), mixed[1])
+            # The channel followed drops it by itself; what had arrived whole from the first one is kept.
+            found = heard(before + blocks(after, cut + 100, frequency_hz=FREQUENCY_HZ + 25_000.0))
+            self.assertEqual(said(found), kept)
 
     def test_a_group_announced_on_another_channel_takes_no_message(self):
         message, frames = flex_modulator.group(np.random.default_rng(12), (1600, 2), 3, 20)
@@ -358,6 +362,38 @@ class InterruptedTest(unittest.TestCase):
                                                                    pagers.READ_AS.key: pagers.ALPHANUMERIC})
                     again.carry(decoder)
                     self.assertEqual(said(heard(given[change:], again)), [(address, text)])
+
+    def test_the_messages_dropped_by_their_own_check_are_counted_since_the_start(self):
+        _, frames = flex_modulator.fragmented(np.random.default_rng(15), (1600, 2), 0, 0)
+        for frame in frames:
+            for entry in frame.phases["A"]:
+                entry.words[0] ^= 1                 # its check, in a codeword that passes
+        given = blocks(self.flex_sky(*frames))
+        decoder = pagers.PagersDecoder(CHANNEL_RATE_HZ, pagers.PLUGIN.defaults())
+        with self.assertNoLogs("radiolack"):
+            self.assertEqual(heard(given, decoder), [])
+            self.assertEqual(decoder.dropped, (1, 1))
+            # Another channel begins the receivers again, and new settings the decoder: the count goes on.
+            moved = [replace(block, frequency_hz=FREQUENCY_HZ + 25_000.0) for block in given]
+            self.assertEqual(heard(moved, decoder), [])
+            again = pagers.PagersDecoder(CHANNEL_RATE_HZ, pagers.PLUGIN.defaults())
+            again.carry(decoder)
+        self.assertEqual(again.dropped, (2, 2))
+
+    def test_the_count_of_the_dropped_is_told_once_there_is_one_and_as_it_changes(self):
+        # HELLO passes, then a frame whose check fails, then HELLO again: nothing is told before a message is dropped.
+        rng = np.random.default_rng(15)
+        _, good = flex_modulator.fragmented(rng, (1600, 2), 0, 0)
+        _, bad = flex_modulator.fragmented(rng, (1600, 2), 0, 0)
+        for frame in bad:
+            for entry in frame.phases["A"]:
+                entry.words[0] ^= 1
+        decoder = pagers.PagersDecoder(CHANNEL_RATE_HZ, pagers.PLUGIN.defaults())
+        told = []
+        for frames in (good, bad, good):
+            outputs = [decoder.process(block) for block in blocks(self.flex_sky(*frames))]
+            told.append([output.dropped for output in outputs if output is not None and output.dropped is not None])
+        self.assertEqual(told, [[], [(1, 2)], [(1, 3)]])
 
     def test_a_page_s_time_is_its_signal_s_whatever_the_blocks(self):
         first = times(blocks(self.pocsag))

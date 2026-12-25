@@ -22,7 +22,7 @@ from radiolack import recordings
 from radiolack.bandplan import PLAN_FORMAT, BandPlan
 from radiolack.demod import FRAME_KIND_AUDIO
 from radiolack.engine import Engine, Subscription
-from radiolack.plugins import ft8plugin
+from radiolack.plugins import core, ft8plugin
 from radiolack.store import SETTINGS_FILE, Store
 from tests import probe_plugins
 from tests.fakes import FAKE_CENTRE_HZ, FAKE_RATE_HZ, FAKE_TONE_BIN, FakeSource, captured_log
@@ -159,6 +159,23 @@ class PluginRadioTest(unittest.IsolatedAsyncioTestCase):
         self.radio.configure_plugin({"id": "probe", "run": False})
         [stopped] = of_type(waiting(follower), "plugin_results")
         self.assertEqual((stopped["reset"], stopped["entities"], stopped["messages"]), (True, [], []))
+
+    async def test_the_messages_dropped_by_their_check_come_with_the_results(self):
+        follower = self.engine.subscribe()
+        self.radio.configure_plugin({"id": "probe", "run": True})
+        self.radio.configure_plugin({"results": ["probe"]}, follower)
+        await asyncio.sleep(INTERVAL_S * 5)
+        for message in of_type(waiting(follower), "plugin_results"):
+            self.assertNotIn("dropped", message)
+        run = self.radio._plugins._runs["probe"]
+        run.results.add(core.Output(dropped=(3, 44)), 1.0)
+        await asyncio.sleep(INTERVAL_S * 5)
+        self.assertEqual(of_type(waiting(follower), "plugin_results")[-1]["dropped"], {"count": 3, "of": 44})
+        # Another client that follows it later has the count at once; the stop takes it away.
+        self.radio.configure_plugin({"results": ["probe"]}, other := self.engine.subscribe())
+        self.assertEqual(of_type(waiting(other), "plugin_results")[-1]["dropped"], {"count": 3, "of": 44})
+        self.radio.configure_plugin({"id": "probe", "run": False})
+        self.assertNotIn("dropped", of_type(waiting(other), "plugin_results")[-1])
 
     def test_the_rows_of_the_image_being_received_that_wait_merge(self):
         client = Subscription({}, frames=4)

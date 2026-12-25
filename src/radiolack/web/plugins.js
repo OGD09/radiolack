@@ -572,6 +572,7 @@ export function nextTab(tabs, key) {
  * @property {PluginEntity[]} entities
  * @property {PluginMessage[]} messages  oldest first
  * @property {import('./stream.js').PluginImage[]} images  newest first, for a plugin that gives images
+ * @property {{count: number, of: number} | null} dropped  the messages that their own check made it drop
  */
 
 /**
@@ -585,9 +586,25 @@ export function nextTab(tabs, key) {
 export function keepResults(kept, results) {
   const before = results.reset ? undefined : kept.get(results.id);
   const messages = (before ? before.messages.concat(results.messages) : results.messages.slice()).slice(-JOURNAL_LIMIT);
-  const now = { entities: results.entities.slice(), messages, images: results.images ? results.images.slice() : [] };
+  const now = { entities: results.entities.slice(), messages, images: results.images ? results.images.slice() : [],
+    dropped: results.dropped };
   kept.set(results.id, now);
   return now;
+}
+
+/**
+ * The line under the pagers' head (plugins.md, FLEX in Pagers): the FLEX
+ * messages dropped because their own check failed, of those checked since
+ * the plugin started, in amber beyond half, as when Radiolack misreads
+ * the check of a network's messages; null while none was dropped.
+ * @param {KeptResults | undefined} kept
+ * @returns {{text: string, warn: boolean} | null}
+ */
+export function droppedLine(kept) {
+  if (!kept?.dropped?.count) return null;
+  const { count, of } = kept.dropped;
+  return { text: `FLEX: ${count} of ${of} message${of === 1 ? '' : 's'} dropped, ${count === 1 ? 'its' : 'their'} `
+    + 'check failed', warn: count * 2 > of };
 }
 
 /**
@@ -650,7 +667,7 @@ const NAMES = /** @type {Record<string, string>} */ ({
 /** Columns first and last whatever order the fields come in. */
 const FIRST = ['callsign', 'name', 'address', 'model', 'identifier', 'channel'];
 const LAST = ['frequency_hz', 'ais_channel', 'level_db', 'level_dbfs', 'frames', 'presses', 'packets', 'messages',
-  // The pagers' message, the widest, after Seen (`AFTER_SEEN`).
+  // FT8 and WSPR's message, after Seen (`AFTER_SEEN`); the pagers' follows its address (`isLongText`).
   'message'];
 /**
  * In a table of groups, the ISM sensors' and AIS's, whose entities of one
@@ -717,18 +734,30 @@ const PLAIN_VALUES = ['category', 'kind', 'by', 'symbol', 'latitude', 'longitude
   // FT8 and WSPR's stations (plugins.md, Where FT8 and WSPR stands).
   'mode', 'band', 'dial_hz', 'locator', 'distance_km', 'bearing_deg', 'snr_db', 'power_dbm', 'decodes'];
 const BATTERY = 'battery';
-/** The columns that come after Seen, the last of a table's keys: the pagers' message, the widest. */
+/** The columns that come after Seen where they are the last of a table's keys: FT8 and WSPR's message. */
 const AFTER_SEEN = ['message'];
 
 /**
- * Where a table's Seen column goes among its keys: before the first that
- * `AFTER_SEEN` names, else after them all.
+ * Where a table's Seen column goes among its keys: before the last where
+ * `AFTER_SEEN` names it, else after them all.
  * @param {string[]} keys  the table's columns, in their order
  * @returns {number}
  */
 export function seenAt(keys) {
-  const index = keys.findIndex((key) => AFTER_SEEN.includes(key));
-  return index < 0 ? keys.length : index;
+  return AFTER_SEEN.includes(keys[keys.length - 1]) ? keys.length - 1 : keys.length;
+}
+
+/**
+ * Whether a field is a text that may be long, among an entity's or a
+ * table's keys: the pagers' message, sent to an address. The table shows
+ * it on one line, cut to the place that the other columns leave, and the
+ * entity's card whole.
+ * @param {string} key
+ * @param {string[]} keys
+ * @returns {boolean}
+ */
+export function isLongText(key, keys) {
+  return key === 'message' && keys.includes('address');
 }
 /**
  * Fields for the map alone, which the table leaves out: the shape and the
@@ -841,13 +870,19 @@ const LOCATOR = 'locator';
  * A plugin's table's columns in their fixed order, whatever entity came
  * first: a table of groups' values, or a table without groups' own, a
  * table of stations that give a locator without their latitude and
- * longitude.
+ * longitude, and the pagers' message right after its address, in sight
+ * whatever the pane's width.
  * @param {{value: string, name: string}[]} groups
  * @param {PluginEntity[]} entities
  * @returns {string[]}
  */
 export function tableColumns(groups, entities) {
   const keys = columns(entities, true, groups.length ? VALUES : PLAIN_VALUES);
+  const long = keys.find((key) => isLongText(key, keys));
+  if (long) {
+    keys.splice(keys.indexOf(long), 1);
+    keys.splice(keys.indexOf('address') + 1, 0, long);
+  }
   // Stations placed by their locator, FT8 and WSPR's: the locator says where, the map and the card the rest.
   if (!keys.includes(LOCATOR)) return keys;
   return keys.filter((key) => key !== 'latitude' && key !== 'longitude');
@@ -919,16 +954,20 @@ export function namedEntities(plugin, entities, names) {
 /**
  * What an entity's card shows: each of its fields, as the table writes
  * them, but its name, which its field gives, and its group, which the
- * table's heading gives, then when it was last seen.
+ * table's heading gives, then when it was last seen, and last a text that
+ * may be long, `long`, the pagers' message, which the card shows whole.
  * @param {PluginEntity} entity
  * @param {number} nowS
  * @param {Units} [units]
- * @returns {{name: string, value: string}[]}
+ * @returns {{name: string, value: string, long?: boolean}[]}
  */
 export function cardDetails(entity, nowS, units = DEFAULT_UNITS) {
   const keys = columns([entity]).filter((key) => key !== 'name' && key !== GROUP_FIELD);
   if (typeof entity.fields[BROADCAST_NAME_FIELD] === 'string') keys.unshift(BROADCAST_NAME_FIELD);
-  return entityDetails(entity, keys, nowS, units);
+  const long = keys.find((key) => isLongText(key, keys));
+  const details = entityDetails(entity, keys.filter((key) => key !== long), nowS, units);
+  return long ? [...details, { name: columnName(long), value: cellText(long, entity.fields[long], units), long: true }]
+    : details;
 }
 
 /**
