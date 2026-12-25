@@ -49,7 +49,11 @@ the discriminator over each symbol at every sample, as ``pocsag`` does,
 seeks the synchronisation at every timing at once, follows the timing
 block after block, keeps a phase's other pages when one's codewords
 fail, checks the checksums that the Recommendation gives the Block
-Information Word and the vectors too (1.4.1), leaves out a page whose
+Information Word and the vectors too (1.4.1), and those that Texas
+Instruments' SPRA193 gives an alphanumeric or secure message's fragment
+(2.4.1, 2.5.1) and a numeric message (2.2.2), whose message is dropped
+whole when its own fails and counted (``Receiver.refused``), a binary
+one's 12 bits (2.3.1) unread, leaves out a page whose
 vector gives its message no word, takes a group's message only in the
 frame that its instructions named, as sixteen temporary addresses serve
 every group, and puts a message's fragments back together before it
@@ -147,6 +151,26 @@ def checksum_ok(information: int) -> bool:
     which an idle block's words, all 0 or all 1, do not."""
     total = sum(information >> shift & 0xF for shift in range(0, 20, 4)) + (information >> 20 & 1)
     return total & 0xF == 0xF
+
+
+def message_ok(vector_type: int, vector: int, words: tuple[int, ...]) -> bool:
+    """A message's own check, from its vector and its 21-bit words, a
+    fragment's by itself: the sum of its words' bits 0 to 7, 8 to 15 and 16
+    to 20, its check's bits taken as 0, complemented, the ten lowest bits
+    of an alphanumeric or secure one's in its first word; a numeric one's
+    shortened to eight bits, whose two highest are added to the six others,
+    its four lowest bits in the vector and two in its first word. True for
+    the other types."""
+    if vector_type in (SECURE, ALPHANUMERIC):
+        sent, first = words[0] & 0x3FF, words[0] & ~0x3FF
+    elif vector_type in NUMERIC_TYPES:
+        sent, first = vector >> 17 & 0xF | (words[0] & 0x3) << 4, words[0] & ~0x3
+    else:
+        return True
+    total = sum((word & 0xFF) + (word >> 8 & 0xFF) + (word >> 16) for word in (first, *words[1:]))
+    if vector_type in NUMERIC_TYPES:
+        return sent == ~((total >> 6 & 0x3) + (total & 0x3F)) & 0x3F
+    return sent == ~total & 0x3FF
 
 
 @dataclass(frozen=True)
@@ -310,6 +334,7 @@ class Assembler:
         self._fragments: dict[tuple[int, int], _Fragments] = {}     # by address and message number
         # By temporary address and frame within the hour, the capcodes assigned and the latest instruction's time.
         self._groups: dict[tuple[int, int], tuple[list[int], float]] = {}
+        self.refused = 0                            # messages dropped by their own check
 
     def pages(self, pages: list[Page]) -> list[Message]:
         """The messages that a frame's ``pages`` complete."""
@@ -366,6 +391,9 @@ class Assembler:
         if kind != "alphanumeric":
             if not capcodes:
                 return None                         # a group's message whose assignment was missed
+            if not message_ok(page.vector_type, page.vector, page.words):
+                self.refused += 1
+                return None
             if kind == "numeric":
                 text = numeric_text(page.words, 10 if page.vector_type == NUMERIC_NUMBERED else 2)
             elif kind == "tone":
@@ -377,6 +405,11 @@ class Assembler:
         continued = bool(header >> 10 & 1)
         number = header >> 11 & 0x3
         key = (page.address, header >> 13 & 0x3F)
+        if not message_ok(page.vector_type, page.vector, page.words):
+            # Once a message: a fragment whose start was missed, or is to a group not assigned, had none to drop.
+            self.refused += (number == 3 and bool(capcodes)) or key in self._fragments
+            self._fragments.pop(key, None)
+            return None
         if number == 3:                             # a first fragment
             self._fragments.pop(key, None)
             if not capcodes:
@@ -463,6 +496,12 @@ class Receiver:
         """The stream's length so far, in seconds, on which its messages'
         times are counted, the samples missing included."""
         return self._count / self.rate_hz
+
+    @property
+    def refused(self) -> int:
+        """Messages dropped so far because their own check failed, their
+        codewords passing."""
+        return self._assembler.refused
 
     def restart(self, missing: int) -> list[Message]:
         """``missing`` samples were lost before the next ones: the messages

@@ -1113,7 +1113,10 @@ the history under the tag `v0.1.0`.
   correction, bit-reversed, the checksum of the Frame and Block
   Information Words and of each vector (`checksum_ok`), a
   phase's pages from its Block Information Word, addresses and vectors,
-  short and temporary addresses alone (`phase_pages`, `Page`), the
+  short and temporary addresses alone (`phase_pages`, `Page`), a
+  message's own check from TI's SPRA193, a binary one's left unread
+  (`message_ok`), the messages that fail it dropped and counted
+  (`refused`), the
   numeric, short, alphanumeric and binary contents, `Assembler`, a
   message's fragments put back together and a group's message sent to
   the capcodes that short instructions assigned to its temporary
