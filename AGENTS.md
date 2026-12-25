@@ -697,7 +697,8 @@ the history under the tag `v0.1.0`.
   decoders told through their `cancel`, a
   block read from a recording marked (`Block.recorded`), its channel's
   recording asked for by the decoder itself (`Output.record`,
-  `PluginRun.record_asked`), the counts of ADS-B, APRS, ISM, AIS and the pagers, its image being received cleared, one that may
+  `PluginRun.record_asked`), the counts of ADS-B, APRS, ISM, AIS and the
+  pagers, whose receivers go on too, its image being received cleared, one that may
   reserve its receiver waiting while it does not
   hold it and its frequency lies outside the span, a channel's filter in its thread, the
   blocks of an input no longer chosen left out, a plugin without input
@@ -1108,19 +1109,23 @@ the history under the tag `v0.1.0`.
   batch read and the next codeword found where it should come, each
   codeword corrected of one bit at most, the owner's choice at the
   spike (`CORRECTIONS`), a page returned only whole, every codeword
-  passing and an address or idle codeword ending it (`Page`);
+  passing and an address or idle codeword ending it (`Page`), of
+  `MESSAGE_WORDS_MAX` codewords at most, and samples lost told by
+  `Receiver.restart`, which gives the pages arrived whole before them;
   `flex`, FLEX's blocks from its spike (plugins.md, FLEX in Pagers),
   which `pagers` reads since FLEX's pull request 3, ported from
   multimon-ng's demod_flex.c, GPL-3.0-or-later, at the commit that its
   docstring names, with the notice that `packaging/copyright` repeats,
   and from ITU-R M.584-2's Annex 2: the codewords through `pocsag`'s
-  correction, bit-reversed, the Frame Information Word's checksum, a
+  correction, bit-reversed, the checksum of the Frame and Block
+  Information Words and of each vector (`checksum_ok`), a
   phase's pages from its Block Information Word, addresses and vectors,
   short and temporary addresses alone (`phase_pages`, `Page`), the
   numeric, short, alphanumeric and binary contents, `Assembler`, a
   message's fragments put back together and a group's message sent to
   the capcodes that short instructions assigned to its temporary
-  address, a message returned only whole (`Message`), and `Receiver`,
+  address in its frame, a message returned only whole (`Message`), and
+  `Receiver`, begun again after samples lost as POCSAG's (`restart`),
   Pagers' channel at 38.4 kS/s, the marker sought at every sample in
   both polarities, the rate words naming 1600 or 3200 symbols a second
   in two or four levels, the symbols summed from the FM discriminator,
@@ -1133,7 +1138,10 @@ the history under the tag `v0.1.0`.
   while none is, or the receiver reserved, its channel then taken
   whatever Listen said, centred `RESERVED_OFFSET_HZ` above it at the first
   of `RESERVED_RATES_HZ` that it takes (`_reservation`), through
-  `pocsag.Receiver` and `flex.Receiver` at once, each page's protocol
+  `pocsag.Receiver` and `flex.Receiver` at once, kept through new
+  settings (`carry`), told of the samples lost, on a recording by its
+  blocks' times, and made again for another channel, further than
+  `MOVED_HZ` (`_follow`), each page's protocol
   and rate, or mode, one field (`protocol`, "POCSAG 1200", "FLEX
   3200/4"), a FLEX message on POCSAG's fields, its capcodes as its
   address, without a function, its type from its vector (`flex_reading`, `flex_says`), an
@@ -1146,7 +1154,7 @@ the history under the tag `v0.1.0`.
   (`shown`); Only these addresses, a text setting of addresses and
   ranges written alike (`address_ranges`, `addresses_text`), the others'
   pages dropped where they are decoded; an entity per address, its
-  latest page and count, kept an hour, named by its address
+  latest page and count, kept an hour, as many as the results keep, named by its address
   (`NAME_KEY_FIELD`), a message per page (`says`), shown as Messages |
   Addresses, the messages first (`journal_name`); its saved journal
   in multimon-ng's lines with the common head (`multimon_line`), and its
@@ -1597,7 +1605,8 @@ the history under the tag `v0.1.0`.
   share, the ISM sensors' once one is placed, where a row's press also
   opens its card, the map's tracks kept for each plugin while its results come,
   the switch of its views, named after its entities, Stations | Journal
-  under APRS's map, Messages | Addresses at the pagers' results' head, the map's foot that asks which entity a finger
+  under APRS's map, Messages | Addresses at the pagers' results' head,
+  each plugin's view kept as chosen in its tab, the map's foot that asks which entity a finger
   meant, and on one view Map | Aircraft, or Map | Stations | Journal,
   and the selected entity's details at the map's foot, Where the map's
   touch screens stand and Where APRS's tab stands; the satellites' tab,
@@ -2127,7 +2136,7 @@ the history under the tag `v0.1.0`.
   from ITU-R M.584-2's Annex 2, TI's SPRA193, McCulley's thesis and US
   patent 6,396,411 apart from the decoder: the check bits from a shift
   register, the words' checksums, the phases' words and interleaving,
-  the synchronisation with the rate words that the port gives
+  an idle block's reversals, the synchronisation with the rate words that the port gives
   (`RATE_WORDS`), the four modes' 2-FSK and 4-FSK of ±4.8 kHz and
   ±1.6 kHz, at a carrier offset up to 2.5 kHz and a clock up to 50 ppm
   off, at a C/N in 12.5 kHz over white noise (`Transmission`, `Scene`),
@@ -2353,8 +2362,9 @@ the history under the tag `v0.1.0`.
   the processor time back to back with POCSAG's receiver on a busy
   channel, the channel's filter from 2.4 MS/s included, the messages
   found at each C/N and mode, the configuration that the rule keeps,
-  and any message returned that was not sent, over an hour of noise
-  alone too; with `--plugin meteor`, Meteor-M's spike (plugins.md,
+  any message returned that was not sent, over an hour of noise
+  alone too, and the pages that POCSAG's receiver returns on the same
+  scenes, which send none; with `--plugin meteor`, Meteor-M's spike (plugins.md,
   Meteor-M's spike), on the LRPT test modulator's passes in the 72k and
   80k modes, at C/N from 2 to 10 dB in 150 kHz, around a pass's highest
   point with its Doppler and the clock 50 ppm off: the processor time of

@@ -13,8 +13,8 @@ block's codewords of each phase sent bit after bit across the eight
 (1.3). FLEX's specification, Motorola's, is not public; the rest is
 ported from multimon-ng's FLEX decoder
 (https://github.com/EliasOenal/multimon-ng, demod_flex.c at commit
-1885e75, 2026-09-27), adapted from GNU Radio's, rewritten for NumPy's
-arrays:
+1885e754688b7190d89250369c2585a7adee9bf4, 2026-09-27), adapted from GNU
+Radio's, rewritten for NumPy's arrays:
 
     Copyright 2004,2006,2010 Free Software Foundation, Inc.
     Copyright (C) 2015 Craig Shelley (craig@microtron.org.uk)
@@ -48,9 +48,19 @@ frame. Where multimon-ng reads every sample in turn, this module sums
 the discriminator over each symbol at every sample, as ``pocsag`` does,
 seeks the synchronisation at every timing at once, follows the timing
 block after block, keeps a phase's other pages when one's codewords
-fail, and puts a message's fragments back together before it returns it,
-whole or not at all (``Assembler``). Long addresses, which multimon-ng
-does not read either, are left out.
+fail, checks the checksums that the Recommendation gives the Block
+Information Word and the vectors too (1.4.1), leaves out a page whose
+vector gives its message no word, takes a group's message only in the
+frame that its instructions named, as sixteen temporary addresses serve
+every group, and puts a message's fragments back together before it
+returns it, whole or not at all (``Assembler``). Long addresses, which
+multimon-ng does not read either, are left out.
+
+The code does not tell samples lost, nor does it fail on an idle block's
+codewords, all 0 or all 1, wherever they are read:
+``Receiver.restart`` tells of samples missing before the next. The frame
+being read ends there, its pages that had arrived whole kept, and the
+next one is found by its synchronisation.
 
 The polarity: the synchronisation's words as multimon-ng compares them
 read a binary 1 at the lower frequency, and the data at the higher, a
@@ -82,7 +92,7 @@ MARKER_FIRST = 16                               # the marker's first bit after t
 FIW_FIRST = 80                                  # the Frame Information Word's first bit
 SYNC_BITS = FIW_FIRST + 32                      # the 1600 bit/s part from the first rate word on
 SYNC2_S = 0.025
-DATA_S = 1.760
+BLOCK_S = 0.160
 BLOCKS = 11
 BLOCK_WORDS = 8
 PHASE_WORDS = BLOCKS * BLOCK_WORDS              # 88
@@ -94,7 +104,6 @@ FRAMES_KEPT = CYCLES * FRAMES_PER_CYCLE         # a frame's number within the ho
 SHORT_ADDRESSES = range(0x008001, 0x1E0001)
 ADDRESS_OFFSET = 0x8000                         # a short address word less this, its capcode
 TEMPORARY_ADDRESSES = range(0x1F7800, 0x1F7810)  # a group's, assigned by a short instruction
-IDLE_WORDS = frozenset({0x000000, 0x1FFFFF})
 NUMERIC = "0123456789 U -]["                    # by value; 0xC, the space, fills
 NUMERIC_FILL = 0xC
 ETX = 0x03
@@ -102,7 +111,8 @@ CORRECTIONS = pocsag.CORRECTIONS                # a codeword's bits corrected, i
 MAX_CORRECTIONS = pocsag.MAX_CORRECTIONS
 SEARCH_CHUNK = 8_192                            # timings searched at a time
 FRAGMENTS_KEPT_S = 240.0                        # a message's fragments wait this long for the next
-FRAGMENTS_MAX = 1_000
+FRAGMENTS_MAX = 1_000                           # the messages that wait for one
+MESSAGE_WORDS_MAX = pocsag.MESSAGE_WORDS_MAX    # a message's, every fragment's together: 6,000 characters
 GROUP_CAPCODES_MAX = 1_000
 GROUPS_KEPT_S = 480.0                           # a group's assignment waits this long for its message
 
@@ -132,8 +142,9 @@ def correct(word: int, most: int = CORRECTIONS) -> tuple[int, int] | None:
 
 
 def checksum_ok(information: int) -> bool:
-    """A Frame Information Word's checksum: its 4-bit groups and its last
-    bit sum to 15."""
+    """The checksum of a Frame Information Word, a Block Information Word
+    or a vector: its 4-bit groups and its last bit sum to 15, modulo 16,
+    which an idle block's words, all 0 or all 1, do not."""
     total = sum(information >> shift & 0xF for shift in range(0, 20, 4)) + (information >> 20 & 1)
     return total & 0xF == 0xF
 
@@ -164,6 +175,11 @@ class Page:
     @property
     def temporary(self) -> bool:
         return self.address in TEMPORARY_ADDRESSES
+
+    @property
+    def hour_frame(self) -> int:
+        """Its frame's number within the hour."""
+        return self.cycle * FRAMES_PER_CYCLE + self.frame
 
 
 @dataclass(frozen=True)
@@ -198,9 +214,11 @@ def phase_pages(words: list[int | None], counts: list[int], time_s: float, baud:
                 phase: str, cycle: int, frame: int) -> list[Page]:
     """The pages that a phase's 88 codewords carry, each codeword's
     information or None where it failed: a page whose address, vector or
-    message codewords failed is left out."""
+    message codewords failed is left out, as is one whose vector fails
+    its checksum, or places its message's words outside their field or
+    gives it none."""
     biw = words[0]
-    if biw is None or biw in IDLE_WORDS:
+    if biw is None or not checksum_ok(biw):
         return []
     vectors = biw >> 10 & 0x3F
     addresses = (biw >> 8 & 0x3) + 1
@@ -211,7 +229,7 @@ def phase_pages(words: list[int | None], counts: list[int], time_s: float, baud:
     for place in range(addresses, vectors):
         address = words[place]
         vector = words[vectors + place - addresses]
-        if address is None or vector is None or address in IDLE_WORDS:
+        if address is None or vector is None or not checksum_ok(vector):
             continue
         if address not in SHORT_ADDRESSES and address not in TEMPORARY_ADDRESSES:
             continue                                # a long address, or another kind
@@ -219,12 +237,10 @@ def phase_pages(words: list[int | None], counts: list[int], time_s: float, baud:
         start = vector >> 7 & 0x7F
         if kind in (SHORT, INSTRUCTION):
             end = start = 0
-        elif kind in NUMERIC_TYPES:
-            end = start + (vector >> 14 & 0x7) + 1
         else:
-            end = start + (vector >> 14 & 0x7F)
-        if start != end and not messages <= start < end <= PHASE_WORDS:
-            continue
+            end = start + ((vector >> 14 & 0x7) + 1 if kind in NUMERIC_TYPES else vector >> 14 & 0x7F)
+            if not messages <= start < end <= PHASE_WORDS:
+                continue
         message = words[start:end]
         if any(word is None for word in message):
             continue
@@ -278,6 +294,7 @@ def binary_text(words: tuple[int, ...]) -> str:
 class _Fragments:
     capcodes: tuple[int, ...]
     texts: list[str]
+    words: int
     corrected: int
     count: int
     last_s: float
@@ -287,27 +304,34 @@ class Assembler:
     """The messages that pages make: an alphanumeric message's fragments
     put back together, a message returned only whole, and a group's
     message returned once, for the capcodes that short instructions
-    assigned to its temporary address."""
+    assigned to its temporary address in its frame."""
 
     def __init__(self) -> None:
-        self._fragments: dict[tuple[int, int], _Fragments] = {}
-        self._groups: dict[int, tuple[list[int], int, float]] = {}   # temporary address: capcodes, frame, time
+        self._fragments: dict[tuple[int, int], _Fragments] = {}     # by address and message number
+        # By temporary address and frame within the hour, the capcodes assigned and the latest instruction's time.
+        self._groups: dict[tuple[int, int], tuple[list[int], float]] = {}
 
     def pages(self, pages: list[Page]) -> list[Message]:
+        """The messages that a frame's ``pages`` complete."""
         messages = []
+        if pages:
+            self._expire(pages[0])
         for page in pages:
-            self._expire(page)
             if page.vector_type == INSTRUCTION:
                 self._assign(page)
                 continue
             capcodes: tuple[int, ...] = (page.capcode,)
             if page.temporary:
-                group = self._groups.pop(page.address, None)
+                group = self._groups.pop((page.address, page.hour_frame), None)
                 capcodes = tuple(group[0]) if group is not None else ()
             message = self._message(page, capcodes)
             if message is not None:
                 messages.append(message)
         return messages
+
+    def forget_fragments(self) -> None:
+        """Drop the messages that wait for a fragment."""
+        self._fragments.clear()
 
     def _assign(self, page: Page) -> None:
         """A short instruction: a temporary address for this capcode,
@@ -317,17 +341,20 @@ class Assembler:
         target = page.vector >> 10 & 0x7F
         temporary = TEMPORARY_ADDRESSES[page.vector >> 17 & 0xF]
         cycle = page.cycle if target > page.frame else (page.cycle + 1) % CYCLES
-        capcodes = self._groups[temporary][0] if temporary in self._groups else []
+        key = temporary, cycle * FRAMES_PER_CYCLE + target
+        capcodes = self._groups[key][0] if key in self._groups else []
         if len(capcodes) < GROUP_CAPCODES_MAX and page.capcode not in capcodes:
             capcodes.append(page.capcode)
-        self._groups[temporary] = (capcodes, cycle * FRAMES_PER_CYCLE + target, page.time_s)
+        self._groups[key] = capcodes, page.time_s
 
     def _expire(self, page: Page) -> None:
-        now = page.cycle * FRAMES_PER_CYCLE + page.frame
-        for temporary, (_, target, since_s) in list(self._groups.items()):
-            behind = (now - target) % FRAMES_KEPT
+        """Drop what ``page``'s frame finds too late: the groups whose
+        message's frame has gone by, and the messages whose next fragment
+        did not come."""
+        for key, (_, since_s) in list(self._groups.items()):
+            behind = (page.hour_frame - key[1]) % FRAMES_KEPT
             if 0 < behind < FRAMES_KEPT // 2 or page.time_s - since_s > GROUPS_KEPT_S:
-                del self._groups[temporary]
+                del self._groups[key]
         for key, waiting in list(self._fragments.items()):
             if page.time_s - waiting.last_s > FRAGMENTS_KEPT_S:
                 del self._fragments[key]
@@ -358,16 +385,20 @@ class Assembler:
             if not continued:
                 return self._whole(page, capcodes, kind, text, page.corrected, 1)
             if len(self._fragments) < FRAGMENTS_MAX:
-                self._fragments[key] = _Fragments(capcodes, [text], page.corrected, 1, page.time_s)
+                self._fragments[key] = _Fragments(capcodes, [text], len(page.words), page.corrected, 1, page.time_s)
             return None
         waiting = self._fragments.get(key)
         if waiting is None or number != (waiting.count - 1) % 3:
             self._fragments.pop(key, None)
             return None                             # its start, or a fragment between, missed
         waiting.texts.append(characters(page.words, False))
+        waiting.words += len(page.words)
         waiting.corrected += page.corrected
         waiting.count += 1
         waiting.last_s = page.time_s
+        if waiting.words > MESSAGE_WORDS_MAX:
+            del self._fragments[key]
+            return None                             # longer than any message: a transmitter that no longer stops
         if continued:
             return None
         del self._fragments[key]
@@ -411,7 +442,8 @@ class Receiver:
         self.corrections = corrections
         self.n = round(rate_hz / SYNC_BAUD)
         self._data_start = SYNC_BITS * self.n + round(SYNC2_S * rate_hz)
-        self._frame_samples = self._data_start + round(DATA_S * rate_hz)
+        self._block_samples = round(BLOCK_S * rate_hz)
+        self._frame_samples = self._data_start + BLOCKS * self._block_samples
         self._keep = 2 * self._frame_samples
         self._steps = np.zeros(0)                   # the discriminator, from ``_base`` on
         self._sums = np.zeros(0)                    # its sums over a 1600 bit/s bit, ending at each sample
@@ -426,12 +458,42 @@ class Receiver:
         self.pages: list[Page] = []                 # every page read, for the measure and the tests
         self.keep_pages = False
 
+    @property
+    def read_s(self) -> float:
+        """The stream's length so far, in seconds, on which its messages'
+        times are counted, the samples missing included."""
+        return self._count / self.rate_hz
+
+    def restart(self, missing: int) -> list[Message]:
+        """``missing`` samples were lost before the next ones: the messages
+        that the blocks arrived of the frame being read complete, then
+        begin again after the loss (module docstring). The groups'
+        instructions are kept, as they name their message's frame, and the
+        messages that wait for a fragment unless a frame or more is
+        missing: the fragments' numbers go round by three, and three gone,
+        which so long a loss may cut, would leave no trace."""
+        messages: list[Message] = []
+        if self._pending is not None:
+            messages = self._read(self._pending, max(0, self._arrived(self._pending)))
+        self._count += missing
+        self._latest = np.complex64(0)
+        self._steps, self._sums = np.zeros(0), np.zeros(0)
+        self._searched = self._count
+        self._pending = None
+        if missing >= self._frame_samples:
+            self._assembler.forget_fragments()
+        return messages
+
     def process(self, samples: np.ndarray) -> list[Message]:
         """The messages that ``samples`` complete, continuing the previous
         ones, in time order."""
         samples = np.asarray(samples, np.complex64)
-        if not len(samples):
-            return []
+        messages: list[Message] = []
+        for start in range(0, len(samples), self._frame_samples):   # within the samples that ``_extend`` keeps
+            messages += self._chunk(samples[start:start + self._frame_samples])
+        return messages
+
+    def _chunk(self, samples: np.ndarray) -> list[Message]:
         previous = np.concatenate(([self._latest], samples[:-1]))
         self._latest = samples[-1]
         self._extend(np.angle(samples * np.conj(previous)).astype(np.float64))
@@ -537,15 +599,31 @@ class Receiver:
         has not."""
         frame = self._pending
         assert frame is not None
-        n = round(self.rate_hz / frame.baud)
-        symbols = round(frame.baud * DATA_S)
-        start = frame.sync - self.n + 1 + self._data_start
-        if start + (symbols + 1) * n > self._count:
+        if self._arrived(frame) < BLOCKS:
             return False
         self._pending = None
+        messages += self._read(frame, BLOCKS)
+        return True
+
+    def _arrived(self, frame: _Frame) -> int:
+        """How many of the frame's blocks have arrived, with a symbol after
+        them, within which their timing may move; below 0 before its
+        data."""
+        n = round(self.rate_hz / frame.baud)
+        return (self._count - n - self._data(frame)) // self._block_samples
+
+    def _data(self, frame: _Frame) -> int:
+        """The frame's first data sample."""
+        return frame.sync - self.n + 1 + self._data_start
+
+    def _read(self, frame: _Frame, blocks: int) -> list[Message]:
+        """The messages that the frame's first ``blocks`` blocks
+        complete."""
+        n = round(self.rate_hz / frame.baud)
+        start = self._data(frame)
         if start - n < self._base:
-            return True
-        soft = self._symbols(start, n, symbols, frame)
+            return []
+        soft = self._symbols(start, n, blocks, frame)
         time_s = (frame.sync - self.n + 1) / self.rate_hz
         pages: list[Page] = []
         for phase, stream in self._phases(soft, frame).items():
@@ -553,20 +631,20 @@ class Receiver:
             pages += phase_pages(words, counts, time_s, frame.baud, frame.levels, phase, frame.cycle, frame.frame)
         if self.keep_pages:
             self.pages += pages
-        messages += self._assembler.pages(pages)
-        return True
+        return self._assembler.pages(pages)
 
-    def _symbols(self, start: int, n: int, count: int, frame: _Frame) -> np.ndarray:
+    def _symbols(self, start: int, n: int, blocks: int, frame: _Frame) -> np.ndarray:
         """Each symbol's sum over its samples, less the carrier's offset,
-        in units of the outer level, the timing followed block after
-        block within a sample on either side."""
-        steps = self._steps[start - n - self._base:start + (count + 1) * n - self._base] - frame.offset
+        in units of the outer level, in the first ``blocks`` blocks, the
+        timing followed block after block within a sample on either
+        side."""
+        per_block = self._block_samples // n
+        steps = self._steps[start - n - self._base:start + (blocks * per_block + 1) * n - self._base] - frame.offset
         totals = np.concatenate(([0.0], np.cumsum(steps)))
         sums = totals[n:] - totals[:-n]             # sums[k] starts at sample start - n + k
-        per_block = count // BLOCKS
-        out = np.empty(count)
+        out = np.empty(blocks * per_block)
         shift = 0
-        for block in range(BLOCKS):
+        for block in range(blocks):
             best: tuple[float, int, np.ndarray] | None = None
             for trial in (shift - 1, shift, shift + 1):
                 if not -n < trial < n:
@@ -599,9 +677,10 @@ class Receiver:
         return {phase: phases[phase] for phase in PHASES if phase in phases}
 
     def _words(self, stream: np.ndarray) -> tuple[list[int | None], list[int]]:
-        """A phase's 88 codewords from its bits, each one's information or
-        None where it fails, and the bits corrected."""
-        bits = stream[:PHASE_WORDS * 32].astype(np.uint64).reshape(BLOCKS, 32, BLOCK_WORDS)
+        """A phase's 88 codewords from its blocks' bits, each one's
+        information or None where it fails, or is of a block not given, and
+        the bits corrected."""
+        bits = stream.astype(np.uint64).reshape(-1, 32, BLOCK_WORDS)
         received = (bits.transpose(0, 2, 1) << np.arange(32, dtype=np.uint64)).sum(axis=2).reshape(-1)
         words: list[int | None] = []
         counts = []
@@ -609,4 +688,5 @@ class Receiver:
             corrected = correct(int(word), self.corrections)
             words.append(None if corrected is None else corrected[0] & 0x1FFFFF)
             counts.append(0 if corrected is None else corrected[1])
-        return words, counts
+        absent = PHASE_WORDS - len(words)
+        return words + [None] * absent, counts + [0] * absent
