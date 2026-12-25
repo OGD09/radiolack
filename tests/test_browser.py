@@ -5207,6 +5207,7 @@ class BrowserTest(unittest.TestCase):
                 line = page.locator('#decode-list li[data-plugin="ft8"]')
                 line.get_by_role("switch", name="Run FT8, FT4 and WSPR").click()
                 line.get_by_role("button", name="On a recording…").click()
+                expect(line).to_contain_text("I/Q recordings that FT8, FT4 and WSPR can decode")
                 rows = line.locator(".start-recordings li")
                 expect(rows).to_have_count(1)
                 expect(rows).to_contain_text(f"24 kS/s {DOT} 0:{seconds}")

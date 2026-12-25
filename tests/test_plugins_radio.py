@@ -1185,6 +1185,24 @@ class Ft8HoppingTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((hop["band"], hop["next"], hop["skipped"], hop["reserve_why"]), ("10 m", None, None, None))
         self.assertEqual(self.ft8()["input"], "channels")
 
+    async def test_reserved_its_hopping_or_last_band_is_not_unticked_before_the_receiver_is_released(self):
+        alone = {setting.key: setting.key == "hop_10m" for setting in ft8plugin.BAND_SETTINGS}
+        self.radio.configure_plugin({"id": "ft8", "reserve": True, "settings": {"hopping": True, **alone}})
+        centre_hz = self.source.centre_hz
+        for unticked in ({"hopping": False}, {"hop_10m": False}):
+            with self.assertRaisesRegex(ValueError, "^the receiver is reserved for FT8, FT4 and WSPR's band hopping: "
+                                                    "release it first$"):
+                self.radio.configure_plugin({"id": "ft8", "settings": unticked})
+        settings = self.ft8()["settings"]
+        self.assertEqual((settings["hopping"], settings["hop_10m"]), (True, True))
+        self.assertEqual((self.radio.plugins_state()["holder"], self.source.centre_hz), ("ft8", centre_hz))
+        # Released, by the same change or before it, both are the user's.
+        self.radio.configure_plugin({"id": "ft8", "reserve": False, "settings": {"hopping": False}})
+        self.radio.configure_plugin({"id": "ft8", "settings": {"hop_10m": False}})
+        settings = self.ft8()["settings"]
+        self.assertEqual((settings["hopping"], settings["hop_10m"]), (False, False))
+        self.assertIsNone(self.radio.plugins_state()["holder"])
+
 
 class PluginSettingsTest(unittest.IsolatedAsyncioTestCase):
     """Each radio saves its plugins' settings, and starts from them."""

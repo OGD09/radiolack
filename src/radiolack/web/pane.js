@@ -1457,8 +1457,9 @@ export class PluginsPane {
       + 'the receiver left as it is.'));
     if (!listed) return [row];
     const at = held.frequencyHz === null ? null : `${formatFrequency(held.frequencyHz)} MHz`;
+    const title = `I/Q recordings that ${at ? `hold ${at}` : `${entry.name} can decode`}`;
     const list = el('ul', 'start-recordings');
-    list.setAttribute('aria-label', at ? `I/Q recordings that hold ${at}` : `I/Q recordings that ${entry.name} decodes`);
+    list.setAttribute('aria-label', title);
     for (const file of held.files) {
       const { when, what } = recordingRow(file);
       const item = el('li');
@@ -1472,8 +1473,7 @@ export class PluginsPane {
       item.append(text, decode);
       list.append(item);
     }
-    const nodes = [row, el('p', 'start-recordings-head', at ? `I/Q recordings that hold ${at}`
-      : `I/Q recordings that ${entry.name} decodes`), list];
+    const nodes = [row, el('p', 'start-recordings-head', title), list];
     if (held.others) {
       nodes.push(el('p', 'note', `${held.others} other I/Q recording${held.others === 1 ? '' : 's'} `
         + `${held.others === 1 ? 'does' : 'do'} not hold ${at ?? 'what it decodes'}.`));

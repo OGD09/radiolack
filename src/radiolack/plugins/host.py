@@ -431,12 +431,16 @@ class PluginHost:
         """The receiver that ``plugin`` holds moved where ``after`` tunes
         it, when that differs from ``before``; raises ValueError, saying
         why, changing nothing, when the receiver refuses or ``after``
-        gives it nowhere while ``before`` did. A reservation that follows
+        gives it nowhere while ``before`` did, a plugin that hops then
+        naming the release that it takes. A reservation that follows
         the band plan's frequencies is compared with where the receiver
         was tuned: the plan may have changed since."""
         was = self._held_where if plugin.reserve_planned is not None else self._where(plugin, before)
         will = self._where(plugin, after)
         if will is None and was is not None:
+            if plugin.hops is not None:
+                # Its own reason says how to reserve, the opposite of what turned the hopping off.
+                raise ValueError(f"the receiver is reserved for {plugin.name}'s band hopping: release it first")
             self.reservation(plugin, after)     # raises, saying why
         if will is not None and will != was:
             self._tune(plugin, after)
