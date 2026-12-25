@@ -5868,6 +5868,14 @@ far, each measured on the test modulators' transmissions:
   38.4 kS/s to 38.4 kS/s: its input comes at 38.2653 kS/s". It now says
   what to change (`core.rate_waits`): "its channel needs 38.4 kS/s:
   choose another sample rate than 2.34568 MS/s".
+- **The addresses left out** (PAGERS-12). `flex.phase_pages` reads
+  FLEX's short addresses, and the temporary ones of its groups, alone:
+  not the long addresses, of two words, nor the network and information
+  service ones (ITU-R M.584-2, Annex 2, 1.4.2.3), as multimon-ng for the
+  long ones. A message to one of them goes without a word, neither shown
+  nor counted, on a channel that is plainly active. The owner chose on
+  2026-12-25 to say so in README.md rather than to decode them, as no
+  real signal is at hand to check their decoding on.
 - **Long messages** (PAGERS-11), on the same mock-ups. A line of a
   journal keeps its spaces and cuts a word too long for it, every
   plugin's: a long page went out of the pane. In Addresses, the message
