@@ -534,6 +534,34 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(saved), 1)
         self.assertEqual(saved[0].read_bytes(), base64.b64decode(sent["data"]))
 
+    async def test_an_image_s_file_crosses_from_its_process_in_parts(self):
+        self.engine.close()
+        self.engine = self.started(plugins=("tests.probe_plugins:IMAGING",))
+        radio, subscription = await self.shown({"kind": "synthetic"})
+        radio.configure_plugin({"id": "probe_imaging", "run": True}, subscription)
+        radio.configure_plugin({"results": ["probe_imaging"]}, subscription)
+        results = await message_where(subscription, lambda message: isinstance(message, dict)
+                                      and message.get("type") == "plugin_results" and bool(message.get("images")))
+        image = results["images"][0]
+        where = radio.id, "probe_imaging", image["number"], "image"
+        radio.configure_plugin({"id": "probe_imaging", "image": image["number"]}, subscription)
+        parts = await asyncio.gather(*(self.engine.plugin_image(*where, offset, 20)
+                                       for offset in range(0, image["bytes"], 20)))
+        sent = await message_where(subscription, state("plugin_image"))
+        self.assertEqual({part[:2] for part in parts}, {(image["bytes"], image["started_s"])})
+        self.assertEqual(b"".join(part.data for part in parts), base64.b64decode(sent["data"]))
+        self.assertIsNone(await self.engine.plugin_image(radio.id, "probe_imaging", 1000, "image", 0, 20))
+        # Its process ending while a part is awaited: none, without waiting for it.
+        os.kill(radio._process.pid, signal.SIGSTOP)
+        asked = asyncio.ensure_future(self.engine.plugin_image(*where, 0, 20))
+        await asyncio.sleep(0)
+        self.assertEqual(len(radio._parts), 1)
+        with captured_log():
+            radio._process.kill()
+            self.assertIsNone(await asyncio.wait_for(asked, 5))
+            self.assertIsNone(await self.engine.plugin_image(*where, 0, 20))
+        self.assertEqual(radio._parts, {})
+
     @needs_sgp4
     async def test_meteor_m_records_the_fake_pass_on_its_reserved_receiver(self):
         # Reserved by hand for the pass under way: the receiver 256 kHz above 137.900 MHz at 1.024 MS/s, the

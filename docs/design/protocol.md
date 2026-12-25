@@ -1552,7 +1552,7 @@ preferences apart from this computer's.
     | `reset` | True when these results replace those the interface kept: in the first message after it follows the plugin, after the plugin starts again, and as the plugin stops, with no entity and no message. False when they add to them. |
     | `entities` | Every entity that the plugin keeps: its `key`, the plugin's own; `first_s` and `last_s`, when the samples that first and last told of it were read, in seconds since 1970; `news`, how many blocks told of it; `fields`, the latest value of each of its fields, the plugin's own; a field may leave, as an aircraft's position once stale, and is then missing from the next results. An entity leaves once the plugin has had no news of it for its time, a minute unless the plugin sets another, or as soon as the plugin says it is gone (an APRS object killed): it is then missing from the next results. |
     | `messages` | With `reset`, every message the plugin keeps, its latest thousand unless it sets another limit; otherwise those that came since the previous results. Each has its `sequence`, which grows by one from the plugin's start, `time_s`, when its samples were read, and its `fields`, the plugin's own: a text `says`, when it sends one, is the journal's line, where a field's key between braces that the message carries as a number, such as `{speed_km_h}` beside `"speed_km_h": 77.8`, shows that value in the units the interface chooses, as the table converts it (protocol 8; other braces show as they are), and a text `frame`, the frame as its standard format writes it, such as APRS's TNC2, shows under it. APRS's message from one station to another carries `reply`, its sender, such as `"QX0AA-9"`, the station that the journal's Reply, greyed, would answer, and so does FT8's CQ from a standard call sign, such as `"Q1ABC"` (FT8 and WSPR's pull request 8a); no other line does. |
-    | `images` | For a plugin whose hello's `images` is above 0 alone (protocol 9), in every message: the images that ended that it keeps, its latest `images` at most, the newest first, each with its `number`, which grows by one from the plugin's start, `started_s`, when its first row's samples were read, its `label`, such as SSTV's mode, its `width` and `height` in pixels, its `fields`, the plugin's own, which may change after it ended, as SSTV's FSK ID heard after its image, the size in `bytes` of its PNG file, which the `plugin` message's `image` gives, and whether it was `saved` into the recordings folder. SSTV's fields: `mode`, `found` (`VIS` or `sync`), `rows`, the rows received, `lines`, the mode's lines, and `line`, those received, `complete`, `tuning_hz` and `clock_error`, the tuning's and the clock's errors that the decoder corrected, `fsk_id`, the call sign of its FSK ID or null, `muted_s`, the seconds of silent audio within its lines, which NFM's squelch cuts, `lost_s`, those of the audio that was lost within them, heard as silence too (2026-12-24, without a new version), and `frequency_hz` and `vfo_mode`, the VFO's as it ended. An image seen several ways, such as a Meteor-M pass's colour composite and channels, also lists its `views`, their names, small letters and digits, 16 at most, the one that `width`, `height` and `bytes` describe first, such as `["colour", "ch1", "ch2"]`, and `views_bytes`, each one's PNG size in the same order; an image of one view has neither (2026-12-19, without a new version). Meteor-M's fields: `satellite`, `frequency_hz`, `recorded_s`, the pass's seconds recorded, `mode`, `72k` or `80k`, `coded`, whether the differential coding was undone, `frames` and `frames_failed`, the frames corrected and those that Reed-Solomon could not, `channels`, the numbers of the channels sent, `lines` and `lines_lost`, `complete`, whether no line was lost nor any packet left out, and `elevation_deg`, the pass's highest elevation, or null, and `placed`, whether the pass was placed on the Earth, with `northbound`, or `unplaced`, why not. An image that a plugin draws lines over, such as a Meteor-M pass's coastlines and borders, also gives `overlay_bytes`, the size of the lines' PNG file, grey, the lines white over black, of the image's size, which the view `overlay` gives; 0 or absent without lines, and no image names a view `overlay` (2026-12-20, without a new version). Images are at most 8192 pixels a side, and the images that a plugin keeps weigh 256 MiB at most, the oldest leaving first. Kept in memory alone, and emptied as the plugin stops. |
+    | `images` | For a plugin whose hello's `images` is above 0 alone (protocol 9), in every message: the images that ended that it keeps, its latest `images` at most, the newest first, each with its `number`, which grows by one from the plugin's start, `started_s`, when its first row's samples were read, its `label`, such as SSTV's mode, its `width` and `height` in pixels, its `fields`, the plugin's own, which may change after it ended, as SSTV's FSK ID heard after its image, the size in `bytes` of its PNG file, which the `plugin` message's `image` gives, and whether it was `saved` into the recordings folder. SSTV's fields: `mode`, `found` (`VIS` or `sync`), `rows`, the rows received, `lines`, the mode's lines, and `line`, those received, `complete`, `tuning_hz` and `clock_error`, the tuning's and the clock's errors that the decoder corrected, `fsk_id`, the call sign of its FSK ID or null, `muted_s`, the seconds of silent audio within its lines, which NFM's squelch cuts, `lost_s`, those of the audio that was lost within them, heard as silence too (2026-12-24, without a new version), and `frequency_hz` and `vfo_mode`, the VFO's as it ended. An image seen several ways, such as a Meteor-M pass's colour composite and channels, also lists its `views`, their names, small letters and digits, 16 at most, the one that `width`, `height` and `bytes` describe first, such as `["colour", "ch1", "ch2"]`, and `views_bytes`, each one's PNG size in the same order; an image of one view has neither (2026-12-19, without a new version). Meteor-M's fields: `satellite`, `frequency_hz`, `recorded_s`, the pass's seconds recorded, `mode`, `72k` or `80k`, `coded`, whether the differential coding was undone, `frames` and `frames_failed`, the frames corrected and those that Reed-Solomon could not, `channels`, the numbers of the channels sent, `lines` and `lines_lost`, `complete`, whether no line was lost nor any packet left out, and `elevation_deg`, the pass's highest elevation, or null, and `placed`, whether the pass was placed on the Earth, with `northbound`, or `unplaced`, why not. An image that a plugin draws lines over, such as a Meteor-M pass's coastlines and borders, also gives `overlay_bytes`, the size of the lines' PNG file, grey, the lines white over black, of the image's size, which the view `overlay` gives; 0 or absent without lines, and no image names a view `overlay` (2026-12-20, without a new version). An image larger than 384 pixels on its longest side also gives `thumbnail_bytes`, the size of its thumbnail's PNG file, its first view averaged down to that side, and one placed on the Earth, `mesh`, true (2026-12-25, without a new version): no image names a view `image`, `thumbnail` or `mesh`. Images are at most 8192 pixels a side, and the images that a plugin keeps weigh 256 MiB at most, the oldest leaving first. Kept in memory alone, and emptied as the plugin stops. |
     | `dropped` | Only from a plugin that dropped messages because their own check failed, the pagers' FLEX ones, then in every message until it stops: their `count` since it started and `of`, those checked, whole numbers. An engine older than the field (2026-12-25) does not send it. |
 
     A plugin keeps 5,000 entities at most: beyond them, those without
@@ -1608,8 +1608,14 @@ preferences apart from this computer's.
 
     `data` is the image's PNG file in base64, RGB or grey, 8 bits a
     colour, as saving writes it; `view`, present when asked for, names
-    the view that it holds. An image placed on the Earth, a Meteor-M
-    pass, gives with its first view alone its `mesh`: `rows` and
+    the view that it holds. A message goes out whole before the next one:
+    a 12-minute pass, 27 MB of base64, holds up all that follows it, the
+    sound included, 27 s at 1 MB/s, so that an interface takes the files
+    by HTTP instead (`GET /plugin-images/...`,
+    [From the interface](#from-the-interface)) from an engine whose
+    images may give `thumbnail_bytes`. An image placed on the Earth, a
+    Meteor-M pass, gives with its first view, or alone, without `data`,
+    for the view `mesh`, its `mesh`: `rows` and
     `columns`, pixel coordinates, each growing from the image's first
     to its last, and `latitude` and `longitude`, in degrees, one a
     point, row after row, null where the point shows no ground, 4,096
@@ -2101,6 +2107,25 @@ never fetched for it, and 405 for `HEAD`. One
 map's choice keeps the tiles of the others' backgrounds served. Remote access answers paired
 devices alone: 403 for the others.
 
+The plugins' images are fetched by HTTP too, on the loopback server and
+on remote access's: `GET /plugin-images/<radio>/<plugin>/<number>/<view>`
+answers a PNG file of the image `number` that the plugin of the radio
+`radio` keeps, `view` being `image`, its first view whatever its name,
+another of its `views`, `overlay` or `thumbnail`, as `image/png`, with
+`Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. It
+answers 404, saying nothing more, for a radio, a plugin, an image or a
+view that there is not, 403 when another site's page asks for it
+(`Sec-Fetch-Site` neither `same-origin` nor `none`) and 405 for `HEAD`.
+The engine sends the file part by part from the only copy that it keeps:
+two images at once to one device, or to this computer, six at once in all,
+and eight more of a device's may wait for their turn, the next answered
+503. To a device it sends little ahead of what the device acknowledged,
+so that the stream's sound goes on over a slow link. The file ends short,
+its connection closed, when the image leaves meanwhile, when the client
+takes nothing for 20 s, or when remote access turns off or the device is
+forgotten; an interface that closes the connection ends it at once.
+Remote access answers paired devices alone: 403 for the others.
+
 A `scanner` message changes the signal detection, the memory scan or the
 range scan (the sweep), the same for every interface:
 
@@ -2475,7 +2500,9 @@ it: the engine refuses it from a remote device ("a plugin's local
 outputs are changed on this computer alone"), changing nothing.
 `image`, alone with `id`, asks for one of the images that the plugin's
 results list, by its `number`, with `view`, one of the image's `views`,
-or `overlay`, its lines, for an image whose `overlay_bytes` is above 0,
+`overlay`, its lines, for an image whose `overlay_bytes` is above 0,
+`thumbnail`, for one whose `thumbnail_bytes` is, `mesh`, its mesh alone,
+for one whose `mesh` is true, `image`, the first,
 or the first when absent, which comes to this interface alone, as
 the `plugin_image` message, above; `save`, alone with `id`, saves one
 into the recordings folder as a PNG file named after its start, the
@@ -2684,6 +2711,7 @@ and `Referrer-Policy: no-referrer`.
 | `GET /stream` | The stream, to a paired device. |
 | `GET /recordings/<file>` | A recording, or an I/Q recording's metadata, to a paired device, as on the loopback server ([From the interface](#from-the-interface)); 403 to any other. |
 | `GET /tiles/<key>/<z>/<x>/<y>` | A map tile, to a paired device, as on the loopback server ([From the interface](#from-the-interface)); 403 to any other. |
+| `GET /plugin-images/<radio>/<plugin>/<number>/<view>` | A plugin's image's PNG file, to a paired device, as on the loopback server ([From the interface](#from-the-interface)); 403 to any other. |
 
 A device is paired while it sends the `__Host-radiolack` cookie that the
 right code gave it. The engine keeps only the cookie's SHA-256, forgets a
@@ -2962,7 +2990,13 @@ and later.
   On 2026-12-25, a plugin's results' `dropped`, without a new version
   either: an older interface ignores it. The same day, a plugin's
   `settings` stay the user's while it decodes a recording on its own
-  channel, which its `input` gives.
+  channel, which its `input` gives. The same day, the plugins' images by
+  HTTP (plugins.md, Meteor-M's images over a slow link), without a new
+  version either: `GET /plugin-images/...`, the results' images'
+  `thumbnail_bytes` and `mesh`, and the views `image`, `thumbnail` and
+  `mesh`. An older interface ignores the fields and asks for the files
+  through the stream, which still gives them; an older engine gives no
+  such field, and an interface then asks it through the stream.
 - 8 (2026-12-06): a field's key between braces in a plugin's message's
   `says`, such as `{speed_km_h}`, which the message carries as a number
   beside it and which the interface shows in the units it chooses, as

@@ -618,6 +618,14 @@ async def _run(fd: int) -> int:
                 client = clients.get(int(header["client"]))
                 if client is not None:
                     (radio.set_audio if op == "audio" else radio.set_fine)(client, bool(header["on"]))
+            elif op == "image":
+                part = await radio.plugin_image(header["id"], header["number"], header["view"], header["offset"],
+                                                header["length"])
+                answer = {"op": "image", "asked": header["asked"]}
+                if part is None:
+                    channel.post(answer)
+                else:
+                    channel.post({**answer, "size": part.size, "started_s": part.started_s}, part.data)
             elif op == "call":
                 _call(radio, engine, clients, header, channel)
             else:

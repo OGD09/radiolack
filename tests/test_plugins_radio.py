@@ -1373,6 +1373,8 @@ class ImageTest(RecordingCase):
         self.assertEqual((sent["view"], base64.b64decode(sent["data"])), ("", data))
         for changes, refusal in (({"id": "probe_imaging", "image": 1, "view": "ch1"},
                                   "^that image of Imaging probe has no such view$"),
+                                 ({"id": "probe_imaging", "image": 1, "view": "mesh"},
+                                  "^that image of Imaging probe has no such view$"),
                                  ({"id": "probe_imaging", "save": 1, "view": "ch1"},
                                   "^a view is named by its name, for an image asked for$"),
                                  ({"id": "probe_imaging", "image": 1, "view": 1},
@@ -1435,6 +1437,18 @@ class ImageTest(RecordingCase):
         radio.configure_plugin({"id": "probe_imaging", "image": image["number"]}, follower)
         first = await self.message_of(follower, "plugin_image")
         self.assertEqual(first["mesh"], probe_plugins.MESH)
+        # Or alone, for an interface that takes the file over HTTP, part by part.
+        radio.configure_plugin({"id": "probe_imaging", "image": image["number"], "view": "mesh"}, follower)
+        alone = await self.message_of(follower, "plugin_image")
+        self.assertEqual(alone, {"type": "plugin_image", "id": "probe_imaging", "number": image["number"],
+                                 "view": "mesh", "mesh": probe_plugins.MESH})
+        part = await engine.plugin_image(radio.id, "probe_imaging", image["number"], "image", 0, 8)
+        self.assertEqual(part, (image["bytes"], image["started_s"], base64.b64decode(first["data"])[:8]))
+        for where in ((radio.id + 1, "probe_imaging", image["number"], "image"), (radio.id, "probe", 1, "image"),
+                      (radio.id, "nothing", 1, "image"), (radio.id, "probe_imaging", 1000, "image"),
+                      (radio.id, "probe_imaging", image["number"], "ch1")):
+            with self.subTest(where=where):
+                self.assertIsNone(await engine.plugin_image(*where, 0, 8))
         width, rows = probe_plugins.IMAGE_WIDTH, probe_plugins.IMAGE_ROWS
         self.assertEqual(png_pixels(data, colour=0), (width, rows, bytes([255]) * width + bytes(width * (rows - 1))))
         radio.configure_plugin({"id": "probe_imaging", "save": image["number"]}, follower)

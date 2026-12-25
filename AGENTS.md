@@ -41,7 +41,11 @@ the history under the tag `v0.1.0`.
   `server` (aiohttp on 127.0.0.1,
   own event loop in a background thread; interface files, read once at
   start, the `/stream` WebSocket, the recordings' downloads
-  (`/recordings/<file>`) and the maps' tiles (`/tiles/<key>/<z>/<x>/<y>`),
+  (`/recordings/<file>`), the maps' tiles (`/tiles/<key>/<z>/<x>/<y>`)
+  and the plugins' images
+  (`/plugin-images/<radio>/<plugin>/<number>/<view>`), part by part, few
+  at once (`_ImageDownloads`) and to a device little ahead of what it
+  acknowledged (`_limit_ahead`), so that none holds up its sound,
   on both listeners; starts the scan given at start;
   remote access's HTTPS listener, a second application with a runner of
   its own, in the same loop, which follows the computer's addresses while
@@ -180,7 +184,8 @@ the history under the tag `v0.1.0`.
   share, sent again when they change, and sends back its states, frames,
   refusals, settings, kept scan, observations and log records, each with
   whether the problem reports leave it out, written by its event loop
-  alone, whatever thread logs; a call that fails is answered and logged,
+  alone, whatever thread logs, and the parts of its plugins' images that
+  the server asks for (`plugin_image`), one at a time each; a call that fails is answered and logged,
   never ending it; framed
   JSON headers with binary data, the frames dropped for a parent behind,
   a message beyond the bounds left out and logged by its sender;
@@ -729,7 +734,9 @@ the history under the tag `v0.1.0`.
   `overlay` (`OVERLAY_VIEW`), and the first view saved with them drawn
   in, in `Picture.overlay_rgb`, and where an image placed on the Earth
   lies (`Picture.mesh`, `Mesh`, `MESH_POINTS_MAX`), sent with its first
-  view alone, their fields changed later by `Output.amended`; `outputs`, the local
+  view, or alone (`MESH_VIEW`), and a thumbnail of one larger than
+  `THUMBNAIL_SIDE` (`THUMBNAIL_VIEW`), their files given part by part to
+  the server (`Results.image_part`), their fields changed later by `Output.amended`; `outputs`, the local
   outputs (plugins.md, Local outputs): a TCP listener per output turned
   on, on 127.0.0.1 alone and the port chosen, on the radio's event loop,
   each client let 256 KiB wait at most, one behind closed and logged at

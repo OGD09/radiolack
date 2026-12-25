@@ -180,7 +180,7 @@ from .fine import REMOTE_FINE_BINS, FineSpectrum, encode_fine
 from .keptscans import KeptScan, KeptScans, checked_name
 from .orbits import SPEED_OF_LIGHT_KM_S, PredictionError
 from .pllcheck import LOST, MAX_MOVE_HZ, Point, choose_points, identify
-from .plugins.core import HEADLESS_JOURNALS, JSON_LINES, NMEA, Plugin, Value, channel_rate
+from .plugins.core import HEADLESS_JOURNALS, JSON_LINES, NMEA, ImagePart, Plugin, Value, channel_rate
 from .plugins.host import PluginHost
 from .recordings import (JOURNAL_SUFFIX, JSON_LINES_SUFFIX, NMEA_SUFFIX, WAV_HEADER, AudioRecording, ChannelRecording,
                          IQReader, IQRecording, JournalRecording, Recording, meta_name, save_image)
@@ -807,6 +807,11 @@ class Radio:
         self._plugins.configure(changes, subscription)
         if changes.get("run") is True or changes.get("reserve") is True:
             self._plugins.kept_by_client(str(changes["id"]))
+
+    async def plugin_image(self, plugin_id: str, number: int, view: str, offset: int, length: int) -> ImagePart | None:
+        """Some of a plugin's image's PNG file, for the server's download
+        (``Results.image_part``); None for one that is not kept."""
+        return self._plugins.image_part(plugin_id, number, view, offset, length)
 
     def plan_changed(self) -> None:
         """The band plan in use changed: the plugins' settings that it

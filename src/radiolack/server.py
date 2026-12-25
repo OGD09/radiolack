@@ -36,11 +36,17 @@ Both applications serve the maps' tiles (``/tiles/KEY/Z/X/Y``) of the
 backgrounds that the maps show, which a fetcher (tiles.py) takes from its tile server
 through its cache, so that no interface reaches the tile server itself, or
 reads from the tile file.
+
+Both serve the plugins' images too (``/plugin-images/RADIO/PLUGIN/NUMBER/VIEW``),
+PNG files of up to tens of megabytes that would hold up a stream's sound:
+each on a connection of its own, part by part from the plugin's results,
+few at once, and to a device little ahead of what it acknowledged.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import errno
 import inspect
 import json
@@ -49,7 +55,8 @@ import os
 import re
 import socket
 import threading
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections import Counter
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -98,6 +105,12 @@ SPECTRA = ("fine",)     # the spectra the engine sends besides the spectrum fram
 _DOWNLOAD_CHUNK = 256 * 1024    # a recording goes out in parts this large
 _DOWNLOAD_TYPES = {".wav": "audio/wav", ".txt": "text/plain; charset=utf-8", ".jsonl": "text/plain; charset=utf-8",
                    ".nmea": "text/plain; charset=utf-8", ".png": "image/png"}     # SigMF's files: bytes
+_IMAGE_PART = 32 * 1024         # a plugin's image goes out in parts this large, each asked from its radio in turn
+_IMAGE_SEND_BUFFER = 16 * 1024  # bytes of it that the system sends a device ahead, so that the sound's wait behind few
+_IMAGE_STALL_S = 20.0           # a part that a client does not take within this long ends its download
+_IMAGES_AT_ONCE = 6             # the images going out at once, to a listener's clients in all
+_IMAGES_PER_CLIENT = 2          # and to one device, or to this computer
+_IMAGES_WAITING = 8             # those that a device may have waiting for their turn: a gallery asks a few at a time
 _REMOTE_HEARTBEAT_S = 20.0      # a device that stops answering pings loses its stream
 VOICE_AUDIO_KIND = 4            # a binary message of the voice's audio, from an interface
 _UNSENT_LIMIT = 16 * 1024       # bytes a device's stream keeps unsent, in its socket and in its transport
@@ -150,6 +163,9 @@ _FILE_ROUTE = rf"/{{name:{_FILE_NAME}}}"
 _RECORDING_ROUTE = r"/recordings/{name:[A-Za-z0-9._-]+}"
 # A map tile of the background in use, by its key, zoom, column and row.
 _TILE_ROUTE = rf"/tiles/{{key:[0-9a-f]{{{KEY_LENGTH}}}}}/{{z:[0-9]{{1,2}}}}/{{x:[0-9]{{1,7}}}}/{{y:[0-9]{{1,7}}}}"
+# A plugin's image's PNG file: its radio, its plugin, its number and one of its views, never a path.
+_IMAGE_ROUTE = (r"/plugin-images/{radio:[1-9][0-9]{0,8}}/{plugin:[a-z][a-z0-9_]{0,39}}/{number:[1-9][0-9]{0,8}}"
+                r"/{view:[a-z][a-z0-9]{0,15}}")
 _PAGES = ("index.html", "pair.html")
 
 
@@ -236,6 +252,11 @@ def create_app(port: int, engine: Engine, remote: RemoteListener, interface: Int
     async def tile(request: web.Request) -> web.Response:
         return await _tile(request, engine, tiles)
 
+    images = _ImageDownloads()
+
+    async def plugin_image(request: web.Request) -> web.StreamResponse:
+        return await _image(request, engine, images, "", lambda: True)
+
     async def stream(request: web.Request) -> web.StreamResponse:
         # Any page may open a WebSocket to any address, but browsers always
         # tell the page's origin: only the interface itself may connect.
@@ -264,6 +285,7 @@ def create_app(port: int, engine: Engine, remote: RemoteListener, interface: Int
     app.router.add_get(_FILE_ROUTE, interface_file)
     app.router.add_get(_RECORDING_ROUTE, recording, allow_head=False)
     app.router.add_get(_TILE_ROUTE, tile, allow_head=False)
+    app.router.add_get(_IMAGE_ROUTE, plugin_image, allow_head=False)
     app.on_shutdown.append(stop_streams)
     app.cleanup_ctx.append(run_engine)
     return app
@@ -534,6 +556,77 @@ async def _tile(request: web.Request, engine: Engine, tiles: TileFetcher | None)
     return web.Response(body=body, content_type=kind, headers={"Cache-Control": "no-store"})
 
 
+class _ImageDownloads:
+    """The plugins' images that go out at once from one listener:
+    ``_IMAGES_PER_CLIENT`` to a client and ``_IMAGES_AT_ONCE`` in all, the
+    others waiting for their turn, ``_IMAGES_WAITING`` a client at most."""
+
+    def __init__(self) -> None:
+        self._all = asyncio.Semaphore(_IMAGES_AT_ONCE)
+        self._turns: dict[str, asyncio.Semaphore] = {}      # each client's, while it asks for any
+        self._asked: Counter[str] = Counter()               # each client's images, going out or waiting
+
+    @contextlib.asynccontextmanager
+    async def turn(self, client: str) -> AsyncIterator[None]:
+        """Wait for ``client``'s turn; HTTPServiceUnavailable when too many
+        of its images wait already."""
+        if self._asked[client] >= _IMAGES_PER_CLIENT + _IMAGES_WAITING:
+            raise web.HTTPServiceUnavailable(text="Too many images at once.\n", headers={"Retry-After": "1"})
+        turns = self._turns.setdefault(client, asyncio.Semaphore(_IMAGES_PER_CLIENT))
+        self._asked[client] += 1
+        try:
+            async with turns, self._all:
+                yield
+        finally:
+            self._asked[client] -= 1
+            if not self._asked[client]:
+                del self._asked[client], self._turns[client]
+
+
+async def _image(request: web.Request, engine: Engine, downloads: _ImageDownloads, client: str,
+                 allowed: Callable[[], bool]) -> web.StreamResponse:
+    """The PNG file of a plugin's image that the request names, part by
+    part, so that no other copy of it is made, whatever the client's pace:
+    HTTPNotFound, without saying more, for one that there is not, and
+    HTTPForbidden when another site's page asks for it. The download ends,
+    short, once the client leaves or stops reading, the image goes, or
+    ``client``, a device's id or "" for this computer, is no longer
+    ``allowed``."""
+    if request.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
+        raise web.HTTPForbidden(text="An image for another site.\n")
+    asked = request.match_info
+    where = int(asked["radio"]), asked["plugin"], int(asked["number"]), asked["view"]
+    async with downloads.turn(client):
+        if request.transport is None or request.transport.is_closing() or not allowed():
+            raise web.HTTPNotFound()    # it left while it waited, or may no longer have it
+        first = part = await engine.plugin_image(*where, 0, _IMAGE_PART)
+        if first is None:
+            raise web.HTTPNotFound()
+        response = web.StreamResponse(headers={
+            "Content-Type": "image/png",
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer",
+        })
+        response.content_length = first.size
+        response.force_close()      # should the file come short, the connection tells
+        await response.prepare(request)
+        sent = 0
+        while part is not None and part.data and part[:2] == first[:2] and allowed():
+            try:
+                await asyncio.wait_for(response.write(part.data), _IMAGE_STALL_S)
+            except (asyncio.TimeoutError, ConnectionError):     # it reads no more, or left
+                if request.transport is not None:
+                    request.transport.abort()       # what waits for it goes too
+                break
+            sent += len(part.data)
+            if sent >= first.size:
+                await response.write_eof()
+                break
+            part = await engine.plugin_image(*where, sent, _IMAGE_PART)
+    return response
+
+
 def _bind(host: str, port: int) -> socket.socket:
     """Return a listening TCP socket on ``host``, an IPv4 address."""
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -583,6 +676,7 @@ class RemoteListener:
         self._serving = False       # listening, and not stopping: requests are answered
         self._hosts: frozenset[str] = frozenset()     # the Host headers that name this listener
         self._streams: dict[web.WebSocketResponse, Device] = {}     # the open remote streams
+        self._images = _ImageDownloads()
         self._switching = asyncio.Lock()    # one turn-on, turn-off or move at a time
         self._pairing = asyncio.Lock()      # one code checked at a time
         self._tasks: set[asyncio.Future] = set()
@@ -813,6 +907,7 @@ class RemoteListener:
         app.router.add_get(_FILE_ROUTE, self._file)
         app.router.add_get(_RECORDING_ROUTE, self._recording, allow_head=False)
         app.router.add_get(_TILE_ROUTE, self._tile, allow_head=False)
+        app.router.add_get(_IMAGE_ROUTE, self._image, allow_head=False)
         return app
 
     async def _index(self, request: web.Request) -> web.Response:
@@ -834,6 +929,15 @@ class RemoteListener:
         if self._device(request) is None:
             raise web.HTTPForbidden(text="This device is not paired.\n")
         return await _tile(request, self._engine, self._tiles)
+
+    async def _image(self, request: web.Request) -> web.StreamResponse:
+        device = self._device(request)
+        if device is None:
+            raise web.HTTPForbidden(text="This device is not paired.\n")
+        _limit_ahead(request.transport)
+        # Asked again at each part: turning remote access off, or forgetting the device, ends it.
+        return await _image(request, self._engine, self._images, device.id,
+                            lambda: self._serving and self._device(request) is not None)
 
     async def _certificate(self, _request: web.Request) -> web.Response:
         """The local authority's root certificate, which a device installs."""
@@ -925,6 +1029,19 @@ def _limit_unsent(transport: asyncio.BaseTransport | None) -> None:
     if sock is not None and option is not None:
         try:
             sock.setsockopt(socket.IPPROTO_TCP, option, _UNSENT_LIMIT)
+        except OSError as error:
+            log.warning("a remote stream may fall behind on a slow link: %s", error)
+
+
+def _limit_ahead(transport: asyncio.BaseTransport | None) -> None:
+    """Have the system send a device little of an image ahead of what it
+    acknowledged: on a slow link, all that is ahead waits in the same
+    queue as the device's stream, whose sound would then come late."""
+    _limit_unsent(transport)
+    sock = transport.get_extra_info("socket") if transport is not None else None
+    if sock is not None:
+        try:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, _IMAGE_SEND_BUFFER)
         except OSError as error:
             log.warning("a remote stream may fall behind on a slow link: %s", error)
 

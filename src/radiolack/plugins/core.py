@@ -145,7 +145,11 @@ with the overlay drawn over it in ``Picture.overlay_rgb`` when the
 plugin gives one. An image placed on the Earth, a Meteor-M pass, carries
 its mesh (``Picture.mesh``, ``Mesh``): the latitude and longitude of a
 grid of its pixels, which an interface's map warps it by, sent with its
-first view's file.
+first view's file, or alone as the view ``MESH_VIEW``. An image larger
+than ``THUMBNAIL_SIDE`` has a thumbnail (``THUMBNAIL_VIEW``), its first
+view averaged down in the plugin's thread, for a gallery to show without
+the file. An interface takes the files over HTTP, part by part
+(``Results.image_part``, server.py), so that none delays its stream.
 
 A plugin that names its journal's format (``Plugin.journal``), APRS's
 TNC2, may save its journal (docs/design/plugins.md, Saved journals): each
@@ -201,7 +205,7 @@ import time
 import traceback
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any, Protocol
+from typing import Any, NamedTuple, Protocol
 
 import numpy as np
 
@@ -241,6 +245,11 @@ MAX_IMAGE_BYTES = 256 * 1024 * 1024     # and their PNG files' bytes: the oldest
 VIEW_NAME_MAX = 16              # characters of an image's view's name
 _VIEW_NAME = re.compile(rf"[a-z][a-z0-9]{{0,{VIEW_NAME_MAX - 1}}}")     # as a file names it (recordings.py)
 OVERLAY_VIEW = "overlay"        # the name under which an interface asks for an image's overlay, no view's
+FIRST_VIEW = "image"            # its first view, whatever its name or without one
+THUMBNAIL_VIEW = "thumbnail"    # its thumbnail
+MESH_VIEW = "mesh"              # its mesh alone, without a file
+_OWN_VIEWS = (OVERLAY_VIEW, FIRST_VIEW, THUMBNAIL_VIEW, MESH_VIEW)     # no plugin's view takes these names
+THUMBNAIL_SIDE = 384            # a thumbnail's longest side, a gallery's item on a phone; a smaller image has none
 MESH_POINTS_MAX = 4096          # an image's mesh's points at most
 CHANNEL_ATTENUATION_DB = 70.0   # a channel's filter, as the VFO's front filter
 MAX_WHY = 200                   # characters of an error kept in a plugin's state
@@ -1258,12 +1267,14 @@ class Results:
                 assert overlay is not None and colour is not None
                 lined = pixels.copy()
                 lined[overlay > 0] = colour
+            small = _thumbnail(pixels)
             ended.append({"key": str(picture.key), "started_s": float(picture.started_s), "label": str(picture.label),
                           "width": pixels.shape[1], "height": pixels.shape[0], "fields": dict(picture.fields),
                           "png": pngfile.encode(pixels), "view": str(picture.view),
                           "views": {name: pngfile.encode(view) for name, view in views.items()},
                           "overlay": None if overlay is None else pngfile.encode(overlay),
-                          "png_saved": pngfile.encode(lined) if drawn else None, "mesh": mesh, "saved": False})
+                          "png_saved": pngfile.encode(lined) if drawn else None, "mesh": mesh, "saved": False,
+                          "thumbnail": None if small is None else pngfile.encode(small)})
         live = output.live
         with self._lock:
             for image in ended:
@@ -1324,8 +1335,10 @@ class Results:
     def images(self) -> list[dict[str, Any]]:
         """The images kept, the newest first, without their bytes: each
         one's number, start, label, size, fields, its PNG's size, whether
-        it was saved, and an image seen several ways, its views' names, its
-        first view's first, and their PNG files' sizes."""
+        it was saved, an image seen several ways, its views' names, its
+        first view's first, and their PNG files' sizes, and its overlay's
+        and its thumbnail's, for those that have one, and whether it has
+        a mesh."""
         with self._lock:
             return [{"number": image["number"], "started_s": image["started_s"], "label": image["label"],
                      "width": image["width"], "height": image["height"], "fields": dict(image["fields"]),
@@ -1333,7 +1346,9 @@ class Results:
                      **({"views": [image["view"], *image["views"]],
                          "views_bytes": [len(image["png"]), *(len(png) for png in image["views"].values())]}
                         if image["views"] else {}),
-                     **({"overlay_bytes": len(image["overlay"])} if image["overlay"] is not None else {})}
+                     **({"overlay_bytes": len(image["overlay"])} if image["overlay"] is not None else {}),
+                     **({"thumbnail_bytes": len(image["thumbnail"])} if image["thumbnail"] is not None else {}),
+                     **({"mesh": True} if image["mesh"] is not None else {})}
                     for image in reversed(self._images)]
 
     def latest_image(self) -> int:
@@ -1347,6 +1362,15 @@ class Results:
         with self._lock:
             return next((dict(image) for image in self._images if image["number"] == number), None)
 
+    def image_part(self, number: int, view: str, offset: int, length: int) -> ImagePart | None:
+        """``length`` bytes at most from ``offset`` of the image
+        ``number``'s file ``view`` (``image_file``), or None without it."""
+        image = self.image(number)
+        png = None if image is None else image_file(image, view)
+        if image is None or png is None:
+            return None
+        return ImagePart(len(png), image["started_s"], png[offset:offset + length])
+
     def saved(self, number: int) -> None:
         """The image ``number`` was saved."""
         with self._lock:
@@ -1354,6 +1378,29 @@ class Results:
                 if image["number"] == number and not image["saved"]:
                     image["saved"] = True
                     self.version += 1
+
+
+class ImagePart(NamedTuple):
+    """Some of an image's file: the whole file's ``size`` in bytes, when
+    the image started, which tells it from another of the same number once
+    its plugin started again, and the part's bytes."""
+
+    size: int
+    started_s: float
+    data: bytes
+
+
+def image_file(image: Mapping[str, Any], view: str) -> bytes | None:
+    """The PNG file ``view`` of an image that ``Results.image`` gave: its
+    first view by its name or ``FIRST_VIEW``, another view, its overlay or
+    its thumbnail; None for one it has not."""
+    if view in (FIRST_VIEW, image["view"]):
+        return image["png"]
+    if view == OVERLAY_VIEW:
+        return image["overlay"]
+    if view == THUMBNAIL_VIEW:
+        return image["thumbnail"]
+    return image["views"].get(view)
 
 
 class _Channel:
@@ -2111,12 +2158,12 @@ def _views(picture: Picture, size: tuple[int, int]) -> dict[str, np.ndarray]:
     ``VIEW_NAME_MAX`` characters, a small letter then small letters and digits; raises
     TypeError for anything else."""
     if not isinstance(picture.views, dict) or not isinstance(picture.view, str) \
-            or (picture.views and not _VIEW_NAME.fullmatch(picture.view)) or picture.view == OVERLAY_VIEW:
+            or (picture.views and not _VIEW_NAME.fullmatch(picture.view)) or picture.view in _OWN_VIEWS:
         raise TypeError("an image's views are named pixels beside its first view's name")
     views: dict[str, np.ndarray] = {}
     for name, pixels in picture.views.items():
         array = np.asarray(pixels)
-        if not (isinstance(name, str) and _VIEW_NAME.fullmatch(name)) or name in (picture.view, OVERLAY_VIEW) \
+        if not (isinstance(name, str) and _VIEW_NAME.fullmatch(name)) or name in (picture.view, *_OWN_VIEWS) \
                 or array.dtype != np.uint8 or array.shape[:2] != size or array.ndim not in (2, 3) \
                 or (array.ndim == 3 and array.shape[2] != 3):
             raise TypeError("an image's other view is RGB or grey bytes of its size, under a name of its own")
@@ -2176,9 +2223,34 @@ def _mesh(picture: Picture, size: tuple[int, int]) -> dict[str, list[float | Non
             "latitude": listed(latitude, 4), "longitude": listed(longitude, 4)}
 
 
+def _averages(length: int, shorter: int) -> np.ndarray:
+    """The weights (shorter, length) that average ``length`` pixels down to
+    ``shorter``, each over the stretch that it covers."""
+    edges = np.arange(shorter + 1) * (length / shorter)
+    pixels = np.arange(length)
+    covered = np.minimum(edges[1:, None], pixels + 1) - np.maximum(edges[:-1, None], pixels)
+    return (np.clip(covered, 0, None) * (shorter / length)).astype(np.float32)
+
+
+def _thumbnail(pixels: np.ndarray) -> np.ndarray | None:
+    """RGB ``pixels`` averaged down to ``THUMBNAIL_SIDE`` on their longest
+    side, or None where they are no larger."""
+    height, width = pixels.shape[:2]
+    longest = max(height, width)
+    if longest <= THUMBNAIL_SIDE:
+        return None
+    rows, columns = (max(1, round(side * THUMBNAIL_SIDE / longest)) for side in (height, width))
+    small = np.empty((rows, width, 3), np.float32)
+    for n, weights in enumerate(_averages(height, rows)):      # a row at a time: the whole in floats would be heavy
+        [covered] = np.nonzero(weights)
+        small[n] = np.tensordot(weights[covered], pixels[covered[0]:covered[-1] + 1].astype(np.float32), 1)
+    across = np.einsum("cw,rwk->rck", _averages(width, columns), small, optimize=True)
+    return np.clip(np.rint(across), 0, 255).astype(np.uint8)
+
+
 def _image_bytes(image: Mapping[str, Any]) -> int:
     return (len(image["png"]) + sum(len(png) for png in image["views"].values())
-            + len(image["overlay"] or b"") + len(image["png_saved"] or b""))
+            + len(image["overlay"] or b"") + len(image["png_saved"] or b"") + len(image["thumbnail"] or b""))
 
 
 def _check_journal(lines: object, parts: tuple[str, ...] = ()) -> None:

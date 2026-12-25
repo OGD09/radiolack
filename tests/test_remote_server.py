@@ -20,12 +20,14 @@ import aiohttp
 from aiohttp.abc import AbstractResolver
 
 from radiolack import __version__, voice
+from radiolack.engine import Engine
+from radiolack.plugins.core import ImagePart
 from radiolack.radio import REMOTE_BINS
 from radiolack.plugins import adsb, ais, aprs, ft8plugin, ism, lora, meteor, pagers, satellites, sstvplugin
 from radiolack.fine import FRAME_KIND_FINE, REMOTE_FINE_BINS
 from radiolack.recordings import wav_header
 from radiolack.remote import REMOTE_FILE, SESSION_COOKIE
-from radiolack.server import CLOSE_MOVING, CLOSE_NOT_PAIRED, CLOSE_REMOTE_OFF, LocalServer, _limit_unsent
+from radiolack.server import CLOSE_MOVING, CLOSE_NOT_PAIRED, CLOSE_REMOTE_OFF, LocalServer, _limit_ahead, _limit_unsent
 from radiolack.spectrum import FRAME_HEADER, FRAME_KIND_SPECTRUM
 from radiolack.store import Store
 from tests.test_tiles import PNG as TILE_PNG, StandInTileServer
@@ -437,6 +439,36 @@ class RemoteAccessTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(seen, {"type": "map_tiles", **shown, "maps": {"adsb": shown, "aprs": shown, "satellites": shown, "ism": shown,
                                                     "ais": shown, "meteor": shown, "ft8": shown, "lora": shown}})
 
+    async def test_a_paired_device_gets_a_plugin_s_image_until_it_is_forgotten(self):
+        part = ImagePart(1024 * 1024, 1.0, bytes(1024))
+        asked: list[tuple] = []
+
+        async def plugin_image(_engine, *where) -> ImagePart:
+            asked.append(where)
+            await asyncio.sleep(0.02)       # 20 s for the whole
+            return part
+
+        self.enterContext(mock.patch.object(Engine, "plugin_image", plugin_image))
+        await self.turn_on()
+        path = "plugin-images/2/meteor/7/colour"
+        self.assertEqual((await self.get(self.device(), path))[0], 403)     # not paired
+        self.assertEqual(asked, [])
+        device = self.device()
+        await self.pair(device)
+        [paired] = (await self.next_remote(lambda state: state["devices"]))["devices"]
+        self.assertEqual((await self.get(device, path, headers={"Sec-Fetch-Site": "cross-site"}))[0], 403)
+        self.assertEqual(asked, [])
+        async with device.get(f"{self.base}{path}") as response:
+            self.assertEqual((response.status, response.headers["Content-Type"], response.headers["Cache-Control"],
+                              response.headers["X-Content-Type-Options"]), (200, "image/png", "no-store", "nosniff"))
+            await response.content.readexactly(2048)
+            self.assertEqual(asked[1][:5], (2, "meteor", 7, "colour", 1024))
+            await self.local.send_json({"type": "remote", "forget": paired["id"]})
+            with self.assertRaises(aiohttp.ClientPayloadError):
+                await asyncio.wait_for(response.content.read(), WAIT_S)
+        self.assertLess(len(asked), 1024)
+        self.assertEqual((await self.get(device, path))[0], 403)
+
     async def test_a_paired_device_records_and_downloads_but_does_not_choose_the_folder(self):
         await self.turn_on()
         folder = self.directory.parent / "recordings"
@@ -731,6 +763,16 @@ class UnsentLimitTest(unittest.IsolatedAsyncioTestCase):
             sock = server_side.transport.get_extra_info("socket")
             self.assertEqual(sock.getsockopt(socket.IPPROTO_TCP, socket.TCP_NOTSENT_LOWAT), 16 * 1024)
         _limit_unsent(None)     # a request whose connection already closed
+
+    async def test_an_image_s_connection_sends_little_ahead(self):
+        with socket.socket() as sock:
+            transport = mock.Mock(spec=asyncio.WriteTransport)
+            transport.get_extra_info.return_value = sock
+            _limit_ahead(transport)
+            transport.set_write_buffer_limits.assert_called_once_with(high=16 * 1024)
+            # Linux reserves as much again for its own use.
+            self.assertLessEqual(sock.getsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF), 2 * 16 * 1024)
+        _limit_ahead(None)
 
 
 if __name__ == "__main__":
