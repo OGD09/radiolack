@@ -5831,8 +5831,11 @@ far, each measured on the test modulators' transmissions:
   rule and the VFO's 1 kHz, where 96% at least of the pages still come at
   12 dB, 14 dB in FLEX, rather than 4 to 5 kHz. Three limits: another
   pager transmission 12.5 kHz away and 10 dB stronger still hides the
-  pages, whatever the filter; one page of the voice scenes at 2400 bauds
-  came wrong; and a transmission 4 to 10 kHz off gives a wrong page about
+  pages, whatever the filter; a voice neighbour 30 dB stronger, beside
+  which no page is read at 2400 bauds, gave 3 wrong pages in 250
+  transmissions, 7 minutes of signal, each tone-only, to an address never
+  sent, one bit corrected (PAGERS-07), none in as many at 20 dB, where
+  the former filter gave one; and a transmission 4 to 10 kHz off gives a wrong page about
   once in 2,000, as before. Steeper edges, 18 kHz with 4 kHz, gave one in
   30 at 2400 bauds, tone-only pages to addresses never sent, and were set
   aside for that.
