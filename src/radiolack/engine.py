@@ -547,7 +547,8 @@ class Engine:
             self.device_search = DeviceSearch()
             self.device_search.on_change = self._follow_devices
             self._states["devices"] = lambda subscription: subscription.radio.devices_state(subscription.remote)
-        # The RTL-SDR receivers plugged in, read from sysfs when a client asks, never otherwise.
+        # The RTL-SDR receivers plugged in, read from sysfs when a client asks, or at the rise of a pass whose
+        # receiver, ticked by its serial number, no radio is known to read (schedule.py), never otherwise.
         self.rtl_listing: Callable[[], Sequence[RtlDevice] | None] | None = None
         if sources is not None and "rtl_sdr" in sources.kinds:
             # Sources lists them (rtldevices.py); a test's opener may not.
@@ -648,7 +649,8 @@ class Engine:
         # The satellites received automatically and their passes (schedule.py),
         # and the radios' receivers as the schedule last named them.
         self.scheduler = Scheduler(settings.get("schedule"), sky=lambda: self.sky, radios=lambda: self.radios,
-                                   on_change=self._schedule_changed, on_settings=self.settings_changed)
+                                   on_change=self._schedule_changed, on_settings=self.settings_changed,
+                                   rtl_devices=lambda: None if self.rtl_listing is None else self.rtl_listing())
         self._states["schedule"] = lambda _: self.scheduler.state()
         self._states["lora_keys"] = lambda _: self.lora_keys_state()
         self._schedule_receivers: dict[str, int] = {}
