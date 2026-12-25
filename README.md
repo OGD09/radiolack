@@ -2968,7 +2968,8 @@ weather satellites, N2-3 and N2-4, send in LRPT on 137 MHz
 ([docs/design/plugins.md](docs/design/plugins.md), Meteor-M, the eighth
 plugin). It takes a channel 140 kHz wide at its **Downlink**, 137.900 MHz
 or 137.100 MHz, from the span or from the receiver reserved for a pass,
-centred 256 kHz above it at 1.024 MS/s: a pass that the schedule gives
+centred 256 kHz above it at its lowest rate of 1 MS/s or above,
+1.024 MS/s on an RTL-SDR: a pass that the schedule gives
 it (below), or a pass under way, which Start… reserves the receiver for
 until its set, the channel following the satellite's Doppler.
 `--decode meteor` starts it holding no receiver, waiting for the passes
@@ -2981,8 +2982,9 @@ with silence in the place of any samples that a busy computer loses, so
 that the image lacks no more than these, and shows whether a signal is
 locked and its level every 5 seconds. At
 the set, the receiver given back or not, it decodes the pass in a thread
-of its own, about half the pass's length on one core, showing its
-progress; a pass that comes meanwhile is recorded, then decoded in turn.
+of its own, about half the pass's length on one core and some 350 MB of
+memory for a pass of 12 minutes, showing its progress; a pass that comes
+meanwhile is recorded, then decoded in turn.
 A pass whose receiver leaves earlier, given back or unplugged, is decoded
 at its set from what was recorded. Between passes it waits,
 naming the next rise in UTC. Of two satellites up at once, it records
@@ -2997,8 +2999,9 @@ by day and the thermal infrared, inverted, the coldest clouds brightest,
 by night, and each channel in grey, each stretched from its own levels.
 Its journal has a line at each rise, each set and each pass decoded,
 with its rate, channels and lines lost, or why it could not be decoded,
-as without enough memory. It keeps the latest 20 passes, 256 MB of
-images at most, in memory until it stops; **Save every pass**,
+as without enough memory. It keeps the latest passes in memory until
+it stops, 20 at most and 256 MB of images, which four or five passes of
+12 minutes fill; **Save every pass**,
 on by default, saves each pass as it is decoded into the recordings
 folder, a PNG file per view, named after its start, the satellite and
 the view (`2026-12-19_09-12-00Z_meteor_n24-colour.png`,

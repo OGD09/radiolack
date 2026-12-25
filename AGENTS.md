@@ -1247,7 +1247,8 @@ the history under the tag `v0.1.0`.
   or 137.100 MHz, from the span or the receiver reserved for a pass,
   the scheduler's or one under way that a client reserves it for, of
   several the first to rise,
-  centred `RESERVED_OFFSET_HZ` above it at 1.024 MS/s, its channel on
+  centred `RESERVED_OFFSET_HZ` above it at the first of
+  `RESERVED_RATES_HZ` that it takes, its channel on
   the pass's Doppler (`radio`'s `take_pass`), `--decode meteor`
   holding none; the listed satellites whose `lrpt` downlink is on it, up
   by the radio's sky, the one whose pass holds the receiver alone, or
@@ -1257,7 +1258,7 @@ the history under the tag `v0.1.0`.
   `cache_folder`), the lock by `lrpt_demod`'s line,
   each pass decoded
   after its set by `lrpt.decode` in a thread of its own, one at a time
-  (`Decoding`, `decode_pass`), one that goes wrong told by a message, the
+  in the process (`Decoding`, `decode_pass`, `DECODES`), one that goes wrong told by a message, the
   next ones going on (`decode_or_tell`), its receiver given back by then or not
   (`idle`), a recording's in `finish`, its satellite
   the listed one highest above the antenna at its middle, into one

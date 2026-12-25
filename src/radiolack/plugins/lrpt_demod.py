@@ -41,7 +41,10 @@ held within ``TIMING_LIMIT``, which no signal reaches, so that a chunk
 whose gain starts far off, as one of a few samples and then silence,
 never runs ahead of the others or behind them; the sine and cosine are
 NumPy's rather than its fixed-point ones; the interpolated filter's
-outputs are computed for a block of samples at once; and the chunks'
+outputs are computed for a block of samples at once, read from the
+recording as the loops reach them, a few chunks' at a time, and the
+symbols turned into soft bits every ``SYMBOLS`` of them, so that the
+memory taken stays far below the recording's own; and the chunks'
 symbols are joined where they overlap (``Splicer``), each chunk's
 ambiguity, a shift of a bit and the signs of I and Q, taken from the
 one before, so that the whole recording comes out as one stream of soft
@@ -83,6 +86,8 @@ SPLICE_S = 0.03
 COARSE_S = 0.2                  # the samples to the fourth power's FFT, per chunk
 COARSE_SIZE = 1 << 16
 BLOCK = 2048                    # samples filtered at once
+ROWS = 16                       # chunks whose Fourier transforms are held at once
+SYMBOLS = 2048                  # symbols of each chunk between two calls of ``progress``, about 3 s for 256 chunks
 SOFT_SCALE = 64.0 / TARGET_MAGNITUDE   # a symbol at the target's magnitude as 64 in int8
 SHIFTS = (0, -1, 1, -2, 2, -3, 3, -4, 4)     # bits, the nearest first: alike in silence, they add none
 TIMING_LIMIT = 5 * TARGET_MAGNITUDE     # a chunk's clock drifts by 1,200 samples at most, less than SPLICE_S
@@ -127,12 +132,14 @@ def filtered(samples: np.ndarray, rows: np.ndarray) -> np.ndarray:
     """Every phase's filter output at every sample of each chunk:
     ``samples`` (chunks, n), the result (chunks, phases, n), the samples
     before the first taken as zeros, as the filter's memory starts."""
-    taps = rows.shape[1]
-    size = 1 << math.ceil(math.log2(samples.shape[1] + taps))
-    spectrum = np.fft.fft(samples, size, axis=1)
+    taps, count = rows.shape[1], samples.shape[1]
+    size = 1 << math.ceil(math.log2(count + taps))
     responses = np.fft.fft(rows[:, ::-1], size, axis=1)
-    out = np.fft.ifft(spectrum[:, None, :] * responses[None, :, :], axis=2)
-    return out[:, :, :samples.shape[1]].astype(np.complex64)
+    out = np.empty((len(samples), len(rows), count), np.complex64)
+    for first in range(0, len(samples), ROWS):
+        spectrum = np.fft.fft(samples[first:first + ROWS], size, axis=1)
+        out[first:first + ROWS] = np.fft.ifft(spectrum[:, None, :] * responses[None, :, :], axis=2)[:, :, :count]
+    return out
 
 
 def coarse_offsets(chunks: np.ndarray, rate_hz: float) -> np.ndarray:
@@ -194,30 +201,82 @@ def _alpha_beta(damping: float, bandwidth: float) -> tuple[float, float]:
     return 4 * damping * bandwidth / denominator, 4 * bandwidth * bandwidth / denominator
 
 
+def _read(samples: np.ndarray, starts: np.ndarray, first: int, last: int) -> np.ndarray:
+    """The samples ``first`` to ``last`` of each chunk, which begins at
+    ``starts`` in the recording, zeros where it holds none."""
+    out = np.zeros((len(starts), last - first), np.complex64)
+    for row, start in enumerate(starts):
+        low, high = max(0, start + first), min(len(samples), start + last)
+        if high > low:
+            out[row, low - start - first:high - start - first] = samples[low:high]
+    return out
+
+
 @dataclass
 class Chunks:
-    """Each chunk's symbols: I and Q as meteor_demod gives them, about
-    ``TARGET_MAGNITUDE``, and the sample, with its interpolated phase in
-    fifths, where each Q was taken; ``counts`` the symbols of each."""
+    """Each chunk's soft bits, I then Q, as ``bits_of`` gives them, and
+    how many of its symbols come before its core and before its core's
+    end, by the sample, with its interpolated phase in fifths, where each
+    Q was taken."""
 
-    symbols: np.ndarray             # (chunks, most) complex64
-    positions: np.ndarray           # (chunks, most) float64, in samples of the recording
-    counts: np.ndarray              # (chunks,)
+    bits: np.ndarray                # (chunks, 2 x symbols) int8
+    before: np.ndarray              # (chunks,)
+    within: np.ndarray              # (chunks,)
     locked: np.ndarray              # (chunks,) the share of symbols with the carrier locked
 
 
-def run_chunks(chunks: np.ndarray, starts: np.ndarray, rate_hz: float, symbol_rate: float,
-               measured: int = 0) -> Chunks:
+class _Gathered:
+    """The loops' symbols as they come, a symbol of every chunk at once,
+    into ``Chunks``, every ``SYMBOLS`` of them."""
+
+    def __init__(self, cores: np.ndarray, core_ends: np.ndarray, most: int) -> None:
+        self._cores, self._ends = cores[:, None], core_ends[:, None]
+        self._bits = np.empty((len(cores), 2 * most), np.int8)
+        self._before = np.zeros(len(cores), np.int64)
+        self._within = np.zeros(len(cores), np.int64)
+        self._symbols = np.empty((len(cores), SYMBOLS), np.complex64)   # I and Q, about TARGET_MAGNITUDE
+        self._positions = np.empty((len(cores), SYMBOLS))               # in samples of the recording
+        self._held = 0
+        self.count = 0
+
+    def add(self, inphase: np.ndarray, quad: np.ndarray, positions: np.ndarray) -> bool:
+        """Take a symbol of each chunk, about ``TARGET_MAGNITUDE``; whether
+        those held became bits."""
+        self._symbols[:, self._held] = inphase + 1j * quad
+        self._positions[:, self._held] = positions
+        self._held += 1
+        self.count += 1
+        if self._held < SYMBOLS:
+            return False
+        self._turn()
+        return True
+
+    def _turn(self) -> None:
+        symbols, positions = self._symbols[:, :self._held], self._positions[:, :self._held]
+        self._bits[:, 2 * (self.count - self._held):2 * self.count] = bits_of(symbols)
+        self._before += np.count_nonzero(positions < self._cores, axis=1)
+        self._within += np.count_nonzero(positions < self._ends, axis=1)
+        self._held = 0
+
+    def chunks(self, locked: np.ndarray) -> Chunks:
+        self._turn()
+        return Chunks(self._bits[:, :2 * self.count], self._before, self._within, locked / max(self.count, 1))
+
+
+def run_chunks(samples: np.ndarray, starts: np.ndarray, warmup: int, core: int, extra: int, rate_hz: float,
+               symbol_rate: float, progress: Callable[[float], None] | None = None) -> Chunks:
     """meteor_demod's ``demod_oqpsk`` on every chunk at once, a half
     symbol of every chunk at each step rather than a sample: the timing's
     phase advances by the interpolated steps up to its next slot, the
     intersample taking I and the sample Q from the filter's phase of that
     step, then the clock's and the carrier's updates, as the loop over
     the samples and their five phases would, every chunk's slot the same
-    at each step; ``starts`` each chunk's first sample in the recording;
-    the gain and the carrier start from the samples after ``measured``,
-    those before a warm-up that may hold none."""
-    n_chunks, length = chunks.shape
+    at each step. ``starts`` gives each chunk's first sample in the
+    recording, ``samples``, zeros standing beyond it: ``warmup`` of them,
+    then its ``core``, then ``extra``; the gain and the carrier start from
+    the samples after the warm-up, which may hold none. ``progress`` is
+    told the share done every ``SYMBOLS``, and may raise to stop."""
+    n_chunks, length = len(starts), warmup + core + extra
     rows = rrc_phases(rate_hz, symbol_rate)
     taps = rows.shape[1]
     pll_bandwidth = 2 * math.pi * PLL_BANDWIDTH / symbol_rate        # OQPSK: multiplier 1
@@ -228,8 +287,14 @@ def run_chunks(chunks: np.ndarray, starts: np.ndarray, rate_hz: float, symbol_ra
     # The carrier's increment is per half symbol, as each of pll_mix_i and pll_mix_q advances it.
     limit = MAX_OFFSET_HZ * 2 * math.pi / (2 * symbol_rate)
 
-    started = heard(chunks[:, measured:], max(BLOCK, round(COARSE_S * rate_hz)))
-    frequency = coarse_offsets(started, rate_hz) * 2 * math.pi / (2 * symbol_rate)
+    frequency, level = np.zeros(n_chunks), np.zeros(n_chunks, np.float32)
+    for few in range(0, n_chunks, ROWS):
+        some = slice(few, few + ROWS)
+        started = heard(_read(samples, starts[some], warmup, length), max(BLOCK, round(COARSE_S * rate_hz)))
+        frequency[some] = coarse_offsets(started, rate_hz) * 2 * math.pi / (2 * symbol_rate)
+        first = filtered(started[:, :BLOCK], rows)
+        if first.shape[2] > taps:
+            level[some] = np.sqrt(np.mean(np.abs(first[:, 0, taps:]) ** 2, axis=1))
     phase = np.zeros(n_chunks)
     error = np.full(n_chunks, 1000.0)
     locked = np.zeros(n_chunks, bool)
@@ -242,21 +307,17 @@ def run_chunks(chunks: np.ndarray, starts: np.ndarray, rate_hz: float, symbol_ra
     # The interpolated step that each chunk is at: 5 n + i, sample n's phase i; the first step of a
     # sample comes once the sample is in the filter.
     step = np.full(n_chunks, -1, np.int64)
-
-    first = filtered(started[:, :BLOCK], rows)
-    level = np.sqrt(np.mean(np.abs(first[:, 0, taps:]) ** 2, axis=1)) if first.shape[2] > taps \
-        else np.zeros(n_chunks)
     gain = np.where(level > 0, TARGET_MAGNITUDE / np.maximum(level, 1e-30), 1.0)
 
     most = math.ceil(length / (rate_hz / symbol_rate) * (1 + 1e-3)) + 16
-    symbols = np.zeros((n_chunks, most), np.complex64)
-    positions = np.zeros((n_chunks, most))
+    begins = starts.astype(np.float64)
+    core_ends = np.minimum(starts + warmup + core, len(samples)).astype(np.float64)
+    gathered = _Gathered((starts + warmup).astype(np.float64), core_ends, most)
     locked_count = np.zeros(n_chunks, np.int64)
     every = np.arange(n_chunks)
     window_start = 0
-    window = filtered(chunks[:, :min(length, BLOCK)], rows)
-    count = 0
-    while count < most:
+    window = filtered(_read(samples, starts, 0, min(length, BLOCK)), rows)
+    while gathered.count < most:
         for slot in (1, 2):
             threshold = slot * math.pi
             needed = np.maximum(1.0, np.ceil((threshold - clock) / clock_frequency))
@@ -264,12 +325,12 @@ def run_chunks(chunks: np.ndarray, starts: np.ndarray, rate_hz: float, symbol_ra
             step = step + needed.astype(np.int64)
             sample = step // INTERPOLATION
             if sample.max() >= length:
-                return _finished(symbols, positions, count, locked_count)
+                return gathered.chunks(locked_count)
             if sample.max() >= window_start + window.shape[2]:
                 window_start = int(sample.min())
                 low = max(0, window_start - taps + 1)
                 high = min(length, max(window_start + BLOCK, int(sample.max()) + BLOCK // 2))
-                window = filtered(chunks[:, low:high], rows)[:, :, window_start - low:]
+                window = filtered(_read(samples, starts, low, high), rows)[:, :, window_start - low:]
             value = window[every, step % INTERPOLATION, sample - window_start].astype(np.complex128)
             # agc_apply
             bias = bias * (1 - BIAS_POLE) + BIAS_POLE * value
@@ -298,17 +359,10 @@ def run_chunks(chunks: np.ndarray, starts: np.ndarray, rate_hz: float, symbol_ra
             frequency = np.where(locked, frequency, frequency + SWEEP * updown)
             updown = np.where(frequency >= limit, -1.0, np.where(frequency <= -limit, 1.0, updown))
             frequency = np.clip(frequency, -limit, limit)
-            symbols[:, count] = inphase + 1j * quad
-            positions[:, count] = starts + (step + 1) / INTERPOLATION
             locked_count += locked
-            count += 1
-    return _finished(symbols, positions, count, locked_count)
-
-
-def _finished(symbols: np.ndarray, positions: np.ndarray, count: int, locked_count: np.ndarray) -> Chunks:
-    counts = np.full(len(symbols), count, np.int64)
-    share = locked_count / max(count, 1)
-    return Chunks(symbols[:, :count], positions[:, :count], counts, share)
+            if gathered.add(inphase, quad, begins + (step + 1) / INTERPOLATION) and progress is not None:
+                progress(min(1.0, gathered.count / most))
+    return gathered.chunks(locked_count)
 
 
 def _sign(values: np.ndarray) -> np.ndarray:
@@ -323,8 +377,9 @@ def _tanh_table(values: np.ndarray) -> np.ndarray:
 
 
 def bits_of(symbols: np.ndarray) -> np.ndarray:
-    """Symbols into soft bits, I then Q, as int8 at ``SOFT_SCALE``."""
-    pairs = np.stack((symbols.real, symbols.imag), axis=-1).reshape(-1)
+    """Each row's symbols into soft bits, I then Q, as int8 at
+    ``SOFT_SCALE``."""
+    pairs = np.stack((symbols.real, symbols.imag), axis=-1).reshape(len(symbols), -1)
     return np.clip(np.rint(pairs * SOFT_SCALE), -127, 127).astype(np.int8)
 
 
@@ -345,9 +400,9 @@ TAIL_BITS = 2000                # the bits past a chunk's core that the next one
 
 
 class Splicer:
-    """The chunks' soft bits as one stream: each chunk's symbols within
-    its core, the next chunk joined where its symbols, shifted by a few
-    bits and their signs chosen, agree best with the bits that the one
+    """The chunks' soft bits as one stream: each chunk's bits of its core,
+    ``begin`` to ``stop``, the next chunk joined where its bits, shifted by a few
+    of them and their signs chosen, agree best with the bits that the one
     before gave past its core; the joins whose agreement was poor
     counted."""
 
@@ -355,10 +410,7 @@ class Splicer:
         self.tail: np.ndarray | None = None
         self.poor = 0
 
-    def add(self, symbols: np.ndarray, positions: np.ndarray, core_start: float, core_end: float) -> np.ndarray:
-        bits = bits_of(symbols)
-        begin = 2 * int(np.searchsorted(positions, core_start))
-        stop = 2 * int(np.searchsorted(positions, core_end))
+    def add(self, bits: np.ndarray, begin: int, stop: int) -> np.ndarray:
         if self.tail is None:
             start, pattern = begin, 0
         else:
@@ -412,8 +464,8 @@ def demodulate(samples: np.ndarray, rate_hz: float, symbol_rate: float, chunk_s:
     """A recording's samples at ``rate_hz``, its channel centred, into
     soft bits: chunks of ``chunk_s``, ``CHUNK_S`` by default, each with
     ``warmup_s``, ``WARMUP_S``, before it, run ``batch`` at a time;
-    ``progress`` told the share done after each batch, which may raise to
-    stop."""
+    ``progress`` told the share done every few seconds, which may raise to
+    stop. ``samples`` may be a file's, read as they are needed."""
     core = max(1, round((CHUNK_S if chunk_s is None else chunk_s) * rate_hz))
     warmup = round((WARMUP_S if warmup_s is None else warmup_s) * rate_hz)
     extra = round(SPLICE_S * rate_hz)
@@ -421,26 +473,16 @@ def demodulate(samples: np.ndarray, rate_hz: float, symbol_rate: float, chunk_s:
     if total == 0:
         return Demodulated(np.zeros(0, np.int8), 0.0, 0)
     count = math.ceil(total / core)
-    length = warmup + core + extra
+    tell = progress or (lambda share: None)
     splicer = Splicer()
-    pieces = []
+    bits = bytearray()              # grown in place: the pieces joined at the end would take twice their size
     shares = []
     for first in range(0, count, batch):
         last = min(count, first + batch)
-        chunk_starts = np.arange(first, last) * core - warmup
-        window = np.zeros((last - first, length), np.complex64)
-        for row, start in enumerate(chunk_starts):
-            low, high = max(0, start), min(total, start + length)
-            if high > low:
-                window[row, low - start:high - start] = samples[low:high]
-        result = run_chunks(window, chunk_starts.astype(np.float64), rate_hz, symbol_rate, warmup)
+        result = run_chunks(samples, np.arange(first, last) * core - warmup, warmup, core, extra, rate_hz, symbol_rate,
+                            lambda share: tell((first + (last - first) * share) / count))
         for row in range(last - first):
-            count_row = result.counts[row]
-            core_start = float((first + row) * core)
-            pieces.append(splicer.add(result.symbols[row, :count_row], result.positions[row, :count_row],
-                                      core_start, min(core_start + core, total)))
+            bits += splicer.add(result.bits[row], 2 * int(result.before[row]), 2 * int(result.within[row])).tobytes()
         shares.append(result.locked)
-        if progress is not None:
-            progress(last / count)
-    bits = np.concatenate(pieces) if pieces else np.zeros(0, np.int8)
-    return Demodulated(bits, float(np.mean(np.concatenate(shares))), splicer.poor)
+        tell(last / count)
+    return Demodulated(np.frombuffer(bits, np.int8), float(np.mean(np.concatenate(shares))), splicer.poor)
