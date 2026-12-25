@@ -18,18 +18,22 @@ import re
 import stat
 import sys
 import tempfile
+import threading
 import unittest
 import unittest.mock
 from pathlib import Path
 
+import numpy as np
+
 from radiolack.engine import Engine
 from radiolack.plugins import PLUGINS, core, lorawan, meshtastic
+from radiolack.plugins.host import PluginHost
 from radiolack.plugins.lorakeys import LIMIT, Keys, LoraKeys, from_joined_copy, joined_copy
 from radiolack.radioproxy import RadioProcess
 from radiolack.report import RecentMessages
 from radiolack.sources import Sources
 from radiolack.store import KEYS_FILE, SETTINGS_FILE, Store
-from tests import lora_modulator
+from tests import lora_modulator, probe_plugins
 from tests.fakes import FAKE_RTL_TCP, FakeRtlTcpRuns, FakeSource
 from tests.lora_modulator import (MESH_KEY, WAN_ADDRESS, WAN_APP_KEY, WAN_APPLICATION_KEY, WAN_DEV_EUI, WAN_NETWORK_KEY,
                                   wan_session_keys)
@@ -175,6 +179,30 @@ class LoraKeysTest(unittest.TestCase):
                 self.assertEqual(LoraKeys(saved).describe(), [])
                 self.assertEqual(Keys.from_copy(saved), Keys())
 
+    def test_what_does_not_read_stays_for_its_file_alone(self) -> None:
+        keys = LoraKeys()
+        keys.apply({"add": BOATS})
+        boats, = json.loads(json.dumps(keys.stored()))
+        later = {"kind": "meshtastic_pair", "name": "Later", "keys": [TYPED, None, 1.5]}
+        named, wider = {**boats, "key": "02" * 16}, {**boats, "name": "Wide", "rounds": "14"}
+        crowd = [{**boats, "name": f"Boat {number}"} for number in range(LIMIT)]
+        for saved, names, unread in (
+                ([later, boats], ["Boats"], [later]),                       # a kind of a later Radiolack's
+                ([boats, named], ["Boats"], [named]),                       # a name twice
+                ([wider, boats, None], ["Boats"], [wider, None]),           # a field, or an entry, that is not one
+                ([*crowd, boats], [each["name"] for each in crowd], [boats]),
+                ({"Boats": boats}, [], [{"Boats": boats}]), ([boats, boats], ["Boats"], [])):
+            with self.subTest(unread=len(unread), names=len(names)):
+                keys = LoraKeys(json.loads(json.dumps(saved)))
+                self.assertEqual(([each["name"] for each in keys.describe()], keys.left_out), (names, len(unread)))
+                self.assertEqual(keys.stored(), [*keys.copy(), *unread])
+                self.assertEqual(keys.copy(), [each for each in crowd + [boats] if each["name"] in names])
+                self.assertEqual(LoraKeys(keys.stored()).stored(), keys.stored())
+                self.assertEqual(found_in(f"{keys!r} {keys!s}"), [])
+        # Half a surrogate pair, which no Radiolack writes and no file of its own takes, does not stop the saving.
+        keys = LoraKeys(json.loads('[{"kind": "other", "name": "\\ud800"}]'))
+        self.assertEqual((keys.left_out, keys.stored()), (1, []))
+
     def test_never_shows_a_key_when_printed(self) -> None:
         keys = LoraKeys()
         keys.apply({"add": BOATS})
@@ -231,6 +259,66 @@ class KeysFileTest(unittest.TestCase):
                     self.assertNotIn("0xff", text)
                 self.assertFalse((self.directory / KEYS_FILE).exists())
         self.assertEqual(len(list(self.directory.glob(f"{KEYS_FILE}.invalid-*"))), 3)
+
+
+class LeftOutTest(unittest.IsolatedAsyncioTestCase):
+    """Saved keys that this version does not read: counted in the log, and
+    still in their file once another key changes."""
+
+    async def test_they_are_counted_and_stay_in_their_file(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        directory = Path(temporary.name) / "radiolack"
+        later = [{"kind": "meshtastic_pair", "name": "Later", "key": TYPED}, {**TIDE, "relay": BASE64}]
+        Store(directory).save(KEYS_FILE, {"keys": later})
+        for command, before, after in (({"add": BOATS}, [], ["Boats"]), ({"remove": 1}, ["Boats"], [])):
+            with self.subTest(command=list(command)):
+                with self.assertLogs("radiolack", "WARNING") as logged:
+                    engine = Engine(FakeSource(), store=Store(directory))
+                self.assertEqual(logged.output, ["WARNING:radiolack.engine:saved LoRa keys left out, which do not read "
+                                                 "and stay in lora-keys.json: 2"])
+                self.assertEqual([each["name"] for each in engine.lora_keys_state()["keys"]], before)
+                engine.configure_lora_keys(command)
+                engine.close()
+                await asyncio.wait_for(engine.wait_closed(), WAIT_S)
+                saved = Store(directory).load(KEYS_FILE)["keys"]
+                self.assertEqual([each["name"] for each in saved[:-2]], after)
+                self.assertEqual(saved[-2:], later)
+
+
+class KeptAtTheStopTest(unittest.IsolatedAsyncioTestCase):
+    """A session completed in the block that a plugin decodes as a client
+    stops it: kept, whether or not the plugin starts again meanwhile."""
+
+    async def test_the_latest_block_s_session_is_kept(self) -> None:
+        for again in (False, True):
+            with self.subTest(again=again):
+                decoding, release, kept = threading.Event(), threading.Event(), []
+
+                class Joining:
+                    def __init__(self, rate_hz: float, settings: object) -> None:
+                        pass
+
+                    def process(self, block: core.Block) -> core.Output:
+                        decoding.set()
+                        release.wait(WAIT_S)
+                        return core.Output(learned=[JOINED])
+                plugin = dataclasses.replace(probe_plugins.HELD, make=Joining, keys=True)
+                ignored = unittest.mock.Mock()
+                host = PluginHost({plugin.id: plugin}, None, on_state=ignored, on_settings=ignored, reserve=ignored,
+                                  release=ignored, learned=kept.append)
+                self.addCleanup(host.close)
+                self.addCleanup(release.set)
+                host.configure({"id": plugin.id, "run": True}, None)
+                host.feed_samples(np.zeros(1_000, np.complex64), 0.0, 100_000.0, 1.0, 1.0)
+                self.assertTrue(await asyncio.to_thread(decoding.wait, WAIT_S))
+                host.configure({"id": plugin.id, "run": False}, None)
+                self.assertEqual(kept, [])
+                release.set()
+                if again:       # before the event loop hears of the block
+                    host.configure({"id": plugin.id, "run": True}, None)
+                await until(lambda: kept, WAIT_S)
+                self.assertEqual(kept, [JOINED])
 
 
 class NeverGivenBackTest(unittest.IsolatedAsyncioTestCase):

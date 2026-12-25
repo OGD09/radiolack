@@ -68,7 +68,8 @@ import { DIMMING, trackSeconds } from './mapsettings.js';
 import { DEFAULT_UNITS } from './units.js';
 import { NO_FOLLOW, NO_SCHEDULE, OVERLAY_VIEW } from './stream.js';
 import {
-  autoCommand, autoOf, bannerText, noticeText, noticedPass, passCard, passCommand, passKind, scheduledPass, upText,
+  autoCommand, autoOf, bannerText, noticeText, noticedPass, passCard, passCommand, passKind, scheduledPass,
+  unfollowedText, upText,
 } from './schedule.js';
 import { SATELLITES_ID, headText, noticeOf, satelliteRows } from './satellitetab.js';
 import { FT8_ID, headWhere, legendItems, slotsLine } from './ft8tab.js';
@@ -1166,6 +1167,21 @@ export class PluginsPane {
     const now = Date.now() / 1000;
     const pass = noticedPass(this.#schedule, this.#shownRadio(), now);
     return pass ? { text: noticeText(pass, now), pass } : null;
+  }
+
+  /**
+   * The scheduled pass that holds the receiver shown while its Follow is stopped, for the status line: what it
+   * says, the pass, for Skip, and whether Follow can take it up again.
+   * @returns {{text: string, pass: import('./stream.js').SchedulePass, follows: boolean} | null}
+   */
+  unfollowedPass() {
+    const shown = this.#shownRadio();
+    const held = this.#radios?.radios.find((one) => one.id === shown)?.pass;
+    // Ended at the set: the pass gives the receiver back at once.
+    if (!held || shown === null || this.#follow.number !== null || this.#follow.ended === 'set') return null;
+    const pass = scheduledPass(this.#schedule, held.number, held.riseS);
+    if (!pass || pass.imaging || pass.state !== 'scheduled') return null;
+    return { text: unfollowedText(held, shown), pass, follows: this.#pluginState(SATELLITES_ID)?.state === 'running' };
   }
 
   /** Once a second while a pass's notice runs: the satellites' tab's countdown. */
@@ -2549,14 +2565,21 @@ export class PluginsPane {
 
   /**
    * The schedule's banner on the receiver shown: the minute's notice of a pass, with Skip, or the pass that holds
-   * it, with Show for Meteor-M's.
-   * @param {{text: string, skip: import('./stream.js').SchedulePass | null, show: boolean}} said
+   * it, with Show for Meteor-M's, or Follow and Skip once its Follow stopped.
+   * @param {{text: string, skip: import('./stream.js').SchedulePass | null, show: boolean, follow: boolean}} said
    * @returns {HTMLElement}
    */
   #scheduleBanner(said) {
     const banner = el('div', 'sat-notice');
     banner.setAttribute('role', 'status');
     banner.append(el('span', '', said.text));
+    if (said.skip && said.follow) {
+      const b = el('button', 'btn sat-follow', 'Follow');
+      b.type = 'button';
+      b.dataset.follow = `pass:${said.skip.number}`;
+      b.setAttribute('aria-label', `Follow ${said.skip.name}`);
+      banner.append(b);
+    }
     if (said.skip) {
       const b = el('button', 'btn sat-follow', 'Skip');
       b.type = 'button';
@@ -2577,19 +2600,22 @@ export class PluginsPane {
   /**
    * What the schedule's banner says on the receiver shown, or null.
    * @param {number} now
-   * @returns {{text: string, skip: import('./stream.js').SchedulePass | null, show: boolean} | null}
+   * @returns {{text: string, skip: import('./stream.js').SchedulePass | null, show: boolean, follow: boolean} | null}
    */
   #scheduleSaid(now) {
     const shown = this.#shownRadio();
     const radio = this.#radios?.radios.find((one) => one.id === shown);
     const held = radio?.pass;
     if (radio && held) {
+      const unfollowed = this.unfollowedPass();
+      if (unfollowed) return { text: unfollowed.text, skip: unfollowed.pass, show: false, follow: unfollowed.follows };
       const imaging = scheduledPass(this.#schedule, held.number, held.riseS)?.imaging
         ?? autoOf(this.#schedule, held.number)?.imaging ?? false;
-      return { text: upText(held, radio.id, imaging), skip: null, show: imaging && this.#entry('meteor') !== undefined };
+      return { text: upText(held, radio.id, imaging), skip: null, follow: false,
+        show: imaging && this.#entry('meteor') !== undefined };
     }
     const pass = noticedPass(this.#schedule, shown, now);
-    return pass ? { text: bannerText(pass, now), skip: pass, show: false } : null;
+    return pass ? { text: bannerText(pass, now), skip: pass, show: false, follow: false } : null;
   }
 
   /**
@@ -2829,15 +2855,16 @@ export class PluginsPane {
     const autos = this.#schedule.auto.map((one) => one.number);
     // The look and the downlink only where the pane is wide enough for them, as on one view.
     const narrow = oneView || this.#body.clientWidth < SATELLITES_WIDE_PX;
-    const key = JSON.stringify([entry.id, rows, notice, this.#followNote, narrow, selected, autos,
-      said && [said.skip?.riseS, said.show], this.#shownRadio()]);
+    const buttons = said && [said.skip?.riseS, said.show, said.follow];
+    const key = JSON.stringify([entry.id, rows, notice, this.#followNote, narrow, selected, autos, buttons,
+      this.#shownRadio()]);
     if (key === this.#keys.body) return;
     this.#keys.body = key;
     // While the rows, their downlinks and Follow's buttons stay, the figures, the selection and the notice's text
     // change in place, every second: a downlink's list that is open stays open.
     const shape = JSON.stringify([entry.id, rows.map((row) => [row.key, row.name, row.up, row.downlink,
-      row.downlinkHz, row.downlinks, row.follow]), notice?.number, this.#followNote, narrow, autos,
-      said && [said.skip?.riseS, said.show], this.#shownRadio()]);
+      row.downlinkHz, row.downlinks, row.follow]), notice?.number, this.#followNote, narrow, autos, buttons,
+      this.#shownRadio()]);
     const table = this.#satArea.querySelector('table');
     if (shape === this.#satShape && table) {
       this.#fillSatelliteTable(table, rows, selected);
@@ -2905,6 +2932,11 @@ export class PluginsPane {
     const heading = body.querySelector('h3');
     if (heading) heading.id = 'plugin-card-heading';
     this.#card.replaceChildren(body);
+    // Longer words may have made it taller: it stays within the window.
+    const lowest = window.innerHeight - 8 - this.#card.offsetHeight;
+    if (!ONE_VIEW.matches && this.#card.offsetTop > lowest) {
+      this.#card.style.top = `${Math.round(Math.max(8, lowest))}px`;
+    }
     if (before) /** @type {HTMLElement | null} */ (this.#card.querySelector(`[data-act="${before}"]`))?.focus();
   }
 
@@ -3319,7 +3351,12 @@ export class PluginsPane {
     }
     const follow = /** @type {HTMLButtonElement | null} */ (target.closest('[data-follow]'));
     if (follow) {
-      const number = Number(follow.dataset.follow?.split(':')[1]);
+      const [where, id] = (follow.dataset.follow ?? '').split(':');
+      const number = Number(id);
+      if (where === 'pass') {
+        this.#host.stream.follow(number, null);     // on the pass's downlink
+        return;
+      }
       const kept = this.#results.get(SATELLITES_ID);
       const rows = satelliteRows(kept ? kept.entities : [], this.#host.downlinkPicks(), this.#follow,
         Date.now() / 1000);

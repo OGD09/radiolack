@@ -11,6 +11,9 @@ of its own, ``lora-keys.json`` (``stored``); what any interface gets of it
 is names and kinds (``describe``). ``Keys`` is what the plugin's decoder
 gets, in each block (core.py, ``Block.keys``); the radios in a process of
 their own get it through their socket pair (``copy``, ``Keys.from_copy``).
+An entry of the file that is no key to this version, of a kind that a later
+one adds or changed by hand, is counted (``left_out``) and goes back to the
+file as it came: nothing else could give its key back.
 
 Nothing here is logged, no error repeats what was typed, not even an
 unknown field's name, and no class shows a key when printed.
@@ -19,6 +22,7 @@ unknown field's name, and no class shows a key when printed.
 from __future__ import annotations
 
 import dataclasses
+import json
 import string
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -67,9 +71,21 @@ class LoraKeys:
     def __init__(self, saved: object = None) -> None:
         self._held: dict[int, tuple[str, Held]] = {}       # each one's kind and itself
         self._next = 1
-        for kind, held in _entries(saved):
-            if len(self._held) < LIMIT and not self._named(held.name):
-                self._add(kind, held)
+        self._unread: list[Any] = []        # the saved entries left out, for their file alone
+        self.left_out = 0
+        for entry in saved if isinstance(saved, list) else () if saved is None else (saved,):
+            try:
+                read = _read(entry, saved=True)
+            except ValueError:
+                read = None
+            if read is not None and read in self._held.values():
+                continue        # the same key twice, which removing it must remove
+            if read is None or len(self._held) >= LIMIT or self._named(read[1].name):
+                self.left_out += 1
+                if _writable(entry):
+                    self._unread.append(entry)
+            else:
+                self._add(*read)
 
     def __repr__(self) -> str:
         return "LoraKeys(...)"
@@ -78,11 +94,14 @@ class LoraKeys:
         """Each key's id, name and kind, for the interfaces."""
         return [{"id": number, "name": held.name, "kind": kind} for number, (kind, held) in self._held.items()]
 
-    def stored(self) -> list[dict[str, str]]:
-        """The keys as they are, for their file alone."""
-        return [{"kind": kind, **_KINDS[kind].stored(held)} for kind, held in self._held.values()]
+    def stored(self) -> list[Any]:
+        """The keys as they are, for their file alone, then the entries that
+        it had and that are left out."""
+        return [*self.copy(), *self._unread]
 
-    copy = stored       # and for the radios' processes
+    def copy(self) -> list[dict[str, str]]:
+        """The keys as they are, for the radios' processes."""
+        return [{"kind": kind, **_KINDS[kind].stored(held)} for kind, held in self._held.values()]
 
     def keys(self) -> Keys:
         return Keys.of([held for _, held in self._held.values()])
@@ -224,10 +243,20 @@ def _read(given: object, saved: bool = False) -> tuple[str, Held]:
     return kind, _KINDS[kind].read(given)
 
 
-def _entries(saved: object) -> list[tuple[str, Held]]:
-    """The keys of a saved list or a copy, those that do not read left out."""
+def _writable(entry: object) -> bool:
+    """Whether the store can write a saved entry again: half a surrogate
+    pair, which JSON's escapes may hold, would stop every file's saving."""
+    try:
+        json.dumps(entry, indent=2, ensure_ascii=False).encode()
+    except (ValueError, RecursionError):
+        return False
+    return True
+
+
+def _entries(copied: object) -> list[tuple[str, Held]]:
+    """The keys of a copy, those that do not read left out."""
     entries = []
-    for each in saved if isinstance(saved, list) else ():
+    for each in copied if isinstance(copied, list) else ():
         try:
             entries.append(_read(each, saved=True))
         except ValueError:

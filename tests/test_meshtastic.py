@@ -22,7 +22,7 @@ from tests.lora_modulator import BOAT, BUOY, MESH_KEY, mesh_content, mesh_packet
 from tests.test_plugins_core import Changes, eventually
 
 KNOWN = lora.channel(869_525_000, 250_000.0, "Meshtastic")
-DEFAULT = meshtastic.preset_channel(11, 250_000.0)
+DEFAULT, CUSTOM = meshtastic.default_channels(11, 250_000.0)
 OWN = meshtastic.Channel("Boats", MESH_KEY)
 TEXT = mesh_content(1, b"Sea calm")
 
@@ -53,8 +53,15 @@ class PacketTest(unittest.TestCase):
                 self.assertIsNone(meshtastic.packet_of(payload))
         self.assertIsNotNone(meshtastic.packet_of(whole[:16]))      # a header alone
 
+    def test_a_default_channel_s_names(self) -> None:
+        self.assertEqual([each.name for each in (DEFAULT, CUSTOM)], ["LongFast", "Custom"])
+        # Settings of no preset are typed alone, and a preset's may be too.
+        self.assertEqual([each.name for each in meshtastic.default_channels(9, 62_500.0)], ["Custom"])
+        sent = mesh_packet(BUOY, 1, TEXT, channel="Custom")
+        self.assertEqual(message(sent, DEFAULT, CUSTOM), ('Text: "Sea calm"', {}))
+        self.assertIsNone(message(sent, DEFAULT))
+
     def test_reads_a_channel_s_message_under_its_key_alone(self) -> None:
-        assert DEFAULT is not None
         said = ('Text: "Sea calm"', {})
         self.assertEqual(message(mesh_packet(BUOY, 1, TEXT), DEFAULT), said)
         self.assertIsNone(message(mesh_packet(BUOY, 1, TEXT)))
@@ -81,7 +88,6 @@ class PacketTest(unittest.TestCase):
         self.assertEqual(read, 0)
 
     def test_a_direct_message_for_its_addressee_s_own_key_is_not_read(self) -> None:
-        assert DEFAULT is not None
         sent = bytearray(mesh_packet(BUOY, 1, TEXT, to=BOAT))
         sent[13] = 0        # such a packet names no channel
         self.assertIsNone(message(bytes(sent), DEFAULT, OWN))
@@ -94,7 +100,6 @@ class PacketTest(unittest.TestCase):
 
     def test_random_bytes_never_raise(self) -> None:
         rng = random.Random(11)
-        assert DEFAULT is not None
         for _ in range(5_000):
             payload = rng.randbytes(rng.randrange(60))
             meshtastic.parse(payload)
@@ -125,6 +130,40 @@ class ReadTest(unittest.TestCase):
                 (70, b"\x01\x02", "Traceroute", {}), (256, b"\xff", "Private application", {})):
             with self.subTest(port=port, says=says):
                 self.assertEqual(message(mesh_packet(BUOY, 1, mesh_content(port, payload)), DEFAULT), (says, fields))
+
+    def test_what_recent_firmwares_add_reads_too(self) -> None:
+        # The bits that a position kept (field 23), a packet that came through the internet (via_mqtt, 0x10), and a
+        # name as long as the firmware lets one be.
+        rounded = made.mesh_position(-46.35, -123.1) + made.number_field(23, 13)
+        found = message(mesh_packet(BUOY, 1, mesh_content(3, rounded)), DEFAULT)
+        assert found is not None
+        self.assertEqual((found[1]["latitude"], found[1]["longitude"]), (-46.35, -123.1))
+        relayed = bytearray(mesh_packet(BUOY, 1, TEXT))
+        relayed[12] |= 0x10
+        self.assertEqual(message(bytes(relayed), DEFAULT), ('Text: "Sea calm"', {}))
+        name = "Buoy north of the reef, the second of 40"
+        self.assertEqual(len(name), 40)
+        sent = mesh_packet(BUOY, 1, mesh_content(4, made.bytes_field(2, name.encode())))
+        self.assertEqual(message(sent, DEFAULT), (f"Its name: {name}", {"name": name}))
+
+    def test_a_text_shows_as_sent(self) -> None:
+        # Among them an emoji that Python's Unicode may not know yet, and one made of three, joined.
+        for text in ("\U0001FAE9", "Sea \U0001F468\u200d\U0001F469\u200d\U0001F467 calm", "7\u00a0h", "{altitude_m}"):
+            with self.subTest(text=ascii(text)):
+                self.assertEqual(message(mesh_packet(BUOY, 1, mesh_content(1, text.encode())), DEFAULT),
+                                 (f'Text: "{text}"', {}))
+
+    def test_what_would_not_show_or_turn_a_line_shows_as_spaces(self) -> None:
+        for text, says in (("a\r\nb\x00c\x9bd\u2028e\u2029f", 'Text: "a  b c d e f"'),
+                           ("\u202eab\u2066c\u2069", 'Text: "ab c"'), (" \n", "Text, empty"),
+                           ("\u200b\ufe0f", "Text, empty")):
+            with self.subTest(text=ascii(text)):
+                self.assertEqual(message(mesh_packet(BUOY, 1, mesh_content(1, text.encode())), DEFAULT), (says, {}))
+        # Nothing to name a node by: its number stays.
+        for name in ("\u200b", " \x07 "):
+            node = made.bytes_field(2, name.encode()) + made.bytes_field(3, b"BN")
+            sent = mesh_packet(BUOY, 1, mesh_content(4, node))
+            self.assertEqual(message(sent, DEFAULT), ("Its name: BN", {"short_name": "BN"}))
 
     def test_a_content_that_does_not_read_whole_is_not_a_message(self) -> None:
         nowhere = made.fixed_field(1, 910_000_000) + made.fixed_field(2, 0)
@@ -164,9 +203,28 @@ class PluginTest(unittest.TestCase):
         self.assertEqual({key: said[key] for key in ("says", "sender", "format", "speed_km_h", "altitude_m")},
                          {"says": "Position -46.35000, -123.10000, {speed_km_h}, {altitude_m}", "sender": "Buoy north",
                           "format": "Meshtastic", "speed_km_h": 14, "altitude_m": 2})
-        texts = [self.read(decoder, mesh_packet(BOAT, number, TEXT, to=to)).messages[0]["says"]
-                 for number, to in enumerate((made.MESH_ALL, BUOY))]
-        self.assertEqual(texts, ['Text to all: "Sea calm"', 'Text to Buoy north: "Sea calm"'])
+        texts = [self.read(decoder, mesh_packet(BOAT, number, mesh_content(1, text), to=to)).messages[0]["says"]
+                 for number, (text, to) in enumerate(((b"Sea calm", made.MESH_ALL), (b"Sea calm", BUOY),
+                                                      (b" ", made.MESH_ALL)))]
+        self.assertEqual(texts, ['Text to all: "Sea calm"', 'Text to Buoy north: "Sea calm"', "Text to all, empty"])
+
+    def test_braces_in_a_text_are_not_its_node_s_values(self) -> None:
+        decoder = LoraDecoder(500_000.0, settings())
+        self.read(decoder, mesh_packet(BUOY, 1, mesh_content(3, made.mesh_position(-46.35, -123.1, 7, 14))))
+        found = self.read(decoder, mesh_packet(BUOY, 2, mesh_content(1, b"{altitude_m}, {speed_km_h}")))
+        said = 'Text to all: "{altitude_m}, {speed_km_h}"'
+        self.assertEqual((found.messages[0]["says"], found.journal[0][1].endswith(said)), (said, True))
+        self.assertFalse({"altitude_m", "speed_km_h"} & found.messages[0].keys())
+        (node,) = found.entities.values()
+        self.assertEqual((node["altitude_m"], node["speed_km_h"]), (7, 14))
+
+    def test_the_default_channel_of_settings_typed_by_hand(self) -> None:
+        sent = mesh_packet(BUOY, 1, TEXT, channel="Custom")
+        found = self.read(LoraDecoder(500_000.0, settings()), sent)
+        self.assertEqual((found.messages[0]["says"], found.entities["Meshtastic !0badf00d"]["channel"]),
+                         ('Text to all: "Sea calm"', "Custom"))
+        found = self.read(LoraDecoder(500_000.0, settings(meshtastic_default=False)), sent)
+        self.assertIn("encrypted", found.messages[0]["says"])
 
     def test_without_its_channel_s_key_the_header_alone(self) -> None:
         sent = mesh_packet(BOAT, 1, TEXT, channel="Boats", key=MESH_KEY, hops_left=1)
@@ -231,6 +289,19 @@ class PluginTest(unittest.TestCase):
             self.assertEqual((len(nodes._nodes), len(nodes._heard_s), len(nodes._repeats)), (3, 3, 3))
         nodes.forget(100.0 + 3_601, 3_600.0)
         self.assertEqual((nodes._nodes, nodes._heard_s, nodes._repeats), ({}, {}, {}))
+
+    def test_a_node_heard_again_is_kept_whatever_the_others(self) -> None:
+        nodes = meshtastic.Nodes()
+        heard = (BUOY, 100.0), (BOAT, 200.0), (BUOY, 3_000.0), (made.HIDDEN, 3_100.0)
+        for number, (sender, heard_s) in enumerate(heard):
+            packet = meshtastic.packet_of(mesh_packet(sender, number, TEXT))
+            assert packet is not None
+            nodes.read(packet, (), heard_s)
+        nodes.forget(3_550.0, 3_600.0)      # none is that old, but two packets
+        self.assertEqual(list(nodes._nodes), [BOAT, BUOY, made.HIDDEN])
+        self.assertEqual(list(nodes._repeats), [(BUOY, 2), (made.HIDDEN, 3)])
+        nodes.forget(3_801.0, 3_600.0)
+        self.assertEqual((list(nodes._nodes), list(nodes._heard_s)), ([BUOY, made.HIDDEN],) * 2)
 
     def test_a_decoder_made_again_keeps_the_nodes(self) -> None:
         first = LoraDecoder(500_000.0, settings())

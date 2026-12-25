@@ -5,9 +5,10 @@
  * changed as the user's own, which replaces it until removed; the import
  * of orbital elements from a file and CelesTrak's option, this computer's
  * alone; and the satellites received automatically (the schedule,
- * schedule.js), each with its receiver, its minimum elevation and, without
- * images, its downlink and Record the audio, any client's. The form's checks are the engine's (satellites.py), so that a
- * mistake shows at once beside the field; the engine checks again.
+ * schedule.js), each with its receiver, its minimum elevation, its
+ * downlink and, without images, Record the audio, any client's. The form's
+ * checks are the engine's (satellites.py), so that a mistake shows at once
+ * beside the field; the engine checks again.
  */
 
 import { formatFrequency, parseFrequency } from './frequency.js';
@@ -403,16 +404,15 @@ export class AutoSettings {
         return div;
       };
       block.append(el('b', '', row.name), line('Receiver ', receiver), line('Above ', elevation, '° of elevation'));
-      if (row.imaging) {
-        block.append(line('Decoded by Meteor-M'));
-      } else {
-        if (row.downlinks.length) {
-          const downlink = select(`sat-auto-downlink-${row.number}`, `${row.name}'s downlink, which Follow takes`,
-            row.downlinks.map((one) => [String(one.frequencyHz), one.text]),
-            String(row.frequencyHz ?? row.downlinks[0].frequencyHz));
-          downlink.dataset.autoField = 'frequency_hz';
-          block.append(line('Follows ', downlink));
-        }
+      if (row.downlinks.length) {
+        const downlink = select(`sat-auto-downlink-${row.number}`,
+          `${row.name}'s downlink, which ${row.imaging ? 'Meteor-M decodes' : 'Follow takes'}`,
+          row.downlinks.map((one) => [String(one.frequencyHz), one.text]),
+          String(row.frequencyHz ?? row.downlinks[0].frequencyHz));
+        downlink.dataset.autoField = 'frequency_hz';
+        block.append(line(row.imaging ? 'Decodes ' : 'Follows ', downlink));
+      }
+      if (!row.imaging) {
         const audio = el('input');
         audio.type = 'checkbox';
         audio.id = `sat-auto-audio-${row.number}`;
