@@ -562,6 +562,28 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(await self.engine.plugin_image(*where, 0, 20))
         self.assertEqual(radio._parts, {})
 
+    async def test_an_image_beyond_the_channel_s_bound_crosses_in_parts_and_is_refused_in_one_message(self):
+        self.engine.close()
+        self.engine = self.started(plugins=("tests.probe_plugins:LARGE",))
+        radio, subscription = await self.shown({"kind": "synthetic"})
+        radio.configure_plugin({"id": "probe_large", "run": True}, subscription)
+        radio.configure_plugin({"results": ["probe_large"]}, subscription)
+        results = await message_where(subscription, lambda message: isinstance(message, dict)
+                                      and message.get("type") == "plugin_results" and bool(message.get("images")))
+        [image] = results["images"]
+        self.assertGreater(image["bytes"], radioproc.MAX_HEADER)
+        file, size = b"", 1 << 18
+        while len(file) < image["bytes"]:
+            part = await self.engine.plugin_image(radio.id, "probe_large", image["number"], "image", len(file), size)
+            self.assertEqual((part.size, len(part.data)), (image["bytes"], min(size, image["bytes"] - len(file))))
+            file += part.data
+        self.assertEqual((file[:8], file[-8:-4]), (b"\x89PNG\r\n\x1a\n", b"IEND"))
+        # Asked for through the stream, as an older interface does: an error, rather than nothing.
+        with captured_log():
+            radio.configure_plugin({"id": "probe_large", "image": image["number"]}, subscription)
+            error = await message_where(subscription, state("error"))
+        self.assertEqual((error["command"], "too large" in error["message"]), ("plugin", True))
+
     @needs_sgp4
     async def test_meteor_m_records_the_fake_pass_on_its_reserved_receiver(self):
         # Reserved by hand for the pass under way: the receiver 256 kHz above 137.900 MHz at 1.024 MS/s, the

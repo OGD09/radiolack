@@ -6743,6 +6743,38 @@ variants A and A, kept outside the repository:
   own row above the buttons. The Record menu lists the channel's
   recording as it grows.
 
+### Meteor-M's images over a slow link (2026-12-25)
+
+A 12-minute pass's composite is a PNG file of about 20 MB. Sent through
+the stream, in base64, it held up the sound and the spectrum of a device
+on a slow link for as long as it took to send, and one through a second
+receiver never came, beyond what a message from its process may hold.
+
+- **The files by HTTP** (`server.py`, `/plugin-images/...`, protocol.md):
+  each read part by part (`Results.image_part`) from the one copy that
+  the plugin keeps, across a radio's process too
+  (`RadioProcess.plugin_image`), so that a client that reads slowly holds
+  32 KiB, not a file. Two at once to a client, six in all, eight more of
+  a client's waiting. An image that leaves the plugin meanwhile, a client
+  that takes nothing for 20 s, a device forgotten or remote access off
+  end the download; nothing logged names the image or the pass.
+- **The sound first**: TCP alone would fill the link's queue with the
+  image, the sound waiting behind it. What is on its way to a device of
+  an image, sent and not acknowledged, stays within what its link carries
+  in 60 ms, measured as it goes, 16 KiB at least (`_Pace`).
+- **A thumbnail** (`THUMBNAIL_VIEW`), the first view averaged to 384
+  pixels on its longest side, made in the plugin's thread and counted in
+  the 256 MiB: three device pixels for each of the gallery's on a phone.
+  It goes by HTTP too: the 90 KB of a pass's would take longer on such a
+  link than the player's 150 ms.
+- **The mesh alone** (`MESH_VIEW`), for the map, through the stream.
+- **The stream still gives whole images**, to an interface that asks for
+  them so; one beyond a process's bound is now answered by an error.
+
+MEASURED
+
+The interface takes the files this way in a pull request of its own.
+
 ### Meteor-M's done when
 
 Meteor-M's step is done when the owner, with an antenna for 137 MHz on

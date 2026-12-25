@@ -94,21 +94,23 @@ class Channel:
         self._writer = writer
         self.left_out = 0       # messages left out for a reader behind
 
-    def post(self, header: Mapping[str, Any], data: bytes = b"", *, droppable: bool = False) -> None:
+    def post(self, header: Mapping[str, Any], data: bytes = b"", *, droppable: bool = False) -> bool:
         """Send one message, unless the channel is closing, or ``droppable``
         while the other end is behind, or beyond the bounds that the other
-        end's ``receive`` refuses, logged."""
+        end's ``receive`` refuses, logged. Returns False for the last
+        alone."""
         if self._writer.is_closing():
-            return
+            return True
         if droppable and self._writer.transport.get_write_buffer_size() > BEHIND_BYTES:
             self.left_out += 1
-            return
+            return True
         text = json.dumps(header, separators=(",", ":")).encode()
         if len(text) > MAX_HEADER or len(data) > MAX_DATA:     # the other end would end the channel
             log.error("a radio's %s message left out: %d bytes, beyond the channel's bound",
                       str(header.get("op"))[:40], len(text) + len(data))
-            return
+            return False
         self._writer.write(FRAME.pack(len(text), len(data)) + text + data)
+        return True
 
     async def receive(self) -> tuple[dict[str, Any], bytes] | None:
         """The next message, or None once the other end closed. Raises
@@ -170,7 +172,11 @@ class ClientProxy:
 
     def reply(self, message: dict[str, Any]) -> None:
         self._outlet.flush()        # after the states it follows
-        self._outlet.channel.post({"op": "reply", "client": self.id, "message": message})
+        if not self._outlet.channel.post({"op": "reply", "client": self.id, "message": message}):
+            # An image of a plugin alone may be that long, which the interface takes by HTTP.
+            self._outlet.channel.post({"op": "reply", "client": self.id, "message": {
+                "type": "error", "command": "plugin",
+                "message": "this image is too large to be sent this way: load the page again"}})
 
     def put_frame(self, frame: bytes) -> None:
         self._outlet.data("frame", self, frame)

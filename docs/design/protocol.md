@@ -1613,7 +1613,10 @@ preferences apart from this computer's.
     sound included, 27 s at 1 MB/s, so that an interface takes the files
     by HTTP instead (`GET /plugin-images/...`,
     [From the interface](#from-the-interface)) from an engine whose
-    images may give `thumbnail_bytes`. An image placed on the Earth, a
+    images may give `thumbnail_bytes`. A receiver after the first, in a
+    process of its own, sends no message beyond 16 MiB, a pass of about
+    7 minutes: the interface gets an `error` message instead, and the
+    file by HTTP. An image placed on the Earth, a
     Meteor-M pass, gives with its first view, or alone, without `data`,
     for the view `mesh`, its `mesh`: `rows` and
     `columns`, pixel coordinates, each growing from the image's first

@@ -10,6 +10,7 @@ import http.cookies
 import json
 import socket
 import ssl
+import sys
 import tempfile
 import time
 import unittest
@@ -27,7 +28,7 @@ from radiolack.plugins import adsb, ais, aprs, ft8plugin, ism, lora, meteor, pag
 from radiolack.fine import FRAME_KIND_FINE, REMOTE_FINE_BINS
 from radiolack.recordings import wav_header
 from radiolack.remote import REMOTE_FILE, SESSION_COOKIE
-from radiolack.server import CLOSE_MOVING, CLOSE_NOT_PAIRED, CLOSE_REMOTE_OFF, LocalServer, _limit_ahead, _limit_unsent
+from radiolack.server import CLOSE_MOVING, CLOSE_NOT_PAIRED, CLOSE_REMOTE_OFF, LocalServer, _limit_unsent, _Pace
 from radiolack.spectrum import FRAME_HEADER, FRAME_KIND_SPECTRUM
 from radiolack.store import Store
 from tests.test_tiles import PNG as TILE_PNG, StandInTileServer
@@ -469,6 +470,21 @@ class RemoteAccessTest(unittest.IsolatedAsyncioTestCase):
         self.assertLess(len(asked), 1024)
         self.assertEqual((await self.get(device, path))[0], 403)
 
+    async def test_a_device_that_leaves_an_image_on_its_way_logs_nothing(self):
+        async def plugin_image(_engine, *where) -> ImagePart:
+            return ImagePart(1 << 28, 1.0, bytes(where[-1]))
+
+        self.enterContext(mock.patch.object(Engine, "plugin_image", plugin_image))
+        await self.turn_on()
+        device = self.device()
+        await self.pair(device)
+        with self.assertNoLogs(level="WARNING"):        # closing the images' tab is no error
+            async with device.get(f"{self.base}plugin-images/2/meteor/7/colour") as response:
+                await response.content.readexactly(2048)
+                await asyncio.sleep(0.3)        # it reads no more: what is on its way waits
+                response.close()
+            await asyncio.sleep(0.3)
+
     async def test_a_paired_device_records_and_downloads_but_does_not_choose_the_folder(self):
         await self.turn_on()
         folder = self.directory.parent / "recordings"
@@ -764,15 +780,42 @@ class UnsentLimitTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(sock.getsockopt(socket.IPPROTO_TCP, socket.TCP_NOTSENT_LOWAT), 16 * 1024)
         _limit_unsent(None)     # a request whose connection already closed
 
-    async def test_an_image_s_connection_sends_little_ahead(self):
-        with socket.socket() as sock:
+    @unittest.skipUnless(sys.platform == "linux", "Linux's sockets tell what is not acknowledged")
+    async def test_an_image_waits_for_what_is_on_its_way_to_be_acknowledged(self):
+        with socket.socket() as listening:
+            listening.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)     # little taken unread
+            listening.bind(("127.0.0.1", 0))
+            listening.listen(1)
+            sending = socket.create_connection(listening.getsockname())
+            sending.setblocking(False)
+            device, _ = listening.accept()
+        with sending, device:
             transport = mock.Mock(spec=asyncio.WriteTransport)
-            transport.get_extra_info.return_value = sock
-            _limit_ahead(transport)
-            transport.set_write_buffer_limits.assert_called_once_with(high=16 * 1024)
-            # Linux reserves as much again for its own use.
-            self.assertLessEqual(sock.getsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF), 2 * 16 * 1024)
-        _limit_ahead(None)
+            transport.get_extra_info.return_value = sending
+            pace = _Pace(transport)
+            await asyncio.wait_for(pace.sent(0), 5)
+            left = sending.send(bytes(32 * 1024))
+            waits = asyncio.ensure_future(pace.sent(left))
+            self.assertEqual(await asyncio.wait({waits}, timeout=0.3), (set(), {waits}))
+            device.settimeout(5)
+            while left:
+                left -= len(await asyncio.to_thread(device.recv, left))
+            await asyncio.wait_for(waits, 5)
+        await pace.sent(1)      # its socket closed: nothing to wait for
+        await _Pace(None).sent(1)
+
+    def test_an_image_s_pace_follows_what_the_link_carries(self):
+        now_s = 100.0
+        with mock.patch("radiolack.server.time.monotonic", lambda: now_s):
+            pace = _Pace(None)
+            self.assertEqual(pace._bound, 16 * 1024)
+            for rate, bound in ((1e6, 60_000), (5e5, 30_000), (1e4, 16 * 1024), (1e9, 1024 * 1024)):
+                with self.subTest(rate=rate):
+                    now_s += 0.2
+                    pace._measure(pace._measured[1] + int(rate * 0.2))
+                    self.assertAlmostEqual(pace._bound, bound, delta=1)
+                    pace._measure(pace._measured[1])        # too soon to measure
+                    self.assertAlmostEqual(pace._bound, bound, delta=1)
 
 
 if __name__ == "__main__":

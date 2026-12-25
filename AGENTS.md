@@ -45,7 +45,7 @@ the history under the tag `v0.1.0`.
   and the plugins' images
   (`/plugin-images/<radio>/<plugin>/<number>/<view>`), part by part, few
   at once (`_ImageDownloads`) and to a device little ahead of what it
-  acknowledged (`_limit_ahead`), so that none holds up its sound,
+  acknowledged (`_Pace`), so that none holds up its sound,
   on both listeners; starts the scan given at start;
   remote access's HTTPS listener, a second application with a runner of
   its own, in the same loop, which follows the computer's addresses while
@@ -188,7 +188,8 @@ the history under the tag `v0.1.0`.
   the server asks for (`plugin_image`), one at a time each; a call that fails is answered and logged,
   never ending it; framed
   JSON headers with binary data, the frames dropped for a parent behind,
-  a message beyond the bounds left out and logged by its sender;
+  a message beyond the bounds left out and logged by its sender, a reply
+  then an error for the interface that asked;
   closed, it releases its receiver, killed after 10 s; its socket closed,
   as when Radiolack's process ends however it ends, it releases its
   receiver too, ending itself 10 s later whatever a call stuck in a
@@ -1997,6 +1998,9 @@ the history under the tag `v0.1.0`.
   device gives samples that count up (`fakes.sample_numbers`), by which
   `tests/test_lost_samples.py` checks what `Block.lost_s` tells, from the
   receiver to the decoder, a radio's process held up included.
+  `tests/test_plugin_images.py` downloads a plugin's images from the
+  server: the route's refusals, the turns, a client that stalls or
+  leaves, an image that goes meanwhile.
   `tests/test_channel_rates.py` checks every shipped plugin's channels at
   every rate that a receiver may give.
   `tests/mode_s_modulator.py` makes Mode S frames of fictitious aircraft
@@ -2272,6 +2276,8 @@ the history under the tag `v0.1.0`.
   declared ports, reading them through real sockets on 127.0.0.1, and
   `IMAGING`, outside `NAMES` too, which gives small images, a row every
   0.1 s, which `tests/test_plugins_radio.py` sends and saves, and
+  `LARGE`, outside `NAMES` too, whose one image weighs more than a
+  message between processes may, which `tests/test_radioproc.py` crosses,
   `SELF_RECORDING`, outside `NAMES` too, which asks for its channel's
   recording itself and stops it, which `tests/test_plugin_recordings.py`
   runs, `NUMBERED`, outside `NAMES` too, which compares what it is told

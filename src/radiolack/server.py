@@ -54,7 +54,10 @@ import logging
 import os
 import re
 import socket
+import struct
+import sys
 import threading
+import time
 from collections import Counter
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
@@ -74,6 +77,12 @@ from .scanners import SCANNERS
 from .store import Store
 from .synthetic import SyntheticBand
 from .tiles import KEY_LENGTH, MAX_ZOOM, TileFetcher, TileUnavailable
+
+try:
+    import fcntl
+    import termios
+except ImportError:     # Windows
+    fcntl = termios = None      # type: ignore[assignment]
 
 LOOPBACK_HOST = "127.0.0.1"
 PROTOCOL_VERSION = 9
@@ -106,7 +115,12 @@ _DOWNLOAD_CHUNK = 256 * 1024    # a recording goes out in parts this large
 _DOWNLOAD_TYPES = {".wav": "audio/wav", ".txt": "text/plain; charset=utf-8", ".jsonl": "text/plain; charset=utf-8",
                    ".nmea": "text/plain; charset=utf-8", ".png": "image/png"}     # SigMF's files: bytes
 _IMAGE_PART = 32 * 1024         # a plugin's image goes out in parts this large, each asked from its radio in turn
-_IMAGE_SEND_BUFFER = 16 * 1024  # bytes of it that the system sends a device ahead, so that the sound's wait behind few
+_IMAGE_REMOTE_PART = 8 * 1024   # to a device, whose sound goes out between them
+_IMAGE_AHEAD_S = 0.06           # on its way to a device, what its link carries in this long: the player holds 0.15 s
+_IMAGE_AHEAD_LEAST = 16 * 1024  # but no fewer bytes than this
+_IMAGE_AHEAD_MOST = 1024 * 1024
+_IMAGE_MEASURE_S = 0.1          # what the link carries is measured over this long at least
+_IMAGE_LOOK_S = 0.004           # and what it acknowledged looked at this often
 _IMAGE_STALL_S = 20.0           # a part that a client does not take within this long ends its download
 _IMAGES_AT_ONCE = 6             # the images going out at once, to a listener's clients in all
 _IMAGES_PER_CLIENT = 2          # and to one device, or to this computer
@@ -584,22 +598,23 @@ class _ImageDownloads:
 
 
 async def _image(request: web.Request, engine: Engine, downloads: _ImageDownloads, client: str,
-                 allowed: Callable[[], bool]) -> web.StreamResponse:
+                 allowed: Callable[[], bool], pace: _Pace | None = None) -> web.StreamResponse:
     """The PNG file of a plugin's image that the request names, part by
     part, so that no other copy of it is made, whatever the client's pace:
     HTTPNotFound, without saying more, for one that there is not, and
     HTTPForbidden when another site's page asks for it. The download ends,
     short, once the client leaves or stops reading, the image goes, or
     ``client``, a device's id or "" for this computer, is no longer
-    ``allowed``."""
+    ``allowed``. ``pace`` is a device's, whose sound goes first."""
     if request.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
         raise web.HTTPForbidden(text="An image for another site.\n")
     asked = request.match_info
     where = int(asked["radio"]), asked["plugin"], int(asked["number"]), asked["view"]
+    size = _IMAGE_PART if pace is None else _IMAGE_REMOTE_PART
     async with downloads.turn(client):
         if request.transport is None or request.transport.is_closing() or not allowed():
             raise web.HTTPNotFound()    # it left while it waited, or may no longer have it
-        first = part = await engine.plugin_image(*where, 0, _IMAGE_PART)
+        first = part = await engine.plugin_image(*where, 0, size)
         if first is None:
             raise web.HTTPNotFound()
         response = web.StreamResponse(headers={
@@ -615,6 +630,8 @@ async def _image(request: web.Request, engine: Engine, downloads: _ImageDownload
         while part is not None and part.data and part[:2] == first[:2] and allowed():
             try:
                 await asyncio.wait_for(response.write(part.data), _IMAGE_STALL_S)
+                if pace is not None:
+                    await asyncio.wait_for(pace.sent(len(part.data)), _IMAGE_STALL_S)
             except (asyncio.TimeoutError, ConnectionError):     # it reads no more, or left
                 if request.transport is not None:
                     request.transport.abort()       # what waits for it goes too
@@ -623,7 +640,7 @@ async def _image(request: web.Request, engine: Engine, downloads: _ImageDownload
             if sent >= first.size:
                 await response.write_eof()
                 break
-            part = await engine.plugin_image(*where, sent, _IMAGE_PART)
+            part = await engine.plugin_image(*where, sent, size)
     return response
 
 
@@ -934,10 +951,9 @@ class RemoteListener:
         device = self._device(request)
         if device is None:
             raise web.HTTPForbidden(text="This device is not paired.\n")
-        _limit_ahead(request.transport)
         # Asked again at each part: turning remote access off, or forgetting the device, ends it.
         return await _image(request, self._engine, self._images, device.id,
-                            lambda: self._serving and self._device(request) is not None)
+                            lambda: self._serving and self._device(request) is not None, _Pace(request.transport))
 
     async def _certificate(self, _request: web.Request) -> web.Response:
         """The local authority's root certificate, which a device installs."""
@@ -1033,17 +1049,43 @@ def _limit_unsent(transport: asyncio.BaseTransport | None) -> None:
             log.warning("a remote stream may fall behind on a slow link: %s", error)
 
 
-def _limit_ahead(transport: asyncio.BaseTransport | None) -> None:
-    """Have the system send a device little of an image ahead of what it
-    acknowledged: on a slow link, all that is ahead waits in the same
-    queue as the device's stream, whose sound would then come late."""
-    _limit_unsent(transport)
-    sock = transport.get_extra_info("socket") if transport is not None else None
-    if sock is not None:
+class _Pace:
+    """Keeps what is on its way to a device of an image, sent and not
+    acknowledged, to what the link carries in _IMAGE_AHEAD_S, measured as
+    it goes: left to TCP alone, the image fills the link's queue, where
+    the device's sound then waits. On Linux, whose sockets tell what is
+    not acknowledged; elsewhere, the image goes at TCP's own pace."""
+
+    def __init__(self, transport: asyncio.BaseTransport | None) -> None:
+        _limit_unsent(transport)
+        self._socket = transport.get_extra_info("socket") if transport is not None else None
+        self._sent = 0
+        self._bound = _IMAGE_AHEAD_LEAST
+        self._measured = time.monotonic(), 0     # when, and the bytes acknowledged by then
+
+    async def sent(self, size: int) -> None:
+        """``size`` bytes more were written: returns once the next may be."""
+        self._sent += size
+        while (ahead := self._ahead()) > self._bound:
+            self._measure(self._sent - ahead)
+            await asyncio.sleep(_IMAGE_LOOK_S)
+
+    def _measure(self, acknowledged: int) -> None:
+        now, (then, before) = time.monotonic(), self._measured
+        if now - then >= _IMAGE_MEASURE_S:
+            self._measured = now, acknowledged
+            carried = (acknowledged - before) / (now - then) * _IMAGE_AHEAD_S
+            self._bound = min(max(carried, _IMAGE_AHEAD_LEAST), _IMAGE_AHEAD_MOST)
+
+    def _ahead(self) -> int:
+        """The bytes written that the device has not acknowledged."""
+        if self._socket is None or fcntl is None or termios is None or sys.platform != "linux":
+            return 0
         try:
-            sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, _IMAGE_SEND_BUFFER)
-        except OSError as error:
-            log.warning("a remote stream may fall behind on a slow link: %s", error)
+            [waiting] = struct.unpack("i", fcntl.ioctl(self._socket.fileno(), termios.TIOCOUTQ, bytes(4)))
+        except (OSError, ValueError):       # it closed: the next write tells
+            return 0
+        return waiting
 
 
 def _same_origin(request: web.Request) -> bool:
