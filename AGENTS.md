@@ -1642,18 +1642,19 @@ the history under the tag `v0.1.0`.
   the form that adds or changes one, its checks the engine's, Remove's
   second press, the elements' file, CelesTrak's option and the
   antenna's position, and those Received automatically, `AutoSettings`,
-  each one's receiver, minimum elevation and, without images, downlink
-  and Record the audio),
+  each one's receiver, minimum elevation, downlink and, without images,
+  Record the audio),
   `schedule.js` (the schedule's interface, plugins.md, Scheduling and
   Meteor-M's pull request 7b: a pass of the satellites' plugin matched
   with the schedule's, its kind on the timeline, scheduled, skipped or
   neither, its card's words and Skip or Schedule, the minute's notice on
   the receiver shown, for the status line and the satellites' tab, the
-  pass that holds a receiver, the satellites received automatically as
-  their settings show them, the minimum elevation typed and the
-  `schedule` commands; `pane.js` draws the Auto column, the card, a
-  sheet on one view, and the tab's notice, `main.js` the status line's
-  with its Skip),
+  pass that holds a receiver, its Follow stopped or not, the satellites
+  received automatically as their settings show them, the minimum
+  elevation typed and the `schedule` commands; `pane.js` draws the Auto
+  column, the card, a sheet on one view, and the tab's notice, `main.js`
+  the status line's, with Skip, and Follow for a pass whose Follow
+  stopped),
   `shapes.js` (plugins.md, Where the aircraft's shapes stand and Where
   APRS's tab stands: the maps' shapes, the aircraft's, APRS's stations'
   and AIS's vessels' and stations', FT8's dot, FT4's square and WSPR's diamond, which

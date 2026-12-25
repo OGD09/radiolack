@@ -408,9 +408,12 @@ satellites plugin's passes
   a press on a pass opens its card, its times, highest elevation and
   directions, what will happen, with Skip or Schedule; in the
   satellites' settings, "Received automatically", each ticked satellite
-  with its receiver, its minimum elevation and, without images, its
-  downlink and Record the audio. On the iPhone, the pass's card is a
-  sheet in Passes, with "Skip this pass". Set aside: the settings in a
+  with its receiver, its minimum elevation, its downlink and, without
+  images, Record the audio. On the iPhone, the pass's card is a
+  sheet in Passes, with "Skip this pass". Added on mock-ups that the
+  owner approved on 2026-12-25: an imaging satellite's downlink;
+  Schedule on the card of a pass skipped for an overlap; Follow and Skip
+  while a pass whose Follow stopped holds the receiver. Set aside: the settings in a
   card under the row; a card over the spectrum during the minute.
 - **The protocol** carries the schedules, the next scheduled passes, the
   minute's notice and the commands that tick, skip and schedule, any
@@ -6404,7 +6407,7 @@ Pull request 7b, the scheduler's interface, as the mock-ups of
   plugin matched with the schedule's by its rise within `MATCH_S`, its
   kind on the timeline, its card's words and Skip or Schedule, the
   minute's notice on the receiver shown, counted to when the pass takes
-  it, the pass that holds it, the
+  it, the pass that holds it, its Follow stopped or not, the
   satellites received automatically as their settings show them, and
   the commands. `stream.js` decodes the schedule message and the radios'
   `pass`, and sends `schedule`.
@@ -6416,15 +6419,18 @@ Pull request 7b, the scheduler's interface, as the mock-ups of
   press on a pass opens its card, which stands above the timeline when
   there is no room under it, a sheet on one view with "Skip this pass";
   the minute's notice, with Skip, and during a pass what it does with
-  the receiver, with Show for Meteor-M's, in place of Follow's notice.
+  the receiver, with Show for Meteor-M's, or, once its Follow stopped,
+  that it keeps the receiver, with Follow, on the pass's downlink while
+  the plugin runs, and Skip, in place of Follow's notice.
 - **The satellites' settings** (`satelliteform.js`, `AutoSettings`):
   "Received automatically", each satellite's Receiver, minimum
-  elevation, and without images its downlink and Record the audio,
-  each change sent at once.
+  elevation, downlink, among its LRPT ones for one that sends images,
+  and without images Record the audio, each change sent at once.
 - **The status line** (`main.js`): the minute's notice of a pass that
   takes the receiver shown, with Skip, "and stops the range scan" while
   one runs, counted down each second; during the pass, "reserved for
-  Meteor-M until 14:46", or the pass's own words; Follow ended by a
+  Meteor-M until 14:46", or the pass's own words, or the tab's once its
+  Follow stopped, with Follow and Skip; Follow ended by a
   pass says so.
 - **Meteor-M's journal**: a pass of one of its satellites taking the
   receiver, and one skipped at its rise, for the user, for the overlap,
@@ -6437,7 +6443,9 @@ Pull request 7b, the scheduler's interface, as the mock-ups of
   `tests/test_scheduled_pass.py`, the notes in Meteor-M's results;
   `tests/test_radioproc.py`, a radio's process that ends during a pass,
   its next rise skipped; `tests/test_browser.py`, Auto, a pass's card,
-  the settings and the minute's notice with Skip.
+  the settings and the minute's notice with Skip, then a pass's Follow
+  stopped and taken up again, one overlapped scheduled by hand and an
+  imaging satellite's downlink.
 
 ### Where decoding a recording stands (2026-12-19)
 

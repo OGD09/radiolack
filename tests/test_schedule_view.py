@@ -2,7 +2,7 @@
 schedule message and the radios' pass as stream.js decodes them, the
 engine's own message among them, a pass of the timeline matched with the
 schedule's, its kind and its card, the minute's notice, the pass that
-holds a receiver, the satellites received automatically as their settings
+holds a receiver, its Follow stopped or not, the satellites received automatically as their settings
 show them, the minimum elevation typed and the commands sent; and the
 timeline's press that hands over its pass. Node.js runs a script that
 imports the modules from the interface's folder, in UTC, and prints what
@@ -40,6 +40,8 @@ const message = { type: 'schedule', notice_s: 60,
            imaging: true, problem: null },
          { number: 9, name: null, radio: null, min_elevation_deg: 15, frequency_hz: 145800000, record_audio: true,
            imaging: false, problem: "it needs its orbital elements" },
+         { number: 11, name: 'Wx 2', radio: 1, min_elevation_deg: 20, frequency_hz: 137100000, record_audio: false,
+           imaging: true, problem: null },
          { number: 0, min_elevation_deg: 20 }, 'x'],
   passes: [wire(NOW + 58), wire(NOW + 6000, { state: 'skipped', why: 'skipped' }),
            wire(NOW + 12000, { state: 'unscheduled', why: 'below', highest_deg: 12 }),
@@ -59,7 +61,11 @@ const satellites = [{ number: 9, name: 'Voice', own: false, frequencies: [
   { direction: 'downlink', frequencyHz: 437800000, mode: 'FM', use: 'telemetry' },
   { direction: 'downlink', frequencyHz: 145800000, mode: 'FM', use: 'voice' },
   { direction: 'uplink', frequencyHz: 145990000, mode: 'FM', use: 'voice' },
-  { direction: 'downlink', frequencyHz: 137100000, mode: 'OQPSK', use: 'lrpt' }] }];
+  { direction: 'downlink', frequencyHz: 137100000, mode: 'OQPSK', use: 'lrpt' }] },
+  { number: 11, name: 'Wx 2', own: false, frequencies: [
+    { direction: 'downlink', frequencyHz: 137900000, mode: 'OQPSK', use: 'lrpt' },
+    { direction: 'downlink', frequencyHz: 137100000, mode: 'OQPSK', use: 'lrpt' },
+    { direction: 'downlink', frequencyHz: 435000000, mode: 'CW', use: 'beacon' }] }];
 const radio = { id: 1, kind: 'rtl_sdr', device: '00000001', tuner: null, status: 'streaming', scan: null,
   recording: [] };
 const radios = stream.decodeRadios({ type: 'radios', shown: 1, max: 4, radios: [
@@ -77,7 +83,8 @@ console.log(JSON.stringify({
   matched: [s.scheduledPass(schedule, 7, NOW + 70)?.riseS - NOW, s.scheduledPass(schedule, 7, NOW + 700),
     s.scheduledPass(schedule, 8, NOW + 70), s.scheduledPass(schedule, 7, null)],
   kinds: [notice, skipped, below, overlap, null].map(s.passKind),
-  cards: [card(notice), card(skipped), card(below), card(overlap), card(refused), card(added),
+  cards: [card(notice), card(skipped), card(below), card(overlap), card(refused), card(added), card(second),
+    card({ ...overlap, setS: NOW - 1 }),
     s.passCard('Wx 1', own, null, null, NOW), s.passCard('Wx 1', own, s.autoOf(schedule, 9), null, NOW),
     s.passCard('Wx 1', own, auto, { ...notice, setS: NOW - 1 }, NOW),
     s.passCard('Wx 1', { ...own, riseS: null, riseAzimuthDeg: null }, null, null, NOW)],
@@ -89,7 +96,7 @@ console.log(JSON.stringify({
   secondNoticed: [NOW + 47970, NOW + 48270, NOW + 48300].map((now) => s.noticedPass(schedule, 2, now)?.takesS - now),
   secondTexts: [s.noticeText(second, NOW + 48270), s.bannerText(second, NOW + 48270)],
   held: radios ? [s.heldText(radios.radios[0].pass), s.upText(radios.radios[0].pass, 1, true),
-    s.upText(radios.radios[0].pass, 1, false)] : null,
+    s.upText(radios.radios[0].pass, 1, false), s.unfollowedText(radios.radios[0].pass, 1)] : null,
   rows: s.autoRows(schedule, satellites),
   elevations: ['20', ' 35.5° ', '80', '81', '-1', '', 'x', '1e1'].map(s.readElevation),
   commands: [s.autoCommand(7, true, 2), s.autoCommand(7, false, 2), s.passCommand(notice, false),
@@ -122,7 +129,9 @@ class ScheduleViewTest(unittest.TestCase):
             {"number": 7, "name": "Wx 1", "radio": 1, "minElevationDeg": 20, "frequencyHz": None,
              "recordAudio": False, "imaging": True, "problem": None},
             {"number": 9, "name": None, "radio": None, "minElevationDeg": 15, "frequencyHz": 145800000,
-             "recordAudio": True, "imaging": False, "problem": "it needs its orbital elements"}])
+             "recordAudio": True, "imaging": False, "problem": "it needs its orbital elements"},
+            {"number": 11, "name": "Wx 2", "radio": 1, "minElevationDeg": 20, "frequencyHz": 137100000,
+             "recordAudio": False, "imaging": True, "problem": None}])
         self.assertEqual(found["passes"], [
             [58, "scheduled", None, None, False], [6000, "skipped", "skipped", None, False],
             [12000, "unscheduled", "below", None, False], [18000, "skipped", "overlap", None, False],
@@ -146,10 +155,15 @@ class ScheduleViewTest(unittest.TestCase):
             ("Wx 1", "08:00 to 08:14, max 54°, NE to SW", "Scheduled on Receiver 1: Meteor-M decodes it.", "skip"),
             ("Wx 1", "09:40 to 09:54, max 54°, NE to SW", "Skipped: the receiver stays as it is.", "schedule"),
             ("Wx 1", "11:20 to 11:34, max 12°, NE to SW", "Below the minimum elevation of 20°.", "schedule"),
-            ("Wx 1", "13:00 to 13:14, max 54°, NE to SW", "Skipped: another pass holds Receiver 1 first.", None),
+            ("Wx 1", "13:00 to 13:14, max 54°, NE to SW", "Skipped: another pass holds Receiver 1 first.",
+             "schedule"),
             ("Wx 1", "14:40 to 14:54, max 54°, NE to SW", "Skipped: a plugin holds the receiver.", None),
             ("Wx 1", "16:20 to 16:34, max 54°, NE to SW", "Scheduled by hand on Receiver 1: Meteor-M decodes it.",
              "skip"),
+            # Scheduled by hand though another pass overlaps it, then one so overlapped that has set.
+            ("Wx 1", "21:20 to 21:34, max 54°, NE to SW", "Scheduled by hand on Receiver 2, from 21:25, once the other "
+             "pass has set: Meteor-M decodes it.", "skip"),
+            ("Wx 1", "13:00 to 07:59, max 54°, NE to SW", "Skipped: another pass holds Receiver 1 first.", None),
             ("Wx 1", when, "Not received automatically: tick Auto on its row.", None),
             ("Wx 1", when, "Not scheduled: it needs its orbital elements.", None),
             # A pass that set: nothing left to change.
@@ -170,7 +184,8 @@ class ScheduleViewTest(unittest.TestCase):
     def test_the_pass_that_holds_a_receiver(self):
         self.assertEqual(self.found["held"], [
             "Wx 1's pass until 08:13", "Wx 1 is up: Meteor-M records it on Receiver 1 until 08:13",
-            "Wx 1 is up: Follow takes its downlink on Receiver 1 until 08:13"])
+            "Wx 1 is up: Follow takes its downlink on Receiver 1 until 08:13",
+            "Follow stopped: Wx 1's pass holds Receiver 1 until 08:13"])
 
     def test_the_satellites_received_automatically_as_their_settings_show_them(self):
         self.assertEqual(self.found["rows"], [
@@ -179,7 +194,12 @@ class ScheduleViewTest(unittest.TestCase):
                            {"frequencyHz": 437800000, "text": "Telemetry 437.800 FM"}],
              "frequencyHz": 145800000, "recordAudio": True, "problem": "it needs its orbital elements"},
             {"number": 7, "name": "Wx 1", "radio": 1, "minElevationDeg": 20, "imaging": True, "downlinks": [],
-             "frequencyHz": None, "recordAudio": False, "problem": ""}])
+             "frequencyHz": None, "recordAudio": False, "problem": ""},
+            # An imaging satellite's: its LRPT ones alone, the one chosen.
+            {"number": 11, "name": "Wx 2", "radio": 1, "minElevationDeg": 20, "imaging": True,
+             "downlinks": [{"frequencyHz": 137900000, "text": "LRPT 137.900 OQPSK"},
+                           {"frequencyHz": 137100000, "text": "LRPT 137.100 OQPSK"}],
+             "frequencyHz": 137100000, "recordAudio": False, "problem": ""}])
 
     def test_a_minimum_elevation_typed(self):
         self.assertEqual(self.found["elevations"], [20, 35.5, 80, None, None, None, None, None])

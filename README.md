@@ -3300,15 +3300,21 @@ A press on a pass opens its card: its times, highest elevation and
 directions, what will happen ("Scheduled on Receiver 1: Meteor-M
 decodes it.", "Below the minimum elevation of 20°."), with **Skip** or
 **Schedule**; on a phone, the card rises from the bottom edge, with
-**Skip this pass**. The satellites' settings list the satellites
+**Skip this pass**. A pass skipped because another holds the receiver
+first takes it, once scheduled, from the other's set. The satellites'
+settings list the satellites
 **Received automatically**, each with its **Receiver**, its minimum
-elevation (**Above 20° of elevation**) and, without images, the
-downlink that Follow takes and **Record the audio**. A minute before a
+elevation (**Above 20° of elevation**), the downlink that Follow takes
+(**Follows**) or that Meteor-M decodes (**Decodes**) and, without
+images, **Record the audio**. A minute before a
 pass takes the receiver shown, the status line says so, "Meteor-M N2-4
 takes Receiver 1 in 58 s, until 14:46", with **Skip**, as does the
 satellites' tab; during the pass, the status line says until when it
 holds the receiver, and the tab what it does with it, with **Show**
-for Meteor-M's. Meteor-M's journal says when a pass of its satellites
+for Meteor-M's. Once its Follow stopped, both say "Follow stopped:
+ISS's pass holds Receiver 1 until 14:46", with **Follow**, which takes
+it up again, and **Skip**, which gives the receiver back. Meteor-M's
+journal says when a pass of its satellites
 takes the receiver, and when one is skipped and why.
 
 ## Recording
