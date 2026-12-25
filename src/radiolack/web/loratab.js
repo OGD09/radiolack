@@ -9,9 +9,10 @@
  * journal; and its map's legend, a colour per format. pane.js draws them.
  */
 
-import { channelsWithin } from './ft8tab.js';
 import { formatFrequency } from './frequency.js';
-import { GROUP_FIELD, cardDetails, cellText, entityName } from './plugins.js';
+import {
+  GROUP_FIELD, cardDetails, cellText, channelsWithin, entityName, firstDecoded, inSpan, rateText,
+} from './plugins.js';
 import { COLOURS, colourOf } from './shapes.js';
 import { DEFAULT_UNITS } from './units.js';
 
@@ -23,8 +24,6 @@ import { DEFAULT_UNITS } from './units.js';
 
 /** LoRa's plugin's id. */
 export const LORA_ID = 'lora';
-/** The channels decoded at once, the first of those within the span, by their costs (core.first_decoded). */
-export const MAX_DECODED = 6;
 /** What the line says while none of its channels lies within the span. */
 export const NONE_WITHIN = "No LoRa channel within the span: tune to one, or type a free channel's frequency.";
 /** The free channel's label (lora.FREE_LABEL), written in lower case among the formats. */
@@ -51,26 +50,10 @@ export function loraColumns(full, oneView) {
 }
 
 /**
- * Those of the channels within the span that are decoded at once: each in
- * turn while its cost still fits within `MAX_DECODED`, as the engine's.
- * @param {PluginChannel[]} within
- * @returns {PluginChannel[]}
- */
-function firstDecoded(within) {
-  const decoded = [];
-  let room = MAX_DECODED;
-  for (const channel of within) {
-    if (channel.cost > room) continue;
-    decoded.push(channel);
-    room -= channel.cost;
-  }
-  return decoded;
-}
-
-/**
  * The line under the head while the plugin runs or waits: its channels
  * within the span, each format's together, those left out counted, in
- * amber, or what to do while none lies there; while it holds the receiver,
+ * amber, with the sample rate that they need where the receiver's is too
+ * low, or what to do while none is decoded; while it holds the receiver,
  * how many of the channels that it was reserved for lie beyond its span,
  * where it takes no rate that holds them all; null while it is stopped,
  * reads a recording or has no channel at all, which its state says.
@@ -82,8 +65,14 @@ function firstDecoded(within) {
 export function channelsLine(state, capture, holds) {
   if (!state || (state.state !== 'running' && state.state !== 'waiting') || state.recording || !capture) return null;
   if (!state.channels?.length) return null;
-  const within = channelsWithin(state.channels, capture);
-  if (!within.length) return { text: NONE_WITHIN, warn: true };
+  const spanned = state.channels.filter((channel) => inSpan(channel, capture));
+  if (!spanned.length) return { text: NONE_WITHIN, warn: true };
+  const within = channelsWithin(spanned, capture);
+  const slow = spanned.filter((channel) => !within.includes(channel)).map((channel) => channel.rateHz);
+  if (!within.length) {
+    return { text: `Its channels in the span need a sample rate of ${rateText(Math.min(...slow))} at least.`,
+      warn: true };
+  }
   const decoded = firstDecoded(within);
   /** @type {Map<string, string[]>} */
   const byLabel = new Map();
@@ -94,14 +83,16 @@ export function channelsLine(state, capture, holds) {
   const listed = [...byLabel].map(([label, places]) => `${label} ${places.join(', ')}`.trim()).join(' · ');
   const reserved = holds ? state.reservation : null;
   const wanted = reserved ? reserved.frequenciesHz.length : 0;
-  const beyond = reserved ? reserved.frequenciesHz.filter((hz) => !within.some((one) => one.frequencyHz === hz)).length : 0;
+  const beyond = reserved ? reserved.frequenciesHz.filter((hz) => !spanned.some((one) => one.frequencyHz === hz)).length : 0;
   const left = reserved && beyond
     ? ` · ${beyond} of its ${wanted} at ${reserved.label} lie${beyond === 1 ? 's' : ''} beyond this receiver's span` : '';
-  if (decoded.length < within.length) {
-    return { text: `${decoded.length} of the ${within.length} channels in the span are decoded: ${listed}${left}`,
-      warn: true };
+  if (decoded.length < spanned.length) {
+    const faster = slow.length
+      ? ` · ${slow.length} need${slow.length === 1 ? 's' : ''} ${rateText(Math.max(...slow))}` : '';
+    return { text: `${decoded.length} of the ${spanned.length} channels in the span `
+      + `${decoded.length === 1 ? 'is' : 'are'} decoded: ${listed}${faster}${left}`, warn: true };
   }
-  return { text: `${within.length} channel${within.length === 1 ? '' : 's'}: ${listed}${left}`, warn: beyond > 0 };
+  return { text: `${spanned.length} channel${spanned.length === 1 ? '' : 's'}: ${listed}${left}`, warn: beyond > 0 };
 }
 
 /**

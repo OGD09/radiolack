@@ -29,6 +29,7 @@ export function possessive(name) {
 /** @typedef {import('./stream.js').PluginSetting} PluginSetting */
 /** @typedef {import('./stream.js').PluginState} PluginState */
 /** @typedef {import('./stream.js').PluginsState} PluginsState */
+/** @typedef {import('./stream.js').PluginChannel} PluginChannel */
 /** @typedef {import('./stream.js').PluginEntity} PluginEntity */
 /** @typedef {import('./stream.js').PluginMessage} PluginMessage */
 /** @typedef {import('./stream.js').PluginResults} PluginResults */
@@ -258,20 +259,72 @@ export function startChoices(entry, state, radios, shownTunes, plugins, label) {
     radio.plugins.includes(entry.id)));
 }
 
+/** What the channels that a plugin of several decodes at once may cost together (core.MAX_DECODED). */
+export const MAX_DECODED = 6;
+
+/**
+ * Samples as they come: a receiver's, or a recording's.
+ * @typedef {object} Capture
+ * @property {number} centreHz
+ * @property {number} rateHz
+ */
+
+/**
+ * Whether a channel lies within the samples' span, whole, whatever the
+ * rate that it needs.
+ * @param {PluginChannel} channel
+ * @param {Capture} capture
+ * @returns {boolean}
+ */
+export const inSpan = (channel, capture) =>
+  Math.abs(channel.frequencyHz - capture.centreHz) + channel.widthHz / 2 <= capture.rateHz / 2;
+
+/**
+ * Those of a plugin's channels that samples give, as the engine takes them
+ * (plugins/core.py, channel_waits): each within their span, whole, and
+ * needing no more samples than come.
+ * @param {PluginChannel[]} channels
+ * @param {Capture | null} capture  null without a receiver
+ * @returns {PluginChannel[]}
+ */
+export function channelsWithin(channels, capture) {
+  if (!capture) return [];
+  return channels.filter((channel) => capture.rateHz >= channel.rateHz && inSpan(channel, capture));
+}
+
+/**
+ * Those of the channels within the span that are decoded at once: each in
+ * turn while its cost still fits within `MAX_DECODED`, as the engine's
+ * (plugins/core.py, first_decoded).
+ * @param {PluginChannel[]} within
+ * @returns {PluginChannel[]}
+ */
+export function firstDecoded(within) {
+  const decoded = [];
+  let room = MAX_DECODED;
+  for (const channel of within) {
+    if (channel.cost > room) continue;
+    decoded.push(channel);
+    room -= channel.cost;
+  }
+  return decoded;
+}
+
 /**
  * The input that a plugin takes on an I/Q recording, as the engine gives
- * it (plugins.md, Inputs): the receiver's samples or its channel, as its
- * settings choose, or its channel for one whose settings choose the VFO's
- * channel or audio and that has one; null for one that decodes no
- * recording, which takes the VFO's audio alone or no samples.
+ * it (plugins.md, Inputs): the receiver's samples, its channel or its
+ * several channels, as its settings choose, or its channel or channels for
+ * one whose settings choose the VFO's channel or audio and that has them;
+ * null for one that decodes no recording, which takes the VFO's audio alone
+ * or no samples.
  * @param {PluginEntry} entry
  * @param {PluginState | undefined} state
- * @returns {'receiver' | 'channel' | null}
+ * @returns {'receiver' | 'channel' | 'channels' | null}
  */
 export function recordingInput(entry, state) {
   const input = takenInput(entry, state);
-  if (input === 'receiver' || input === 'channel') return input;
-  return entry.inputs.includes('channel') ? 'channel' : null;
+  if (input === 'receiver' || input === 'channel' || input === 'channels') return input;
+  return entry.inputs.includes('channel') ? 'channel' : entry.inputs.includes('channels') ? 'channels' : null;
 }
 
 /**
@@ -292,15 +345,17 @@ function recordingFrequency(entry, state) {
 /**
  * The I/Q recordings of the folder that a plugin may decode (plugins.md,
  * Where decoding a recording stands): those whose centre and rate, which
- * their name gives, hold its channel, or the frequency of the receiver that
- * it reserves, newest first as the list gives them, and how many other I/Q
- * recordings the list holds. The engine checks again, every stretch of the
- * recording included, and says why it refuses one.
+ * their name gives, hold its channel, one of its several channels, or the
+ * frequency of the receiver that it reserves, newest first as the list
+ * gives them, and how many other I/Q recordings the list holds; every one
+ * for a plugin of several channels that listens to the VFO, whose channels
+ * the plugins state does not give then. The engine checks again, every
+ * stretch of the recording included, and says why it refuses one.
  * @typedef {object} RecordingsHeld
  * @property {RecordingFile[]} files
  * @property {number} others
- * @property {number | null} frequencyHz  where it decodes, which the list's heading names; null where it is not set
- *   or for a plugin that decodes any span
+ * @property {number | null} frequencyHz  where it decodes, which the list's heading names; null where it is not set,
+ *   for a plugin of several channels or for one that decodes any span
  */
 
 /**
@@ -312,11 +367,15 @@ function recordingFrequency(entry, state) {
 export function recordingsHeld(entry, state, files) {
   const input = recordingInput(entry, state);
   if (input === null) return null;
-  const at = input === 'channel' || entry.reserves ? recordingFrequency(entry, state) : null;
-  // The channel's width and rate, which the plugins state gives while the plugin takes its channel.
+  const at = input !== 'channels' && (input === 'channel' || entry.reserves) ? recordingFrequency(entry, state) : null;
+  // The channel's width and rate, or the several channels, which the plugins state gives while the plugin takes them.
   const channel = state?.input === 'channel' ? state.channel : null;
+  const channels = state?.input === 'channels' ? state.channels : null;
   /** @param {number} centre @param {number} rate */
   const holds = (centre, rate) => {
+    if (input === 'channels') {
+      return channels === null || channelsWithin(channels, { centreHz: centre, rateHz: rate }).length > 0;
+    }
     if (input === 'channel') {
       if (at === null) return false;
       const width = channel ? channel.widthHz : 0;

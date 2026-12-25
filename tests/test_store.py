@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from radiolack.remote import REMOTE_FILE
 from radiolack.store import BOOKMARKS_FILE, FORMAT_VERSION, KEYS_FILE, SETTINGS_FILE, Store, settings_dir
 
 
@@ -112,12 +113,12 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(Store(self.directory).load(SETTINGS_FILE), {"interface": {"volume": 1}})
         self.assertEqual(self.store.problem, "settings.json cannot be saved: No space left on device.")
 
-    def cut_short(self) -> Path:
-        """The temporary file of a write cut short."""
+    def cut_short(self, name: str = KEYS_FILE) -> Path:
+        """The temporary file of a write of file ``name`` cut short."""
         before = set(os.listdir(self.directory))
         with mock.patch("radiolack.store.os.replace", side_effect=OSError(5, "Input/output error")), \
                 mock.patch("radiolack.store.os.unlink"):
-            self.assertFalse(Store(self.directory).save(KEYS_FILE, {"keys": []}))
+            self.assertFalse(Store(self.directory).save(name, {}))
         temporary, = set(os.listdir(self.directory)) - before
         return self.directory / temporary
 
@@ -127,32 +128,38 @@ class StoreTest(unittest.TestCase):
         return path
 
     def test_old_temporary_files_are_cleaned_up_at_the_start_and_after_a_write(self):
-        self.write(KEYS_FILE, json.dumps({"version": 1, "keys": []}))
-        for clean_up in (lambda: self.assertEqual(Store(self.directory).load(KEYS_FILE), {"keys": []}),
-                         lambda: self.assertTrue(self.store.save(KEYS_FILE, {"keys": []}))):
-            old, ahead = self.aged(self.cut_short(), 120), self.aged(self.cut_short(), -3600)     # the clock went back
-            recent = self.cut_short()       # another Radiolack may be writing it
-            clean_up()
-            self.assertEqual((old.exists(), ahead.exists(), recent.exists()), (False, False, True))
-            recent.unlink()
-        self.assertEqual(os.listdir(self.directory), [KEYS_FILE])
+        for name in (KEYS_FILE, REMOTE_FILE):
+            self.write(name, json.dumps({"version": 1, "kept": 1}))
+            for clean_up in (lambda: Store(self.directory).load(name) == {"kept": 1},
+                             lambda: self.store.save(name, {"kept": 1})):
+                with self.subTest(name=name):
+                    old = self.aged(self.cut_short(name), 120)
+                    ahead = self.aged(self.cut_short(name), -3600)      # the clock went back
+                    recent = self.cut_short(name)       # another Radiolack may be writing it
+                    self.assertTrue(clean_up())
+                    self.assertEqual((old.exists(), ahead.exists(), recent.exists()), (False, False, True))
+                    recent.unlink()
+        self.assertEqual(sorted(os.listdir(self.directory)), [KEYS_FILE, REMOTE_FILE])
 
     def test_the_cleaning_up_touches_no_other_file(self):
         self.directory.mkdir()
-        name = self.cut_short().name
-        (self.directory / name).unlink()
-        others = [f"{name}.bak", name.lstrip("."), f".{KEYS_FILE}.tmp", f".{KEYS_FILE}.ABCD1234.tmp",
-                  name.replace(KEYS_FILE, SETTINGS_FILE), f"{KEYS_FILE}.invalid-20261224-120000"]
-        for other in others:
-            self.aged(self.write(other, "{}"), 120)
-        folder, link = self.directory / f".{KEYS_FILE}.folder__.tmp", self.directory / f".{KEYS_FILE}.link____.tmp"
-        folder.mkdir()
-        link.symlink_to(self.directory / others[0])
-        for path in (folder, link):
-            self.aged(path, 120)
-        self.assertEqual(self.store.load(KEYS_FILE), {})
-        self.assertEqual(self.store.load(SETTINGS_FILE), {})
-        self.assertEqual(sorted(os.listdir(self.directory)), sorted([*others, folder.name, link.name]))
+        others = []
+        for cleaned in (KEYS_FILE, REMOTE_FILE):
+            name = self.cut_short(cleaned).name
+            (self.directory / name).unlink()
+            files = [f"{name}.bak", name.lstrip("."), f".{cleaned}.tmp", f".{cleaned}.ABCD1234.tmp",
+                     name.replace(cleaned, SETTINGS_FILE), f"{cleaned}.invalid-20261224-120000"]
+            for other in files:
+                self.aged(self.write(other, "{}"), 120)
+            folder, link = self.directory / f".{cleaned}.folder__.tmp", self.directory / f".{cleaned}.link____.tmp"
+            folder.mkdir()
+            link.symlink_to(self.directory / files[0])
+            for path in (folder, link):
+                self.aged(path, 120)
+            others += [*files, folder.name, link.name]
+        for name in (KEYS_FILE, REMOTE_FILE, SETTINGS_FILE):
+            self.assertEqual(self.store.load(name), {})
+        self.assertEqual(sorted(os.listdir(self.directory)), sorted(others))
 
     def test_a_folder_that_cannot_be_cleaned_up_still_loads(self):
         self.write(KEYS_FILE, json.dumps({"version": 1, "keys": []}))
