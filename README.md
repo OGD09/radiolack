@@ -1957,7 +1957,9 @@ and the audio stay the receiver's. The tab says **Recording**, and its
 head names the recording and how far it was read, a cream bar under it;
 Seen and the map's tracks count on the recording's time. Read whole,
 the tab says **Decoded to its end** and keeps the results until
-**Close**; **Decode again** reads it once more. A decoder that runs must
+**Close**; **Decode again** reads it once more. A decoder set to
+listen to the VFO decodes its own channel on a recording, for that time
+alone: its **Listen** stays as it was. A decoder that runs must
 be stopped first, and one that takes the VFO's audio alone, such as
 SSTV, or no samples, as the satellites', decodes no recording. Its
 journal may be saved meanwhile, each line at its frame's time.

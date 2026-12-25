@@ -6664,6 +6664,14 @@ variants A and A, kept outside the repository:
   end" once read whole, with Decode again and Close, the results kept.
   Seen, the entity's card and the map's tracks count on the recording's
   clock, the latest entity or message that it gave (`resultsClock`).
+- **Listen stays as it was** (the owner, 2026-12-25). A recording is
+  decoded on the plugin's own channel, or channels, whatever its Listen
+  says: APRS's, the pagers' and FT8, FT4 and WSPR's. That is for this run
+  alone: until 0.49.0, Listen went to "Its channel" for good, saved, and
+  the next start on the radio left the VFO without a word. The settings
+  that the state gives and that are saved are the user's; one changed
+  while a recording is decoded is kept, and reaches the run too, but
+  Listen, which is for the next one.
 - **Save I/Q**: beside Save, then called Save journal, for a plugin that
   runs on its radio's samples and takes a channel, its own or the VFO's;
   its tooltip gives the channel's rate and the size a minute, its stop by

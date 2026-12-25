@@ -684,7 +684,8 @@ the history under the tag `v0.1.0`.
   decodes a block (`host._check_ended`), or on an I/Q recording, read in
   its thread as fast as its decoder takes it, the entities ageing on the
   recording's clock, a plugin whose settings choose the VFO's channel
-  or audio taking its channel, one that takes the audio alone or none
+  or audio taking its channel for that run alone, its settings kept as
+  they were, one that takes the audio alone or none
   refused, as one whose channel or frequency the recording holds
   nowhere, and stopping once read whole, its decoder's `finish` given,
   its results kept (`RECORDING_ENDED`), its channel handed while asked
