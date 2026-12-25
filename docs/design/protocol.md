@@ -2961,8 +2961,8 @@ and later.
   `lorawan_join`, with pull request 8b, likewise.
   On 2026-12-25, a plugin's results' `dropped`, without a new version
   either: an older interface ignores it. The same day, a plugin's
-  `settings` stay the user's while it decodes
-  a recording on its own channel, which its `input` gives.
+  `settings` stay the user's while it decodes a recording on its own
+  channel, which its `input` gives.
 - 8 (2026-12-06): a field's key between braces in a plugin's message's
   `says`, such as `{speed_km_h}`, which the message carries as a number
   beside it and which the interface shows in the units it chooses, as
