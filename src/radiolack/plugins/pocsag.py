@@ -41,10 +41,19 @@ bit counted: one bit by default (``CORRECTIONS``), the owner's choice at
 the pagers' spike over the two that its third rule allowed, so that a
 codeword received four bits wrong is never taken for another
 (docs/design/plugins.md, Pagers' spike's result); the code corrects two
-(``MAX_CORRECTIONS``), which the measure tries. A page
-whose codewords do not all pass, or that no address or idle codeword
-ends, is dropped whole, never returned in part, as is one longer than
-``MESSAGE_WORDS_MAX``, a transmitter that no longer stops.
+(``MAX_CORRECTIONS``), which the measure tries. A page whose codewords
+do not all pass, or that nothing ends, is dropped whole, never returned
+in part, as is one longer than ``MESSAGE_WORDS_MAX``, a transmitter that
+no longer stops, and a tone-only page whose address codeword took a
+correction: nothing else vouches for it, and a codeword at random passes
+once in 62 with a bit corrected. An address or idle codeword ends a
+page, or the transmission's own end after a batch's last codeword, as
+some transmitters send no idle codeword after a page that fills its
+batch: the next synchronisation codeword missing, and the channel's
+power, that of the batch and steady to the last bits, gone within
+``END_RAMP_BITS`` and for the rest of that codeword (``_Rate.stops``). A
+fade that hides as much of the channel takes longer to come: its page is
+dropped.
 
 The code does not tell samples lost: it is cyclic, so that half a
 message's codewords, and nine addresses in ten, still pass when read a
@@ -63,7 +72,8 @@ import numpy as np
 
 BAUDS = (512, 1200, 2400)
 CHANNEL_RATE_HZ = 38_400.0      # 75, 32 and 16 samples a bit
-CHANNEL_WIDTH_HZ = 20_000.0     # ±4.5 kHz and the bits' sidebands, up to 2.5 kHz off
+CHANNEL_WIDTH_HZ = 17_000.0     # ±4.5 kHz and the bits' sidebands, up to 3.5 kHz off
+CHANNEL_TRANSITION_HZ = 6_000.0     # nothing from 11.5 kHz, a channel 12.5 kHz away; steeper edges make pages up
 SYNC = 0x7CD215D8
 IDLE = 0x7A89C197
 GENERATOR = 0b11101101001       # x^10 + x^9 + x^8 + x^6 + x^5 + x^3 + 1
@@ -76,6 +86,10 @@ SYNC_ERRORS = 2                 # a synchronisation codeword found alone: bits w
 FOLLOW_ERRORS = 4               # the next batch's, where it should come
 MAX_CORRECTIONS = 2             # the code corrects two bits a codeword, its parity counted
 CORRECTIONS = 1                 # the receiver's, the owner's choice at the spike
+END_BITS = 4                    # the bits over which the channel's power is averaged around a transmission's end
+END_RAMP_BITS = 4               # what a transmitter takes to stop at most
+END_SHARE = 0.5                 # what stays of its power once it has stopped, the noise's, at most
+END_LEVEL = 0.25                # its last codeword's power at least, beside its batch's: less is a fade
 MESSAGE_WORDS_MAX = 2_000       # a page's codewords: 10,000 digits or 5,714 characters, 28 s at 2400 bauds
 CHUNK = 4_096                   # samples taken at a time: each rate keeps two batches and more
 NUMERIC = "0123456789.U -]["    # Table 3, by character value; the spare one (1010) shown as a dot
@@ -206,17 +220,45 @@ class _Open:
     failed: bool = False
 
 
+class _Power:
+    """The channel's power at the latest ``keep`` samples, which every rate
+    reads."""
+
+    def __init__(self, keep: int) -> None:
+        self.keep = keep
+        self.base = 0                               # the first sample kept
+        self.samples = np.zeros(0)
+
+    def restart(self, first: int) -> None:
+        """Forget the samples kept; the next one is sample ``first``."""
+        self.base = first
+        self.samples = np.zeros(0)
+
+    def extend(self, samples: np.ndarray) -> None:
+        power = samples.real.astype(np.float64) ** 2 + samples.imag.astype(np.float64) ** 2
+        joined = np.concatenate((self.samples, power))
+        self.base += max(0, len(joined) - self.keep)
+        self.samples = joined[-self.keep:]
+
+    def mean(self, first: int, count: int, length: int) -> np.ndarray:
+        """The mean power of each of ``count`` stretches of ``length``
+        samples from sample ``first``."""
+        index = first - self.base
+        return self.samples[index:index + count * length].reshape(count, length).mean(axis=1)
+
+
 class _Rate:
     """One rate's search and transmissions, on the discriminator's
     samples. A codeword "starts" at the sample where its first bit's sum
     ends."""
 
-    def __init__(self, baud: int, rate_hz: float, corrections: int, rates: list[_Rate]) -> None:
+    def __init__(self, baud: int, rate_hz: float, corrections: int, rates: list[_Rate], power: _Power) -> None:
         self.baud = baud
         self.rate_hz = rate_hz
         self.n = round(rate_hz / baud)
         self.corrections = corrections
         self.rates = rates                          # every rate's, this one's included
+        self.power = power
         self.window = max(2, self.n // 4)           # where the next batch's codeword is sought
         self.keep = (2 * BATCH_BITS + 2 * PREAMBLE_CHECKED) * self.n + 2 * self.window
         self.sums = np.zeros(0)                     # each sample's bit sum, from ``base`` on
@@ -400,10 +442,26 @@ class _Rate:
         if wrong <= FOLLOW_ERRORS:
             self.track = (found, inverted, self.offset(found))
         else:
+            if self.stops(following):
+                self.close(inverted, pages)     # the transmission's end ended it
             self.track = None
             self.open = None                    # no codeword ended it
             self.searched = max(self.searched, following)
         return True
+
+    def stops(self, following: int) -> bool:
+        """Whether the transmission stopped where its next batch's
+        synchronisation codeword would start, at sample ``following``: its
+        last codeword as strong as its batch (``END_LEVEL``), its power
+        steady to its last bits, then gone within ``END_RAMP_BITS`` and for
+        the rest of that codeword. A fade as long takes longer to come."""
+        edge = following - (self.n - 1)
+        batch = self.power.mean(edge - BATCH_BITS * self.n, 1, BATCH_BITS * self.n)[0]
+        level = self.power.mean(edge - CODEWORD_BITS * self.n, 1, CODEWORD_BITS * self.n)[0]
+        length = END_BITS * self.n
+        before = self.power.mean(edge - length, 1, length)[0]
+        after = self.power.mean(edge + END_RAMP_BITS * self.n, (CODEWORD_BITS - END_RAMP_BITS) // END_BITS, length)
+        return bool(level > END_LEVEL * batch and before > END_SHARE * level and after.max() < END_SHARE * level)
 
     def read_batch(self, sync: int, inverted: bool, offset: float, count: int, pages: list[Page]) -> None:
         """Read the first ``count`` codewords after the synchronisation
@@ -436,7 +494,8 @@ class _Rate:
 
     def close(self, inverted: bool, pages: list[Page]) -> None:
         page, self.open = self.open, None
-        if page is not None and not page.failed:
+        # A tone-only page has its address codeword alone to vouch for it: received without a correction.
+        if page is not None and not page.failed and (page.words or not page.corrected):
             pages.append(Page(page.start / self.rate_hz, self.baud, inverted, page.address, page.function,
                               tuple(page.words), page.corrected))
 
@@ -453,8 +512,10 @@ class Receiver:
             raise ValueError(f"the code corrects 0 to {MAX_CORRECTIONS} bits, not {corrections}")
         self.rate_hz = rate_hz
         self._rates: list[_Rate] = []
+        self._power = _Power(0)
         for baud in BAUDS:
-            self._rates.append(_Rate(baud, rate_hz, corrections, self._rates))
+            self._rates.append(_Rate(baud, rate_hz, corrections, self._rates, self._power))
+        self._power.keep = max(each.keep for each in self._rates)
         self._latest = np.complex64(0)
         self._count = 0
 
@@ -481,6 +542,7 @@ class Receiver:
         docstring)."""
         pages = [page for each in self._rates for page in each.restart(self._count - 1)]
         self._count += missing
+        self._power.restart(self._count)
         self._latest = np.complex64(0)
         return pages
 
@@ -497,5 +559,6 @@ class Receiver:
         previous = np.concatenate(([self._latest], samples[:-1]))
         self._latest = samples[-1]
         steps = np.angle(samples * np.conj(previous)).astype(np.float64)
+        self._power.extend(samples)
         first, self._count = self._count, self._count + len(samples)
         return [page for each in self._rates for page in each.process(steps, first)]

@@ -360,13 +360,18 @@ class ChannelInput:
     frequency, its width and the rate its samples come at, above the
     width; ``label``, for one of a "channels" plugin's, what its decoder
     knows it by, such as "WSPR", and ``cost`` how many of the
-    ``MAX_DECODED`` channels decoded at once it counts for."""
+    ``MAX_DECODED`` channels decoded at once it counts for.
+    ``transition_hz`` is how wide its filter's edges are, half of it on
+    either side of the width's: by default the widest that lets nothing
+    fold into the width, whose filter is the shortest; a narrower one keeps
+    out a neighbour nearer, by a longer filter."""
 
     frequency_hz: float
     width_hz: float
     rate_hz: float
     label: str = ""
     cost: float = 1.0
+    transition_hz: float | None = None
 
     def __post_init__(self) -> None:
         if not 1 <= self.cost <= MAX_DECODED:
@@ -374,8 +379,14 @@ class ChannelInput:
         if not (math.isfinite(self.frequency_hz) and 0 < self.width_hz < self.rate_hz
                 and math.isfinite(self.rate_hz)):
             raise ValueError("a channel needs a frequency, and a rate above its width")
+        if self.transition_hz is not None and not 0 < self.transition_hz <= self.widest_transition_hz:
+            raise ValueError("a channel's transition is above 0 and at most half of its rate less its width")
         if not (isinstance(self.label, str) and len(self.label) <= 40):
             raise ValueError("a channel's label is a short text")
+
+    @property
+    def widest_transition_hz(self) -> float:
+        return (self.rate_hz - self.width_hz) / 2
 
 
 @dataclass(frozen=True)
@@ -1344,8 +1355,8 @@ class _Channel:
     def __init__(self, channel: ChannelInput, centre_hz: float, rate_hz: float, rate_scale: float) -> None:
         self.key = (channel, centre_hz, rate_hz, rate_scale)
         up, down = channel_ratio(rate_hz, channel.rate_hz)
-        taps = lowpass(channel.width_hz / 2, (channel.rate_hz - channel.width_hz) / 2, rate_hz,
-                       CHANNEL_ATTENUATION_DB)
+        transition_hz = channel.widest_transition_hz if channel.transition_hz is None else channel.transition_hz
+        taps = lowpass(channel.width_hz / 2, transition_hz, rate_hz, CHANNEL_ATTENUATION_DB)
         self.filter = FftFilter(taps, rate_hz, up=up, down=down)
         self.rate_hz = self.filter.output_rate_hz
         self.follow(0.0)
