@@ -33,7 +33,10 @@ antenna's position or the satellites ticked change, every
 receiver (``take_pass``), and takes it back at its set, or once skipped,
 unticked or moved to another receiver (``end_pass``); a receiver that is
 not there skips the pass, which the log says, as it says the passes
-skipped for an overlap. What became of each pass on its receiver
+skipped for an overlap. A radio whose source tells which receiver it reads
+only once open, as for a pass, takes those of the receiver that it may
+read (``Radio.may_read``), when alone to, until it tells
+(``receiver_learnt``). What became of each pass on its receiver
 (``Outcome``) stays known until it has set: it is given once, one skipped
 at its rise stays so unless a client schedules it, and a receiver that did
 not take its pass is free for the next one. The clients learn the schedule
@@ -54,6 +57,7 @@ from typing import Any
 
 from .orbits import Pass, PredictionError
 from .report import unreported
+from .rtltcp import finite_number
 from .satellites import Frequency, Satellite
 from .sky import Sky, Tracker, default_downlink, downlinks, followable
 
@@ -136,16 +140,17 @@ def checked_number(value: object) -> int:
 
 def checked_elevation(value: object) -> float:
     low, high = MIN_ELEVATION_RANGE
-    if (isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value)
-            or not low <= value <= high):
+    elevation_deg = finite_number(value, "the minimum elevation")
+    if not low <= elevation_deg <= high:
         raise ValueError(f"the minimum elevation lies from {low:g}° to {high:g}°")
-    return float(round(value, 1))
+    return round(elevation_deg, 1)
 
 
 def checked_rise(value: object) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+    rise_s = finite_number(value, "a pass's rise")
+    if rise_s <= 0:
         raise ValueError("a pass is named by its rise, in seconds since 1970")
-    return float(round(value, 3))
+    return round(rise_s, 3)
 
 
 def _checked_rises(value: object) -> tuple[float, ...]:
@@ -398,12 +403,21 @@ class Scheduler:
         return bool(self._autos)
 
     def _radio_of(self, receiver: str) -> Any:
-        return next((radio for radio in self._radios() if radio.source.settings_key == receiver), None)
+        """The radio that reads ``receiver``, or else the one that may, if
+        it is alone: one whose source does not tell yet which it reads
+        (``Radio.may_read``)."""
+        radios = self._radios()
+        for radio in radios:
+            if radio.settings_key == receiver:
+                return radio
+        may_read = [radio for radio in radios if radio.may_read(receiver)]
+        return may_read[0] if len(may_read) == 1 else None
 
     def state(self) -> dict[str, Any]:
         """The schedule message (docs/design/protocol.md)."""
         sky, noticed = self._sky(), self._noticed_now()
-        radios = {radio.source.settings_key: radio.id for radio in self._radios()}
+        found = {auto.receiver: self._radio_of(auto.receiver) for auto in self._autos.values()}
+        radios = {receiver: radio.id for receiver, radio in found.items() if radio is not None}
         autos = []
         for auto in self._autos.values():
             satellite = sky.satellite(auto.number)
@@ -453,7 +467,7 @@ class Scheduler:
             raise ValueError(f"satellite {number} is not listed")
         current = self._autos.get(number)
         if "radio" in value:
-            receiver = radio(value["radio"]).source.settings_key
+            receiver = radio(value["radio"]).settings_key
         elif current is not None:
             receiver = current.receiver
         else:
@@ -650,10 +664,7 @@ class Scheduler:
         for radio, held in self._held():
             if held.get("by_hand") or self._keeps(radio, held, now_s):
                 continue        # Meteor-M reserved by a client holds its pass until the set
-            try:
-                radio.end_pass()
-            except ValueError:
-                pass        # a radio being removed gives its pass back as it closes
+            self._take_back(radio)
         risen = [each for each in self.planned if each.state == "scheduled" and each.takes_s <= now_s < each.set_s
                  and self._outcome(each) is None]
         for each in risen:
@@ -681,6 +692,12 @@ class Scheduler:
         reader = self._radio_of(each.receiver)
         return reader is None or reader is radio
 
+    def _take_back(self, radio: Any) -> None:
+        try:
+            radio.end_pass()
+        except ValueError:
+            pass        # a radio being removed gives its pass back as it closes
+
     def _give(self, each: Planned) -> None:
         """Give ``each`` to the radio that reads its receiver, or skip it."""
         radio = self._radio_of(each.receiver)
@@ -692,6 +709,43 @@ class Scheduler:
             radio.take_pass(each.taken())
         except ValueError as error:
             self._skip(each, "refused", str(error)[:200])
+
+    def refused(self, radio: Any, given: Mapping[str, Any], why: str) -> None:
+        """``radio`` did not take the pass that it was given a moment
+        before, in a process of its own (radioproxy.py), or did not take it
+        again once it knew its receiver: it is skipped, as one refused at
+        once, unless the schedule took it back meanwhile."""
+        key = (given["number"], given["rise_s"])
+        each = next((each for each in self.planned if each.state == "scheduled" and _same(each.key, key)), None)
+        outcome = None if each is None else self._outcome(each)
+        if each is None or outcome is None or self._radio_of(each.receiver) is not radio:
+            return
+        self._skip(each, "refused", why[:200])
+        self._settle()      # its receiver is free for the next
+        self._on_change()
+
+    def receiver_learnt(self, radio: Any, former: str) -> None:
+        """``radio`` learnt which receiver it reads, which ``former``, its
+        key until then, did not name: the satellites ticked under that key
+        are received on that receiver from now on. A pass that it took for
+        another receiver, as the one radio that might read it, is taken
+        back, then given to the radio that does or skipped."""
+        receiver = radio.settings_key
+        autos = {number: dataclasses.replace(auto, receiver=receiver) if auto.receiver == former else auto
+                 for number, auto in self._autos.items()}
+        moved, self._autos = autos != self._autos, autos
+        self._outcomes = {key: dataclasses.replace(one, receiver=receiver) if one.receiver == former else one
+                          for key, one in self._outcomes.items()}
+        for each, held in self._held():
+            pass_key = _held_key(held)
+            if (each is radio and not held.get("by_hand")
+                    and _outcome_of(pass_key, receiver, self._outcomes) is None):
+                self._forget(lambda key: _same(key, pass_key))
+                self._take_back(radio)
+        self._settle()
+        if moved:
+            self._on_settings()
+        self._on_change()
 
     def _became(self, each: Planned, outcome: Outcome) -> None:
         """Keep what became of ``each``, in place of what was known of it."""

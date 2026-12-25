@@ -364,7 +364,7 @@ def _apply_command(engine: Engine, subscription: Subscription, remote: RemoteLis
                 return kind, "only Radiolack's interface on the computer may change this"
             engine.configure_radios(changes, subscription)
         elif kind == "source":
-            radio.configure(changes)
+            radio.configure(changes, subscription)
         elif kind == "demod":
             change_id = changes.pop("id", None)
             if change_id is not None and (isinstance(change_id, bool) or not isinstance(change_id, int)
@@ -390,7 +390,7 @@ def _apply_command(engine: Engine, subscription: Subscription, remote: RemoteLis
         elif kind == "schedule":
             engine.configure_schedule(changes)
         elif kind == "scanner":
-            radio.configure_scanner(changes)
+            radio.configure_scanner(changes, subscription)
         elif kind == "observations":
             engine.configure_observations(changes, subscription)
         elif kind == "scans":
@@ -413,15 +413,15 @@ def _apply_command(engine: Engine, subscription: Subscription, remote: RemoteLis
         elif kind == "carrier":
             radio.measure_carrier(changes, subscription)
         elif kind == "calibration":
-            radio.calibrate(changes)
+            radio.calibrate(changes, subscription)
         elif kind == "devices":
-            radio.configure_devices(changes)
+            radio.configure_devices(changes, subscription)
         elif kind == "rtl_devices":
             radio.configure_rtl_devices(changes, subscription)
         elif kind == "plugin":
             radio.configure_plugin(changes, subscription)
         elif kind == "follow":
-            radio.configure_follow(changes)
+            radio.configure_follow(changes, subscription)
         elif kind == "drm":
             radio.configure_drm(changes, subscription)
         elif kind in ("transmit", "voice"):

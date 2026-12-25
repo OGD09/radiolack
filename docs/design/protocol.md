@@ -987,7 +987,7 @@ preferences apart from this computer's.
     | `settings` | Each setting's value, by its key, as the hello describes them: saved with the radio, a saved value that is not among its values replaced by its default; a `planned` setting that the user has not given, the band plan's, which is not saved. |
     | `lost_s` | The seconds of its input dropped since it started, because it fell behind. |
     | `frequency_hz` | Where it decodes, for its settings: its channel's centre, for a plugin that takes a `channel`, reserved or not, or the centre frequency of the receiver it reserves, for another plugin that the hello says `reserves`; null for the others, which decode the receiver's span, the VFO's channel or the VFO's audio wherever they are, and for a channel whose frequency is not set. An engine older than the field does not send it. |
-    | `input` | The input it takes, among the hello's `inputs`: the one its settings choose. An engine older than the field does not send it: the hello's `input`. |
+    | `input` | The input it takes, among the hello's `inputs`: the one its settings choose, or its own channel's, or channels', while it decodes a recording. An engine older than the field does not send it: the hello's `input`. |
     | `channel` | The channel of the span that its settings choose, its `width_hz`, the filter's passband, and its `rate_hz`, for a plugin that takes a `channel`: an interface's suggestion shows only while it fits within the span (plugins.md, ISM sensors, pull request 10). Null for another input and while its frequency is not set. An engine older than the field (2026-12-15) does not send it: null, the suggestion then asking 12.5 kHz within the span's edges. |
     | `channels` | The channels that its settings and the band plan choose, for a plugin that takes `channels`, in the plugin's order, those that it holds the receiver for first, within the span or not, 256 at most, of which those within the span are decoded in that order, each while the sum of their `cost` stays within six, one that no longer fits left out alone, each its `frequency_hz`, its centre, its `width_hz` and `rate_hz`, as `channel`'s, and its `label`, what the plugin knows it by, such as "WSPR", and its `cost`, how many of the six it counts for, 1 or more, 1 from an engine older than it (2026-12-23, without a new version): `[]` while the plan names none. Null for another input. An engine older than the field (2026-12-20) does not send it: null. |
     | `from_plan` | The keys of its `planned` settings that the band plan gives, those that the user has not given, or gave their default: an interface shows them as the plan's rather than as typed. An engine older than the field does not send it: none. |
@@ -1159,9 +1159,9 @@ preferences apart from this computer's.
     | Field | Meaning |
     | --- | --- |
     | `notice_s` | How long before a rise every interface that shows its receiver says so: 60. |
-    | `auto` | The satellites received automatically, 20 at most: `number` and `name`, its catalogue number and name, the name null once it is no longer listed; `radio`, the `id` of the radio that reads its receiver, null while none does; `min_elevation_deg`, from 0 to 80, 20 by default, which a pass's highest point reaches to be scheduled; `frequency_hz`, the downlink that its passes take, null for the default: the first by its use (the `follow` message's), or, for an imaging satellite, the first of its LRPT downlinks that Meteor-M receives (2026-12-24, without a new version: an older engine lets none be chosen for it, and always gives null); `record_audio`, whether its passes record the VFO's audio, always false for an imaging satellite; `imaging`, whether it sends LRPT, its passes then Meteor-M's; and `problem`, why it has no passes, such as the antenna's position or its elements missing, or null. |
+    | `auto` | The satellites received automatically, 20 at most: `number` and `name`, its catalogue number and name, the name null once it is no longer listed; `radio`, the `id` of the radio that reads its receiver, or of the one that may, when it is alone, a SoapySDR device of that driver given without its serial number, which it tells once open, null while none does; `min_elevation_deg`, from 0 to 80, 20 by default, which a pass's highest point reaches to be scheduled; `frequency_hz`, the downlink that its passes take, null for the default: the first by its use (the `follow` message's), or, for an imaging satellite, the first of its LRPT downlinks that Meteor-M receives (2026-12-24, without a new version: an older engine lets none be chosen for it, and always gives null); `record_audio`, whether its passes record the VFO's audio, always false for an imaging satellite; `imaging`, whether it sends LRPT, its passes then Meteor-M's; and `problem`, why it has no passes, such as the antenna's position or its elements missing, or null. |
     | `passes` | The passes of those satellites that set after now and rise within 24 hours, above the horizon from `rise_s` to `set_s`, by rise, each with `highest_s` and `highest_deg`, its highest point, and its azimuths at its rise and set, in degrees from north, `imaging`, `frequency_hz` and `record_audio` as its satellite's, `takes_s`, when it takes its receiver: its rise, or, for one scheduled by hand that overlaps another, that one's set (2026-12-24, without a new version: an older engine gives none, the rise standing for it), `added` when scheduled by hand alone, below the minimum or over such an overlap, and `noticed`, true within its minute's notice, before `takes_s`. |
-    | `state`, `why` | `scheduled`; `skipped`, `why` saying why: `skipped`, by an interface, `overlap`, as another pass that rises first holds its receiver, `receiver`, its receiver not there at its rise, or `refused`, the radio could not take it, `refused` then saying why in a sentence; or `unscheduled`, `why` being `below`, its highest point below the minimum. |
+    | `state`, `why` | `scheduled`; `skipped`, `why` saying why: `skipped`, by an interface, `overlap`, as another pass that rises first holds its receiver, `receiver`, no radio reading its receiver at its rise, or `refused`, the radio could not take it, `refused` then saying why in a sentence; or `unscheduled`, `why` being `below`, its highest point below the minimum. |
 
     A pass takes its receiver from its rise to its set: the radios
     message's `pass` names it, and every refusal to move the receiver
@@ -2427,7 +2427,9 @@ file as the recordings list names it, in place of its radio's samples
 it, each stretch with its centre frequency and each block at its time,
 on which the plugin's entities age, the receiver neither read for it
 nor reserved; a plugin whose settings choose the VFO's channel or audio
-takes its channel, which its `settings` say. Read whole, the plugin
+takes its channel for that run alone, which the plugins state's `input`,
+`channel` or `channels` and `frequency_hz` say meanwhile, its `settings`
+staying the user's. Read whole, the plugin
 stops, `why` saying so, its results kept until it starts again; `run`
 false stops it before. The engine refuses it, changing nothing, from a
 remote device ("a recording is decoded from this computer alone"), with
@@ -2600,9 +2602,10 @@ again at the next start unless sources are given (`--rtl-sdr`,
 Each radio after the first runs in a process of its own
 (later-milestones.md, section 5). Nothing changes in the messages, but
 a refusal of a message to such a radio (`source`, `demod`, `scanner`,
-`recording`, `carrier`, `calibration`, `devices` with a choice,
-`rtl_devices` with `choose`) comes as its `error` once that process has
-read it, after messages sent meanwhile. Should that process end unasked,
+`recording`, `carrier`, `calibration`, `plugin`, `follow`, `drm`,
+`devices` with a choice, `rtl_devices` with `choose`) comes as its `error`
+once that process has read it, after messages sent meanwhile, to the
+interface that sent it. Should that process end unasked,
 the radio goes away: the interfaces that showed it receive an `error`
 whose `command` is `radio` and whose message begins "receiver N
 stopped", as the interface calls the radios receivers, then show the
@@ -2957,7 +2960,9 @@ and later.
   them as "Key", and an older engine refuses the kind; the AppKeys,
   `lorawan_join`, with pull request 8b, likewise.
   On 2026-12-25, a plugin's results' `dropped`, without a new version
-  either: an older interface ignores it.
+  either: an older interface ignores it. The same day, a plugin's
+  `settings` stay the user's while it decodes
+  a recording on its own channel, which its `input` gives.
 - 8 (2026-12-06): a field's key between braces in a plugin's message's
   `says`, such as `{speed_km_h}`, which the message carries as a number
   beside it and which the interface shows in the units it chooses, as

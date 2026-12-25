@@ -15,6 +15,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import json
 import unittest
@@ -27,16 +28,22 @@ from radiolack.demod import FRAME_KIND_AUDIO
 from radiolack.engine import Engine, Subscription
 from radiolack.keptscans import KeptScans
 from radiolack.plugins import PLUGINS, ax25, ism
+from radiolack.plugins.meteor import MIN_PASS_S
 from radiolack.radioproc import FRAME, STUCK_EXIT, Channel
 from radiolack.radioproxy import CLOSE_S, RadioProcess
+from radiolack.recordings import WAV_HEADER
+from radiolack.report import unreported
+from radiolack.schedule import Auto
+from radiolack.server import _apply_command
 from radiolack.sources import Sources
 from radiolack.spectrum import FRAME_HEADER, FRAME_KIND_SPECTRUM
 from radiolack.store import SETTINGS_FILE, Store
 from tests import (afsk_modulator, ais_modulator, fake_rtl_tcp, flex_modulator, ft8_modulator, ism_modulator,
                    pocsag_modulator, probe_plugins, satellite_sky, test_aivdm)
 from tests.test_adsb import beast_frames
+from tests.test_engine import ready_messages
 from tests.test_satellites_plugin import needs_sgp4
-from tests.fakes import (FAKE_RTL_TCP, STAND_IN_SOAPYSDR, FakeRtlTcpRuns, FakeSource, captured_log,
+from tests.fakes import (FAKE_RTL_TCP, STAND_IN_SOAPYSDR, CapturedLog, FakeRtlTcpRuns, FakeSource, captured_log,
                          stand_in_soapysdr, watch_report)
 
 WAIT_S = 20.0       # for a radio's process to start and answer, on a busy computer
@@ -185,6 +192,22 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([(entry["id"], entry["kind"], entry["status"])
                           for entry in self.engine.radios_state()["radios"]],
                          [(1, "test", "streaming"), (2, "synthetic", "streaming")])
+
+    async def test_a_refusal_reaches_the_interface_that_asked_whatever_it_asked(self):
+        radio, subscription = await self.shown({"kind": "synthetic"})
+        first, another = self.engine.subscribe(), self.engine.subscribe()
+        self.engine.configure_radios({"id": radio.id}, another)
+        for kind in ("source", "demod", "scanner", "recording", "carrier", "calibration", "devices", "rtl_devices",
+                     "plugin", "follow", "drm"):
+            with self.subTest(command=kind):
+                text = json.dumps({"type": kind, **({"kind": "nothing"} if kind == "source" else {"nothing": 1})})
+                # At once on the first radio, and with the same reason, a moment later, on one in its process.
+                _, why = _apply_command(self.engine, first, mock.Mock(), text)
+                self.assertIsNotNone(why)
+                self.assertEqual(_apply_command(self.engine, subscription, mock.Mock(), text), (kind, None))
+                error = await message_where(subscription, state("error"), timeout=5.0)
+                self.assertEqual((error["command"], error["message"]), (kind, why))
+        self.assertFalse([message for message in ready_messages(another) if state("error")(message)])
 
     async def test_its_plugins_run_in_its_process_with_their_settings_saved_here(self):
         self.engine.close()
@@ -577,18 +600,30 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         radio.configure_follow({"number": None})
         await message_where(subscription, state("follow", lambda message: message["ended"] == "stopped"))
 
-    @needs_sgp4
-    async def test_the_scheduler_gives_a_pass_to_a_radio_in_its_process_and_takes_it_back(self):
-        elements = satellite_sky.overhead(time.time() + 90)
+    async def satellite_radio(self, **changes: object) -> tuple[RadioProcess, Subscription]:
+        """A radio on the fake band's satellite, whose pass is under way,
+        its entry's ``changes`` made; the satellite ticks on it once its
+        elements are read."""
         self.engine.close()
         self.engine = self.started(plugins=PLUGINS)
-        self.engine.edit_satellites({"action": "add", **satellite_sky.satellite_entry()})
-        path = self.root / "elements.json"
-        path.write_bytes(satellite_sky.omm(elements))
         radio, subscription = await self.shown({"kind": "rtl_sdr", "device": "satellite"})
+        await self.satellite_up(subscription, **changes)
+        return radio, subscription
+
+    async def satellite_up(self, subscription: Subscription, **changes: object) -> None:
+        """The fake band's satellite listed, its entry's ``changes`` made,
+        its elements read, which have its pass under way."""
+        self.engine.edit_satellites({"action": "add", **satellite_sky.satellite_entry(), **changes})
+        path = self.root / "elements.json"
+        path.write_bytes(satellite_sky.omm(satellite_sky.overhead(time.time() + 90)))
         self.engine.configure_satellite_elements({"path": str(path)}, subscription)
         self.engine.configure_antenna_position({"latitude": satellite_sky.POSITION[0],
                                                 "longitude": satellite_sky.POSITION[1]})
+        await until(lambda: satellite_sky.NUMBER in self.engine.sky.elements)
+
+    @needs_sgp4
+    async def test_the_scheduler_gives_a_pass_to_a_radio_in_its_process_and_takes_it_back(self):
+        radio, subscription = await self.satellite_radio()
         radio.configure({"centre_hz": 144_000_000})
         await message_where(subscription, state("source", lambda message: message["centre_hz"] == 144_000_000))
         self.engine.configure_schedule({"auto": {"number": satellite_sky.NUMBER, "radio": radio.id,
@@ -621,18 +656,88 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         await message_where(subscription, held(lambda taken: taken is None))
         await until(lambda: radio.state()["centre_hz"] == 144_000_000)
 
-    async def test_a_process_that_ends_during_a_pass_drops_it_and_its_next_rise_is_skipped(self):
-        elements = satellite_sky.overhead(time.time() + 90)
+    @needs_sgp4
+    async def test_a_radio_that_no_interface_shows_closes_its_receiver_after_a_pass_in_its_process(self):
         self.engine.close()
         self.engine = self.started(plugins=PLUGINS)
-        self.engine.edit_satellites({"action": "add", **satellite_sky.satellite_entry()})
+        self.engine.edit_satellites({"action": "add", **satellite_sky.weather_entry()})
+        radio = self.engine.add_radio({"kind": "rtl_sdr", "device": "meteor"})
         path = self.root / "elements.json"
-        path.write_bytes(satellite_sky.omm(elements))
-        radio, subscription = await self.shown({"kind": "rtl_sdr", "device": "satellite"})
-        self.engine.configure_satellite_elements({"path": str(path)}, subscription)
+        sets_s = time.time() + 12
+        path.write_bytes(satellite_sky.omm(satellite_sky.overhead(sets_s - satellite_sky.SETS_AFTER_S)))
+        self.engine.configure_satellite_elements({"path": str(path)}, self.engine.subscribe())  # which shows radio 1
         self.engine.configure_antenna_position({"latitude": satellite_sky.POSITION[0],
                                                 "longitude": satellite_sky.POSITION[1]})
         await until(lambda: satellite_sky.NUMBER in self.engine.sky.elements)
+        # Ticked so close to its set that the pass is too short to decode, whatever the computer's speed: decoding
+        # the shortest one takes a minute or more, during which the receiver stays open.
+        left_s = MIN_PASS_S - 1
+        await asyncio.sleep(max(0.0, sets_s - left_s - time.time()))
+        self.engine.configure_schedule({"auto": {"number": satellite_sky.NUMBER, "radio": radio.id,
+                                                 "min_elevation_deg": 0}})
+        await self.engine.scheduler.planned_now()
+        self.engine.scheduler.tick()
+        # Its rtl_tcp runs for the pass, then stops, once Meteor-M is done with it.
+        await until(lambda: len(self.runs.started()) == 1)
+        self.assertEqual(self.runs.stopping(), set())
+        await until(lambda: radio.summary()["pass"] is None)
+        await until(lambda: self.runs.stopping() == {self.runs.started()[0][0]})
+        # Meteor-M still runs, holding nothing: an interface that opens finds what it gave.
+        subscription = self.engine.subscribe()
+        self.engine.configure_radios({"id": radio.id}, subscription)
+        radio.configure_plugin({"results": ["meteor"]}, subscription)
+        await message_where(subscription, state("plugin_results", lambda message: any(
+            "'s pass takes the receiver until" in each["fields"].get("says", "") for each in message["messages"])))
+        await until(lambda: len(self.runs.started()) == 2)
+
+    @needs_sgp4
+    async def test_a_pass_that_a_radio_refuses_from_its_process_is_skipped_saying_why(self):
+        radio, subscription = await self.satellite_radio(frequencies=[
+            {"frequency_hz": 2_400_100_000, "direction": "downlink", "mode": "NFM", "use": "voice"}])
+        self.engine.configure_schedule({"auto": {"number": satellite_sky.NUMBER, "radio": radio.id,
+                                                 "min_elevation_deg": 0}})
+        await self.engine.scheduler.planned_now()
+        with captured_log() as log:
+            self.engine.scheduler.tick()
+            schedule = await message_where(subscription, state("schedule", lambda message: any(
+                each["why"] == "refused" for each in message["passes"])))
+        first = schedule["passes"][0]
+        self.assertEqual((first["state"], first["why"], first["refused"]),
+                         ("skipped", "refused", "the receiver tunes from 24 to 1766 MHz"))
+        # Said once, out of the problem reports, and the radio reads on.
+        self.assertEqual(len(log.left_out), 1)
+        self.assertRegex(log.left_out[0], f"^{satellite_sky.NAME}'s pass at .* is skipped: the receiver tunes from")
+        self.assertIsNone(radio.summary()["pass"])
+
+    @needs_sgp4
+    async def test_a_device_that_its_process_opens_for_a_pass_tells_its_receiver_then(self):
+        self.enterContext(stand_in_soapysdr())
+        self.enterContext(mock.patch.dict(os.environ, {"SOAPYSDR_STAND_IN_DEVICES": json.dumps(
+            [{"driver": "test", "serial": "0001", "rates_hz": [2_400_000], "formats": ["CS8", "CF32"]}])}))
+        self.engine.close()
+        await asyncio.wait_for(self.engine.wait_closed(), WAIT_S)
+        self.store.save(SETTINGS_FILE, {"schedule": {"auto": [
+            Auto(satellite_sky.NUMBER, "soapy test 0001", 0.0, record_audio=True).stored()]}})
+        self.engine = self.started(plugins=PLUGINS)
+        radio = self.engine.add_radio({"kind": "soapy", "args": "driver=test"})     # which no interface shows
+        await self.satellite_up(self.engine.subscribe())
+        await self.engine.scheduler.planned_now()
+        self.engine.configure_schedule({"auto": {"number": 25544, "radio": radio.id}})
+
+        def ticked() -> list[tuple[str, int | None]]:
+            return [(auto["receiver"], shown["radio"]) for auto, shown in zip(
+                self.engine.scheduler.stored()["auto"], self.engine.scheduler.state()["auto"], strict=True)]
+        self.assertEqual(ticked(), [("soapy test 0001", radio.id), ("soapy driver=test", radio.id)])
+        self.engine.scheduler.tick()
+        await until(lambda: ticked() == [("soapy test 0001", radio.id)] * 2)
+        await until(lambda: any(each.stat().st_size > WAV_HEADER.size
+                                for each in (self.root / "recordings").glob("*.wav")))
+        self.engine.scheduler.tick()        # which leaves it the pass
+        self.assertEqual(radio.summary()["pass"]["number"], satellite_sky.NUMBER)
+
+    @needs_sgp4
+    async def test_a_process_that_ends_during_a_pass_drops_it_and_its_next_rise_is_skipped(self):
+        radio, subscription = await self.satellite_radio()
         self.engine.configure_schedule({"auto": {"number": satellite_sky.NUMBER, "radio": radio.id,
                                                  "min_elevation_deg": 0}})
         await self.engine.scheduler.planned_now()
@@ -1156,6 +1261,22 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
             radio._handle({"op": "log", "level": logging.WARNING, "name": "radiolack.radio", "message": "a test"}, b"")
         self.assertEqual(logs.records[0].getMessage(), "radio 2: a test")
 
+    async def test_what_its_process_logs_of_its_calls_reaches_radiolack_s_logger(self):
+        radio, _ = await self.shown({"kind": "synthetic"})
+        with self.assertLogs("radiolack.radioproc", "WARNING") as logs:
+            radio._post({"op": "call", "method": "no such method", "args": []})
+            await until(lambda: logs.records)
+        self.assertEqual(logs.records[0].getMessage(), "radio 2: an unknown call from Radiolack: no such method")
+
+    async def test_a_number_beyond_any_float_is_refused_and_its_radio_stays(self):
+        radio, subscription = await self.shown({"kind": "synthetic"})
+        radio.configure_follow({"number": satellite_sky.NUMBER, "offset_hz": 10 ** 400}, subscription)
+        error = await message_where(subscription, state("error"))
+        self.assertEqual((error["command"], error["message"]), ("follow", "Follow's offset must be a number"))
+        radio.configure_demod({"mode": "AM"}, subscription, 5)
+        await message_where(subscription, state("demod", lambda message: message["acknowledged"] == 5))
+        self.assertEqual([entry["id"] for entry in self.engine.radios_state()["radios"]], [1, 2])
+
     async def test_a_restart_brings_it_back(self):
         self.engine.close()     # one that starts from the sources used last, the simulated band the first time
         self.engine = self.started(given=False)
@@ -1195,6 +1316,84 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
             await until(lambda: len(self.engine.radios) == 1)      # it took its radio away
         self.assertEqual(process.returncode, 0)
 
+
+
+class CallTest(unittest.TestCase):
+    """Radiolack's calls, in a radio's process."""
+
+    def answers(self, method: str, args: list, error: Exception) -> tuple[list[dict], CapturedLog]:
+        """What the process sends back when the radio's ``method`` raises
+        ``error``, and what it logs."""
+        radio, channel = mock.Mock(**{f"{method}.side_effect": error}), mock.Mock()
+        engine = mock.Mock(scheduler=radioproc.FollowedScheduler(channel))
+        header = {"op": "call", "method": method, "command": "scanner", "args": args, "client": 7}
+        with captured_log() as log:
+            radioproc._call(radio, engine, {}, header, channel)
+        return [call.args[0] for call in channel.post.call_args_list], log
+
+    def test_a_call_that_fails_is_answered_and_logged(self):
+        sent, log = self.answers("configure_scanner", [{}], OverflowError("a test"))
+        self.assertEqual(sent, [{"op": "error", "client": 7, "command": "scanner", "message": "the command failed"}])
+        self.assertEqual((log.output, log.left_out), (["a command from the interface failed"], []))
+
+    def test_a_refusal_is_answered_alone(self):
+        sent, log = self.answers("configure_scanner", [{}], ValueError("a test"))
+        self.assertEqual(sent, [{"op": "error", "client": 7, "command": "scanner", "message": "a test"}])
+        self.assertEqual(log.output, [])
+
+    def test_a_pass_that_does_not_take_the_receiver_is_told_to_the_scheduler(self):
+        given = {"number": satellite_sky.NUMBER, "rise_s": 1.5}
+        for error, why, logged in ((ValueError("a test"), "a test", []),
+                                   (OverflowError("a test"), "the command failed",
+                                    ["a command from the interface failed"])):
+            with self.subTest(error=error):
+                sent, log = self.answers("take_pass", [given], error)
+                self.assertEqual(sent, [{"op": "pass_refused", "pass": given, "why": why}])
+                self.assertEqual((log.output, log.left_out), (logged, logged))
+
+
+class ForwardTest(unittest.TestCase):
+    """The log records that a radio's process sends to Radiolack's."""
+
+    def setUp(self):
+        self.written: list[tuple[int, str, bool]] = []      # each with the thread that wrote it
+        self.channel = mock.Mock()
+        self.channel.post.side_effect = lambda header: self.written.append(
+            (threading.get_ident(), header["message"], header["unreported"]))
+        self.logger = logging.getLogger("radiolack.tests.forward")
+        self.logger.propagate = False
+        self.addCleanup(setattr, self.logger, "propagate", True)
+
+    def forward(self) -> None:
+        handler = radioproc._Forward(self.channel)
+        self.logger.addHandler(handler)
+        self.addCleanup(self.logger.removeHandler, handler)
+
+    def on_another_thread(self) -> None:
+        with unreported():
+            self.logger.warning("on another thread")
+
+    def test_the_event_loop_alone_writes_them_whatever_thread_logs(self):
+        async def log() -> None:
+            self.forward()
+            self.logger.warning("on the event loop")
+            await asyncio.to_thread(self.on_another_thread)
+            await asyncio.sleep(0)
+
+        asyncio.run(log())
+        here = threading.get_ident()
+        self.assertEqual(self.written, [(here, "on the event loop", False), (here, "on another thread", True)])
+
+    def test_one_logged_once_the_loop_has_closed_is_dropped(self):
+        async def begin() -> None:
+            self.forward()
+
+        asyncio.run(begin())
+        thread = threading.Thread(target=self.on_another_thread)
+        with mock.patch.object(logging.Handler, "handleError") as failed:
+            thread.start()
+            thread.join(WAIT_S)
+        self.assertEqual((self.written, failed.call_count), ([], 0))
 
 
 class DeadlineTest(unittest.TestCase):

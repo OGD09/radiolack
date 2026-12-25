@@ -134,7 +134,8 @@ the history under the tag `v0.1.0`.
   saved meanwhile those of the reservation's start; idle without
   clients unless a scan, a recording or a plugin that takes samples
   runs, a scheduled pass reading through the Meteor-M or the audio
-  recording that it starts, nothing read before its rise; remote clients get neither
+  recording that it starts, nothing read before its rise, nor once that
+  Meteor-M decoded and saved it; remote clients get neither
   the storage, update nor remote access states, nor the recordings
   folder, which they may not change, nor the SoapySDR device arguments,
   which they may not give, may not search for SoapySDR devices, and get
@@ -177,7 +178,9 @@ the history under the tag `v0.1.0`.
   process runs the unchanged `Radio` against copies of what the radios
   share, sent again when they change, and sends back its states, frames,
   refusals, settings, kept scan, observations and log records, each with
-  whether the problem reports leave it out; framed
+  whether the problem reports leave it out, written by its event loop
+  alone, whatever thread logs; a call that fails is answered and logged,
+  never ending it; framed
   JSON headers with binary data, the frames dropped for a parent behind,
   a message beyond the bounds left out and logged by its sender;
   closed, it releases its receiver, killed after 10 s; its socket closed,
@@ -417,7 +420,9 @@ the history under the tag `v0.1.0`.
   127.0.0.1), `sky` (what the radios share of the satellites, plugins.md,
   Where the satellites' plugin stands: `Sky`, the satellites listed,
   their elements and the antenna's position, replaced whole at each
-  change and sent to the radios' processes; `Tracker`, a radio's SGP4
+  change and sent to the radios' processes, the one that a radio gives its
+  plugins naming the satellite whose pass holds its receiver (`held`);
+  `Tracker`, a radio's SGP4
   propagators; Follow's checks, refusals and Doppler, `Followed`, a
   downlink followed with the user's offset, scaled to each other
   downlink), `schedule` (the engine's scheduler, plugins.md,
@@ -438,7 +443,11 @@ the history under the tag `v0.1.0`.
   radio logs of a pass taken or given back: a pass that rose given to the
   radio that reads its receiver, once, `Radio.take_pass`, through a radio's
   process too, taken back at its set, skipped, unticked or moved
-  (`end_pass`), a receiver not there or a radio's refusal skipping it, the
+  (`end_pass`), a receiver not there or a radio's refusal skipping it, one
+  in its process refusing a moment later (`refused`), a SoapySDR device
+  given without its serial number, which it tells once open, found by its
+  driver when alone (`Radio.may_read`), the satellites ticked following
+  the receiver that a radio learns (`receiver_learnt`), the
   clients told as the minute's notice, `NOTICE_S`, begins and ends; the
   schedule message and the `schedule` command, any client's; the radio's
   side: once the receiver is known to tune to the pass (the sources'
@@ -455,7 +464,8 @@ the history under the tag `v0.1.0`.
   of its satellites taken and, at its rise, of one skipped and why, on its
   receiver's radio or else every radio where it runs (`Scheduler._skip`,
   `Radio.pass_skipped`, through a radio's process too, and
-  `PluginHost.note`); `tests/test_schedule.py` on its own clock with
+  `PluginHost.note`), and the log and that journal, at the set, of one
+  that brought nothing, its receiver giving no sample; `tests/test_schedule.py` on its own clock with
   stand-in radios, `tests/test_scheduled_pass.py` on the fake rtl_tcp),
   `tiles` (the
   maps' backgrounds, plugins.md, Where the online backgrounds
@@ -674,7 +684,8 @@ the history under the tag `v0.1.0`.
   decodes a block (`host._check_ended`), or on an I/Q recording, read in
   its thread as fast as its decoder takes it, the entities ageing on the
   recording's clock, a plugin whose settings choose the VFO's channel
-  or audio taking its channel, one that takes the audio alone or none
+  or audio taking its channel for that run alone, its settings kept as
+  they were, one that takes the audio alone or none
   refused, as one whose channel or frequency the recording holds
   nowhere, and stopping once read whole, its decoder's `finish` given,
   its results kept (`RECORDING_ENDED`), its channel handed while asked
@@ -731,7 +742,7 @@ the history under the tag `v0.1.0`.
   the session refuses left unread and logged at most once a minute,
   never its content; `host` holds a radio's
   plugins: their state, with where each decodes, the input it takes and a channel's width and rate, the `plugin` command, the settings saved with
-  the radio, those that the band plan gives following it, the receiver that their plugin holds with them, and saved only once given, the radio reading while one runs or waits, the plugin that
+  the radio, those that the band plan gives following it, the receiver that their plugin holds with them, and saved only once given, the radio reading while one runs or waits, but one that a satellite's pass started, once its work is done (`started_by_pass`, `_rest`), the plugin that
   holds the receiver, one at most, released when it stops, reserved
   again on the receiver's own settings once its source learns which it
   reads, moved in place at each tick when the reservation of a plugin
@@ -1228,11 +1239,13 @@ the history under the tag `v0.1.0`.
   copied; `meteor`, Meteor-M's plugin (plugins.md, Where Meteor-M
   stands): a channel of 140 kHz at 150 kS/s at its Downlink, 137.900
   or 137.100 MHz, from the span or the receiver reserved for a pass,
-  the scheduler's or one under way that a client reserves it for,
+  the scheduler's or one under way that a client reserves it for, of
+  several the first to rise,
   centred `RESERVED_OFFSET_HZ` above it at 1.024 MS/s, its channel on
   the pass's Doppler (`radio`'s `take_pass`), `--decode meteor`
   holding none; the listed satellites whose `lrpt` downlink is on it, up
-  by the radio's sky, the first to rise keeping its pass until its set,
+  by the radio's sky, the one whose pass holds the receiver alone, or
+  else the first to rise, which keeps its pass until its set,
   their passes from the rise to the set written to an unlinked file of
   the cache, silence in the place of samples lost (`Spool`,
   `cache_folder`), the lock by `lrpt_demod`'s line,

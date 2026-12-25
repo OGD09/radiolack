@@ -56,7 +56,8 @@ likewise; it also stops when the channel's rate changes. A plugin that
 takes several channels records none of them. This
 computer's interfaces start a plugin on an I/Q recording of the folder
 (``recording``) in place of its radio's samples, taking its channel, or
-channels, where its settings choose the VFO's; the plugins state gives the
+channels, where its settings choose the VFO's, for that run alone: the
+settings kept, saved and sent stay the user's; the plugins state gives the
 recording's name, length and share read, and the radio does not read
 for it.
 
@@ -107,6 +108,7 @@ log = logging.getLogger(__name__)
 RESULTS_INTERVAL_S = 1.0        # an interface receives a plugin's results at most this often
 LIVE_INTERVAL_S = 0.25          # and what a plugin that gives images shows, at most this often
 ENDING_WAIT_S = 0.2             # a start waits this long, at most, for the block that a stopped run still decodes
+REST_AFTER_S = 5.0              # a plugin that a pass started rests this long after its work ended
 FIELDS = ("id", "run", "reserve", "settings", "results", "journal", "outputs", "image", "view", "save", "recording",
           "channel_iq")
 OUTPUT_FIELDS = ("on", "port")
@@ -201,6 +203,12 @@ class PluginHost:
         # The plugin that held the receiver when a satellite's pass took it,
         # and why it waits, until the pass gives it back (``suspend``).
         self._suspended: tuple[str, str] | None = None
+        # The plugin that a pass started, until a client starts or reserves
+        # it too (``started_by_pass``); when it last had something to do, on
+        # the monotonic clock; and whether it rests since (``_rest``).
+        self._by_pass: str | None = None
+        self._worked_s = 0.0
+        self._rested = False
         self._runs: dict[str, PluginRun] = {}
         self._ending: dict[str, PluginRun] = {}     # runs stopped whose thread may still decode a block
         # Each interface that follows results: by plugin, the run it heard
@@ -236,9 +244,38 @@ class PluginHost:
     def running(self) -> bool:
         """Whether a plugin that takes samples runs or waits, which keeps
         the radio reading: one without input (core.py), or on a recording,
-        does not."""
+        does not, nor one that a pass started, once it rests."""
         return any(run.active and run.recording is None and self._input(plugin_id) != "none"
+                   and not (plugin_id == self._by_pass and self._rested and self.holder is None)
                    for plugin_id, run in self._runs.items())
+
+    def started_by_pass(self, plugin_id: str) -> None:
+        """A satellite's pass started ``plugin_id``, not a client: it runs
+        on after the set, its results kept, but keeps the radio reading no
+        longer than its work lasts (the owner, 2026-12-25)."""
+        self._by_pass, self._worked_s, self._rested = plugin_id, time.monotonic(), False
+
+    def kept_by_client(self, plugin_id: str) -> None:
+        """A client started or reserved ``plugin_id``: it keeps the radio
+        reading until it stops, whatever started it."""
+        if plugin_id == self._by_pass:
+            self._by_pass = None
+            self._on_state()        # the radio reads again, if it stopped
+
+    def _rest(self) -> bool:
+        """Whether the plugin that a pass started began to rest, or to work
+        again, since the latest look: it rests ``REST_AFTER_S`` after it
+        last held the receiver, showed itself ``busy`` (its live fields) or
+        had an image to save."""
+        run = None if self._by_pass is None else self._runs.get(self._by_pass)
+        if run is None:
+            return False
+        now_s = time.monotonic()
+        if (self.holder is not None or run.results.live(None, 0)[0].get("busy") is True
+                or any(owner == id(run) for owner, _ in self._saving)):
+            self._worked_s = now_s
+        before, self._rested = self._rested, now_s - self._worked_s >= REST_AFTER_S
+        return self._rested != before
 
     def suspend(self, why: str) -> None:
         """A satellite's pass takes the receiver (schedule.py): the plugin
@@ -356,7 +393,7 @@ class PluginHost:
                 self._settings[plugin_id] = planned
                 run = self._runs.get(plugin_id)
                 if run is not None and run.active:
-                    run.configure(planned)
+                    run.configure(self._used(plugin_id))
                 changed = True
         if self.holder is not None and self.holder.reserve_planned is not None:
             settings = self._settings[self.holder.id]
@@ -499,15 +536,21 @@ class PluginHost:
                     result[setting.key] = setting.default
         return result
 
+    def _used(self, plugin_id: str) -> dict[str, Value]:
+        """The settings that a plugin decodes with: the user's, but on a
+        recording, its own channel whatever they choose."""
+        settings = self._settings[plugin_id]
+        return self._on_own_channels(self._catalogue[plugin_id], settings) if self.on_recording(plugin_id) else settings
+
     def _input(self, plugin_id: str) -> str:
-        """The input that a plugin's settings choose."""
-        return self._catalogue[plugin_id].input_for(self._settings[plugin_id])
+        """The input that a plugin takes, as its settings choose."""
+        return self._catalogue[plugin_id].input_for(self._used(plugin_id))
 
     def _channel_state(self, plugin_id: str) -> dict[str, float] | None:
         """The channel of the span that a plugin's settings choose, its
         width and rate, for the suggestion's reach; None for another input
         or while they name no frequency."""
-        plugin, settings = self._catalogue[plugin_id], self._settings[plugin_id]
+        plugin, settings = self._catalogue[plugin_id], self._used(plugin_id)
         if plugin.channel is None or plugin.input_for(settings) != "channel":
             return None
         channel = plugin.channel(settings)
@@ -525,7 +568,7 @@ class PluginHost:
         the span or not, those that it holds the receiver for first; None
         for another input. Channels that break the
         plugin's bounds, which stop it as it runs, are none here."""
-        plugin, settings = self._catalogue[plugin_id], self._settings[plugin_id]
+        plugin, settings = self._catalogue[plugin_id], self._used(plugin_id)
         if plugin.channels is None or plugin.input_for(settings) != "channels":
             return None
         try:
@@ -622,7 +665,7 @@ class PluginHost:
         others, which decode wherever the receiver or the VFO is, the VFO's
         channel among them, for a plugin that hops, whose state says where,
         and for a channel without a frequency."""
-        plugin, settings = self._catalogue[plugin_id], self._settings[plugin_id]
+        plugin, settings = self._catalogue[plugin_id], self._used(plugin_id)
         if plugin.input_for(settings) == "vfo":
             return None
         if plugin.channel is not None and plugin.input_for(settings) == "channel":
@@ -730,8 +773,6 @@ class PluginHost:
             if reserve_asked is not True:
                 raise ValueError(f"{plugin.name} decodes its channel while it holds the receiver: release it first")
             settings = {**settings, plugin.input_setting: plugin.own_channels}
-        if recording_asked is not None:
-            settings = self._recording_settings(plugin, settings)
         channel_iq_where = self._channel_iq_where(plugin, settings) if opens_channel_iq else None
         if self._closed:
             raise ValueError("the receiver is closing")
@@ -742,8 +783,9 @@ class PluginHost:
         try:
             if recording_asked is not None:
                 assert self._open_recording is not None
+                used = self._recording_settings(plugin, settings)
                 recording = self._open_recording(recording_asked)
-                self._check_covers(plugin, settings, recording)
+                self._check_covers(plugin, used, recording)
             if opens_journal:
                 assert plugin.journal is not None and self._open_journal is not None
                 with unreported(plugin.unreported):
@@ -780,14 +822,21 @@ class PluginHost:
         self._on_state()
 
     @staticmethod
-    def _recording_settings(plugin: Plugin, settings: dict[str, Value]) -> dict[str, Value]:
-        """The settings that decode a recording: its channel for a plugin
-        whose settings choose the VFO's channel or audio and that has one,
-        as a reserved receiver's; raises ValueError for a plugin that
-        takes neither the receiver nor a channel."""
+    def _on_own_channels(plugin: Plugin, settings: dict[str, Value]) -> dict[str, Value]:
+        """``settings`` as they decode a recording: its channel for a
+        plugin whose settings choose the VFO's channel or audio and that
+        has one."""
         if (plugin.input_for(settings) not in RECORDING_INPUTS and plugin.input_setting is not None
                 and plugin.own_channels is not None):
-            settings = {**settings, plugin.input_setting: plugin.own_channels}
+            return {**settings, plugin.input_setting: plugin.own_channels}
+        return settings
+
+    @classmethod
+    def _recording_settings(cls, plugin: Plugin, settings: dict[str, Value]) -> dict[str, Value]:
+        """The settings that decode a recording (``_on_own_channels``);
+        raises ValueError for a plugin that takes neither the receiver nor
+        a channel."""
+        settings = cls._on_own_channels(plugin, settings)
         taken = plugin.input_for(settings)
         if taken == "audio":
             raise ValueError(f"{plugin.name} decodes the VFO's audio: it decodes no recording")
@@ -952,10 +1001,12 @@ class PluginHost:
         saved_changed = from_plan != self._from_plan[plugin.id]
         self._from_plan[plugin.id] = from_plan
         if settings != self._settings[plugin.id]:
+            used = self._used(plugin.id)
             self._settings[plugin.id] = settings
             run = self._runs.get(plugin.id)
-            if run is not None and run.active:
-                run.configure(settings)
+            # An input chosen while it decodes a recording is for its next run: this one's decoder goes on.
+            if run is not None and run.active and self._used(plugin.id) != used:
+                run.configure(self._used(plugin.id))
             saved_changed = True
         if saved_changed:
             self._on_settings()
@@ -1095,8 +1146,8 @@ class PluginHost:
         else:
             # The sky as it stands, which places a Meteor-M pass recorded before, but not the Doppler of the
             # radio's Follow, which the recording followed or not as it was made.
-            self._runs[plugin.id] = PluginRun(plugin, self._settings[plugin.id], changed, context=self._context,
-                                              keys=self._keys, recording=recording, plan=plan)
+            self._runs[plugin.id] = PluginRun(plugin, self._on_own_channels(plugin, self._settings[plugin.id]), changed,
+                                              context=self._context, keys=self._keys, recording=recording, plan=plan)
             self._progress_sent[plugin.id] = 0
         self._lost_sent[plugin.id] = 0.0
         self._refused_before[plugin.id] = transmit.refused(plugin.id, self._radio)
@@ -1115,6 +1166,8 @@ class PluginHost:
         run = self._runs.pop(plugin_id, None)
         if run is None:
             return
+        if plugin_id == self._by_pass:
+            self._by_pass = None
         run.stop()
         self._ending[plugin_id] = run
         self._listen(plugin_id)
@@ -1283,6 +1336,7 @@ class PluginHost:
             self._send_results(plugin_id)
             changed = (changed or run.lost_s != self._lost_sent.get(plugin_id)
                        or self._refused(plugin_id) != self._refused_sent.get(plugin_id))
+        changed = self._rest() or changed       # after its images were looked at, those to save among them
         if changed:
             self._on_state()
 
