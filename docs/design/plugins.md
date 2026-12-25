@@ -7621,7 +7621,8 @@ Each block apart from the plugin and tested alone, in
 - **A file of their own**, `lora-keys.json`, beside the settings,
   readable by the user alone, the keys in it as they are, since
   Radiolack has no password to guard them with; never in the settings'
-  file, which a user may share.
+  file, which a user may share. An entry that a version does not read,
+  of a kind that a later one adds, goes back to the file as it came.
 - **One way in**: the command that adds, replaces or removes a key is
   this computer's interfaces' alone, refused from any paired device; no
   message to any interface, this computer's included, carries a key
@@ -7659,7 +7660,9 @@ Each block apart from the plugin and tested alone, in
 - **KISS**, on port 8002, beside APRS's 8001: LoRa APRS's frames alone,
   as AX.25 frames for the programs that read APRS's. A call sign that
   AX.25 cannot carry (longer than six characters, or an SSID beyond 15),
-  which LoRa APRS's text allows, is left out and counted. What the
+  which LoRa APRS's text allows, is left out and counted, and so is a
+  packet sent without a CRC: those programs take every frame for one whose
+  check passed, and one of them may be a gateway. What the
   programs send goes to `transmit.request`, which refuses it.
 - **JSON**, on port 8439, beside FT8's 8438: an object per frame, every
   format, what is decrypted in the clear. Clients' bytes discarded.
@@ -7753,6 +7756,11 @@ Built behind `transmit.ENABLED`, False, and shown greyed, as
 - An AppSKey typed wrong beside a right NwkSKey shows a wrong content:
   the MIC proves the NwkSKey alone.
 - LoRaWAN 1.1's keys, and Meshtastic's direct messages, are not taken.
+- A private LoRaWAN network's frames, whose sync word is 0x12, LoRa
+  APRS's, show raw, even with their device's keys typed.
+- A device's counter that goes back does not say why, a frame sent again
+  by someone else or a device that started again, and shows only once its
+  keys read it.
 - No gateway: nothing sent to APRS-IS, a Meshtastic server or a LoRaWAN
   network.
 - Two frames at the same frequency, spreading factor and time: the
@@ -7938,8 +7946,8 @@ LoRaWAN frame has been received with it yet.
   run apart where their rates have no common measure. A channel set of
   the band plan may name a plugin, its channels then coming to it with
   the known frequencies, each with the set's name; it gives no default
-  frequency, and the interface never suggests a plugin from it. No
-  shipped plan has one yet.
+  frequency, and the interface never suggests a plugin from it. The first
+  are LoRaWAN's, with pull request 8a.
 - **Pull request 4a, the plugin's engine**: `lora`, LoRa APRS's stations
   through APRS's own reader (`aprs.Stations`), any other frame raw, and
   the free channel; the band plans name no LoRa frequency until pull
@@ -8104,14 +8112,15 @@ LoRaWAN frame has been received with it yet.
   without. KISS on port 8002, LoRa APRS's packets written as AX.25, their
   digipeaters marked, for APRS's programs; those that AX.25 does not
   carry, for a call sign or an information field too long, are left out,
-  their count logged at most once a minute while a program listens. What
+  their count logged at most once a minute while a program listens, and
+  those sent without a CRC with them, since the audit. What
   the programs send goes through APRS's own connection, with its bounds,
   to `transmit.request`, counted for LoRa. JSON on port 8439: `time`,
   `format`, `frequency_hz`, `spreading_factor`, `bandwidth_hz`, `coding`,
   `sync_word`, `snr_db`, `level_dbfs`, `crc`, `sender`, `address`,
   `encrypted`, `repeat`, `text` and `payload`, the bytes as received;
   `address`, `encrypted` and `repeat` for Meshtastic and LoRaWAN alone, no
-  `sender` for a raw frame. Once a key is typed, the settings say that
+  `sender` for a raw frame, null for a join's answer that names nobody. Once a key is typed, the settings say that
   what it decrypts is written there in the clear, as the mock-ups show.
   APRS's own journal and output are unchanged. The test that looks for
   made-up keys everywhere reads the journal and both outputs too: what the
@@ -8136,7 +8145,8 @@ LoRaWAN frame has been received with it yet.
 
 ### Where LoRa's audit stands (2026-12-24)
 
-What the plugin's audit found, fixed so far, in the reception:
+What the plugin's audit found, fixed so far, in the reception, then in
+the formats:
 
 - **Clocks and carriers off apart** (LORA-06). A sender's clock was taken
   to be off by what its carrier is, both from one crystal, as gr-lora_sdr
@@ -8169,6 +8179,37 @@ What the plugin's audit found, fixed so far, in the reception:
   the free channel alone starts again for another spreading factor, and
   the channels where LoRaWAN seeks inverted chirps when it is ticked or
   unticked.
+- **What the formats' lines show**. A Meshtastic text shows as sent
+  (LORA-04): only control characters, line separators and the marks that
+  turn the reading order become spaces, where an emoji newer than Python's
+  Unicode did too, and one of them alone made the packet "encrypted"; a
+  text with nothing to show says "empty". Braces typed in a text stay as
+  typed, where `{altitude_m}` became the node's altitude (LORA-16). The
+  default channel's box also reads a radio whose LoRa settings are typed by
+  hand, whose unnamed channel the firmware calls "Custom" (LORA-16). LoRa
+  APRS's addresses read in small letters too, and an APRS symbol of no
+  table, in APRS's plugin as well, shows by its characters' codes where
+  they would not show (LORA-19).
+- **Networks' answers** are sought on the free channel wherever it is
+  typed: on LoRa APRS's or Meshtastic's own channel too, which then counts
+  1.3 times as much among those decoded (LORA-19).
+- **LoRaWAN's devices** (LORA-13, LORA-17). An AppKey removed, or typed
+  again, is forgotten with its session by the plugin that runs, not by the
+  file alone. A frame read by its device's keys whose counter is lower
+  than the latest one's says "counter back from 57". A session completed
+  in the block that the plugin decodes as it is stopped is kept. JSON gives
+  a join's answer a null `sender` and `address`.
+- **KISS** (LORA-10) leaves out LoRa APRS's packets sent without a CRC,
+  counted with those that AX.25 does not carry.
+- **Saved keys that do not read** (LORA-08), of a later version's kind,
+  changed by hand, of a name twice or beyond 50, were left out without a
+  word, then lost at the next change of the keys. The log now counts them,
+  no more, and they stay in their file as they came, never sent to a
+  radio's process.
+- **The time spent forgetting** (LORA-15): each block of each channel went
+  through every node, packet and device kept, up to 1.9 ms with full
+  tables, more than noise takes to decode at 125 kHz; it now stops at the
+  first that is recent.
 - **The reach of the search** (LORA-05), and two frames never shown
   (LORA-18), are now among [LoRa's limits](#loras-limits). The room that
   a long frame's samples took, up to 32 MB a channel, is given back after
