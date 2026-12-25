@@ -6002,8 +6002,8 @@ Meteor-M N2's LRPT has been silent since December 2022.
   recording or a pass under way, and by the scheduler for a pass.
 - **Save every pass, on by default**, unlike SSTV's Save every image,
   as nobody watches a scheduled pass: a pass that gives no image saves
-  nothing. The gallery keeps the latest 20 passes in memory, each with
-  Save and Download.
+  nothing. The gallery keeps the latest 20 passes in memory at most, as
+  many as the images' 256 MiB hold, each with Save and Download.
 - **Written from public documents, its demodulator ported**, the
   owner's choice over documents alone and over SatDump's chain ported:
   the frames, codes, packets and image from CCSDS's recommendations, the
@@ -6046,15 +6046,18 @@ passes as a list.
 - **Its input**, by moment: during a pass, a channel of the span, about
   150 kHz around the downlink, which follows the Doppler (the satellites'
   `Followed`, as APRS's channel follows a followed satellite), on a
-  receiver reserved for it at 1.024 MS/s, the channel's filter then
+  receiver reserved for it at the first of `RESERVED_RATES_HZ` that it
+  takes, 1.024 MS/s on an RTL-SDR, the channel's filter then
   costing half what it does from 2.4 MS/s (the owner's choice after the
   spike), centred off the channel so that its DC and
   image stay clear, as ISM's and AIS's reservations are; between passes,
   none, its gallery kept, holding no receiver; on a recording, the
   core's recording input, a SigMF file of the recordings folder.
-- **During a pass**, the channel written to a SigMF file in the
-  recordings folder, its centre, rate and the Doppler that it followed
-  in its metadata, with the recordings' checks of free space; every
+- **During a pass**, the channel written to a temporary file without a
+  name in Radiolack's cache folder, with the recordings' check of free
+  space, and, while Keep the pass's I/Q is on, to a SigMF file in the
+  recordings folder too, its centre, rate and the Doppler that it
+  followed in its metadata; every
   few seconds the line that its samples to the fourth power show, for
   the tab's lock and level, without a constellation: a second
   demodulated costs 17 to 28 s of one core, the demodulator running fast
@@ -6168,9 +6171,11 @@ the spike's pull request:
   the setting is on; a pass without an image writes nothing. Save on a
   pass of the gallery does the same; Download gives the view shown to
   the device that looks at it.
-- **The gallery keeps the latest 20 passes**, in memory, until the
-  plugin stops; a message per pass in the journal, with the scheduler's
-  events on its radio: a pass taken, skipped, decoded, saved.
+- **The gallery keeps the latest 20 passes** at most, in memory, until
+  the plugin stops: as many as 256 MiB of images hold, a pass of
+  12 minutes taking some 58 MiB, four or five of them; a message per
+  pass in the journal, with the scheduler's events on its radio: a pass
+  taken, skipped, decoded, saved.
 - **On the map**, the selected pass's composite reprojected under the
   map's marks, over its background, by a mesh of points placed by the
   geometry, which the interface warps (`mapview.js`'s raster layer, new),
@@ -6347,7 +6352,8 @@ Pull request 4a, the engine, `plugins/meteor.py`:
 - **Its channel**: 140 kHz at 150 kS/s at its Downlink, a choice of
   137.900 MHz or 137.100 MHz, 137.900 MHz by default, taken from the
   span or from the receiver reserved, centred `RESERVED_OFFSET_HZ`,
-  256 kHz, above it at 1.024 MS/s. Until pull request 7a it held its
+  256 kHz, above it at the first of `RESERVED_RATES_HZ` that it takes,
+  1.024 MS/s on an RTL-SDR. Until pull request 7a it held its
   receiver while it ran, and the channel did not follow the Doppler:
   about ±3.5 kHz at 137 MHz, which the demodulator's loop takes; since
   7a, a pass holds it, its channel on the Doppler.
@@ -6395,6 +6401,21 @@ Pull request 4a, the engine, `plugins/meteor.py`:
   come back; it is decoded from what was recorded. On a recording (pull
   request 3a), the channel goes to a spool as it is read, and `finish`
   decodes it at its end.
+- **A decode's memory and its stop** (2026-12-25): the recording is read
+  from its file as the demodulator reaches it, a few chunks' filters at
+  once (`lrpt_demod.ROWS`), the symbols turned into soft bits as they
+  come (`SYMBOLS`), and the link reads the stream a slice, a block or a
+  batch of frames at a time (`lrpt.SLICE_BITS`, `VITERBI_ROWS`,
+  `ccsds.CODEWORDS`), so that a pass costs a byte or two per bit of its
+  stream and little more. On the test modulator's passes, on roamer, a
+  12-minute one in 72k takes 322 MB at most, where it took 3.5 GB, and a
+  7-minute one in 80k 258 MB, where it took 2 GB; eight passes, strong,
+  weak, in each mode, with and without the differential coding, and noise
+  alone, give the same bits, frames and images as before, bit for bit.
+  The progress is told every few seconds, nine apart at most, where 86 s
+  could pass, and a plugin stopped ends its decode there. One decode runs
+  at a time in the process (`DECODES`): a plugin started again waits for
+  the one that it cancelled, rather than hold as much memory beside it.
 - **The images**: a pass is one `Picture` of several views
   (`Picture.views`, new): its composite first, `colour`, `infrared` or
   the one channel in grey, then each channel in grey, `ch1` to `ch6`,

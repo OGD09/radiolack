@@ -1093,7 +1093,7 @@ preferences apart from this computer's.
     | `name` | 1 to 40 characters on one line. |
     | `own` | Whether it is one of the user's satellites, which the `satellite` message changes and removes. |
     | `shipped` | Whether `web/satellites.json` lists its number: a user's satellite that is also shipped replaces the shipped one, which comes back once the user's is removed. |
-    | `frequencies` | 1 to 16, each a whole number of Hz from 1 Hz to 100 GHz, `frequency_hz`; its `direction`, `downlink` or `uplink`; its `mode`, `NFM`, `USB`, `LSB` or `CW`; its `use`, `voice`, `aprs`, `repeater`, `beacon`, `telemetry` or `sstv`; an uplink's CTCSS tone `tone_hz`, from 67 to 254.1 Hz, or null; and APRS's uplink's `path`, the call signs or aliases that the satellite's operators give, separated by commas, such as `ARISS`, or null. |
+    | `frequencies` | 1 to 16, each a whole number of Hz from 1 Hz to 100 GHz, `frequency_hz`; its `direction`, `downlink` or `uplink`; its `mode`, `NFM`, `USB`, `LSB`, `CW` or, for LRPT alone, `OQPSK`; its `use`, `voice`, `aprs`, `repeater`, `beacon`, `telemetry`, `sstv` or `lrpt`, a downlink in `OQPSK`, which Follow does not take; an uplink's CTCSS tone `tone_hz`, from 67 to 254.1 Hz, or null; and APRS's uplink's `path`, the call signs or aliases that the satellite's operators give, separated by commas, such as `ARISS`, or null. |
     | `elements` | Its latest orbital elements: their `epoch`, in UTC to the microsecond, which tells their age, and their `source`, `file`, imported by a `satellite_elements` message, or `celestrak`; null when the engine has none. Elements older than a week are worth replacing. |
 
     Then, to every interface, remote ones included, the names that the
