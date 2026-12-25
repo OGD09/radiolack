@@ -5038,7 +5038,7 @@ class BrowserTest(unittest.TestCase):
         # FT8, FT4 and WSPR (plugins.md, FT8 and WSPR's tab, band plan and suggestion): with 6 m's dials within
         # the span, the suggestion starts it on its channels; its head names them, the line under it shows FT8's
         # slot of UTC, FT4's and WSPR's, the stations come in the table under the map, their band and mode in the
-        # map's legend, and the clock's offset once enough signals came.
+        # map's legend, and the clock's offset once enough stations are heard.
         FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
         for browser in BROWSERS:
             store = Store(self.enterContext(tempfile.TemporaryDirectory()))
@@ -5064,8 +5064,8 @@ class BrowserTest(unittest.TestCase):
                 legend = page.locator("#pane-body .map-legend li")
                 expect(legend.first).to_have_text("6 m")
                 expect(legend.nth(1)).to_have_text("FT8")
-                # The fake's stations 0.2 s late on the clock: the median, once five signals came.
-                expect(slots.locator(".slot-clock")).to_have_text(re.compile(r"^Clock \+0\.[1-3] s on \d+ signals$"),
+                # The fake's stations 0.2 s late on the clock: the median, once three are heard.
+                expect(slots.locator(".slot-clock")).to_have_text(re.compile(r"^Clock \+0\.[1-3] s on \d+ stations$"),
                                                                   timeout=40_000)
                 # Its stations' latitude and longitude left to the map, the locator saying where.
                 headings = page.locator("#pane-body thead th")

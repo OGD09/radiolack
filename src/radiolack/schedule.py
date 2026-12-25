@@ -6,32 +6,39 @@ A satellite received automatically (``Auto``) is ticked on a receiver,
 by the key that its settings are saved under, as the radios' list names
 the device, with a minimum elevation, ``MIN_ELEVATION_DEG`` by default:
 every pass whose highest point reaches it is scheduled. A pass may be
-skipped, or one below the minimum scheduled by hand, each kept by its
-rise, a pass whose rise lies within ``MATCH_S`` of it being that pass,
-and forgotten ``KEPT_S`` after it. A satellite that sends LRPT is an
-imaging one, whose pass is Meteor-M's; for any other, its downlink, the
-default one by Follow's order without it (``sky.default_downlink``), and
-whether its audio is recorded. ``AUTO_MAX`` satellites at most, saved
-with the settings (``stored``, ``restored``).
+skipped, or scheduled by hand, each kept by its rise, a pass whose rise
+lies within ``MATCH_S`` of it being that pass, and forgotten ``KEPT_S``
+after it, once it has set. A satellite that sends LRPT is an imaging one,
+whose pass is Meteor-M's; for any other, its downlink, the default one by
+Follow's order without it (``sky.default_downlink``), and whether its
+audio is recorded. ``AUTO_MAX`` satellites at most, saved with the
+settings (``stored``, ``restored``).
 
 ``plan`` computes the passes of the satellites ticked over
 ``PLAN_HOURS`` from the sky that the radios share (sky.py), above the
-horizon from rise to set, each scheduled, skipped or left out (below its
-minimum); of two scheduled passes that overlap on one receiver, the
-first to rise keeps it, the other skipped for the overlap. It runs in a
-worker thread, as SGP4 takes a fraction of a second a satellite.
+horizon from rise to set, one under way for hours included, in a worker
+thread, as SGP4 takes a fraction of a second a satellite. ``settled``
+then says of each whether it is scheduled, skipped or left out (below its
+minimum), and when it takes its receiver: of two scheduled passes
+that overlap on one receiver, the first to rise keeps it, the other
+skipped for the overlap, whole, unless scheduled by hand, when it takes
+the receiver once the first has set.
 
 ``Scheduler`` runs in the engine whether or not an interface is open or
 any plugin runs: it plans again when the satellites, their elements, the
-antenna's position or the satellites ticked change, and every
-``PLAN_EVERY_S``; each ``TICK_S`` it gives each pass that rose to the
-radio that reads its receiver (``take_pass``), and takes it back at its
-set, or once skipped or unticked (``end_pass``); a receiver that is not
-there skips the pass, which the log says, as it says the passes skipped
-for an overlap. The clients learn the schedule (``state``), again when a
-pass enters or leaves its minute's notice, ``NOTICE_S`` before its rise;
-any client ticks, changes, unticks, skips and schedules (``configure``),
-remote devices included.
+antenna's position or the satellites ticked change, every
+``PLAN_EVERY_S``, and once the computer's clock goes back; each
+``TICK_S`` it gives each pass that rose to the radio that reads its
+receiver (``take_pass``), and takes it back at its set, or once skipped,
+unticked or moved to another receiver (``end_pass``); a receiver that is
+not there skips the pass, which the log says, as it says the passes
+skipped for an overlap. What became of each pass on its receiver
+(``Outcome``) stays known until it has set: it is given once, one skipped
+at its rise stays so unless a client schedules it, and a receiver that did
+not take its pass is free for the next one. The clients learn the schedule
+(``state``), again when a pass enters or leaves its minute's notice,
+``NOTICE_S`` before it takes its receiver; any client ticks, changes,
+unticks, skips and schedules (``configure``), remote devices included.
 """
 
 from __future__ import annotations
@@ -55,8 +62,9 @@ AUTO_MAX = 20                   # satellites received automatically, at most
 MIN_ELEVATION_DEG = 20.0        # a pass scheduled reaches this by default
 MIN_ELEVATION_RANGE = (0.0, 80.0)
 RISES_MAX = 50                  # a satellite's passes skipped, and added, kept at most
-MATCH_S = 600.0                 # a pass is the one skipped or added whose rise lies this close
-KEPT_S = 3600.0                 # a pass skipped or added is forgotten this long after its rise
+MATCH_S = 600.0                 # a pass is the one skipped or scheduled by hand whose rise lies this close
+KEPT_S = 3600.0                 # and forgotten this long after its rise, once it has set
+UP_S = 24 * 3600.0              # the rise of a pass up for over orbits.LOOKBACK_S is searched this far back
 PLAN_HOURS = 24.0               # the passes planned ahead
 PLAN_EVERY_S = 600.0            # and planned again this often
 TICK_S = 1.0                    # the passes taken and given back, at most this late
@@ -98,7 +106,7 @@ class Auto:
     frequency_hz: int | None = None     # its downlink, a satellite without images; None for the default
     record_audio: bool = False
     skipped: tuple[float, ...] = ()     # the rises of its passes skipped
-    added: tuple[float, ...] = ()       # and of those below the minimum scheduled by hand
+    added: tuple[float, ...] = ()       # and of those scheduled by hand
 
     def stored(self) -> dict[str, Any]:
         """As the settings keep it."""
@@ -106,10 +114,16 @@ class Auto:
                 "frequency_hz": self.frequency_hz, "record_audio": self.record_audio,
                 "skipped": list(self.skipped), "added": list(self.added)}
 
-    def forgotten(self, now_s: float) -> Auto:
-        """Without the passes skipped or added that rose ``KEPT_S`` ago."""
-        return dataclasses.replace(self, skipped=tuple(rise for rise in self.skipped if rise > now_s - KEPT_S),
-                                   added=tuple(rise for rise in self.added if rise > now_s - KEPT_S))
+    def forgotten(self, now_s: float, up: Iterable[tuple[int, float]] = ()) -> Auto:
+        """Without the passes skipped or scheduled by hand that rose
+        ``KEPT_S`` ago, but those among ``up``, by satellite and rise, which
+        have not set."""
+        keys = list(up)
+
+        def kept(rises: tuple[float, ...]) -> tuple[float, ...]:
+            return tuple(rise for rise in rises if rise > now_s - KEPT_S or _among((self.number, rise), keys))
+
+        return dataclasses.replace(self, skipped=kept(self.skipped), added=kept(self.added))
 
 
 def checked_number(value: object) -> int:
@@ -172,11 +186,23 @@ def restored(saved: object) -> list[Auto]:
 
 
 @dataclasses.dataclass(frozen=True)
+class Outcome:
+    """What became of a pass that rose, on the receiver that it was planned
+    on then: ``why`` it was skipped, as ``Planned.why``, with the radio's
+    words when it refused, or None once given to the radio."""
+
+    receiver: str
+    why: str | None = None
+    refused: str | None = None
+
+
+@dataclasses.dataclass(frozen=True)
 class Planned:
-    """A pass of a satellite ticked: its times and directions, whether it
-    is scheduled, skipped and why ("skipped" by a client, "overlap" with
-    another on its receiver), or left out below its minimum ("below"), and
-    what it will do."""
+    """A pass of a satellite ticked: its times and directions, what it will
+    do and, once ``settled``, whether it is scheduled, skipped and why
+    ("skipped" by a client, "overlap" with another on its receiver,
+    "receiver", which was not there, or "refused" by its radio, in its
+    words), or left out below its minimum ("below")."""
 
     number: int
     name: str
@@ -190,9 +216,11 @@ class Planned:
     imaging: bool
     frequency_hz: int | None        # the downlink that Follow takes, a satellite without images
     record_audio: bool
-    state: str                      # "scheduled", "skipped" or "unscheduled"
+    takes_s: float                  # when it takes its receiver: its rise, or the set of the pass that holds it
+    state: str = "unscheduled"      # or "scheduled" or "skipped"
     why: str | None = None
-    added: bool = False
+    added: bool = False             # by hand alone: below the minimum, or once the pass that overlaps it has set
+    refused: str | None = None
 
     @property
     def key(self) -> tuple[int, float]:
@@ -203,33 +231,48 @@ class Planned:
         return {"number": self.number, "name": self.name, "rise_s": self.rise_s, "set_s": self.set_s,
                 "imaging": self.imaging, "frequency_hz": self.frequency_hz, "record_audio": self.record_audio}
 
-    def describe(self, radio: int | None, now_s: float) -> dict[str, Any]:
-        """As the schedule message gives it (docs/design/protocol.md)."""
+    def describe(self, radio: int | None, noticed: bool) -> dict[str, Any]:
+        """As the schedule message gives it (docs/design/protocol.md),
+        ``noticed`` while its minute's notice runs."""
         return {"number": self.number, "name": self.name, "radio": radio, "rise_s": round(self.rise_s, 1),
-                "set_s": round(self.set_s, 1), "highest_s": round(self.highest_s, 1),
-                "highest_deg": round(self.highest_deg, 1), "rise_azimuth_deg": round(self.rise_azimuth_deg),
-                "set_azimuth_deg": round(self.set_azimuth_deg), "imaging": self.imaging,
-                "frequency_hz": self.frequency_hz, "record_audio": self.record_audio, "state": self.state,
-                "why": self.why, "added": self.added,
-                "noticed": self.state == "scheduled" and now_s < self.rise_s <= now_s + NOTICE_S}
+                "set_s": round(self.set_s, 1), "takes_s": round(self.takes_s, 1),
+                "highest_s": round(self.highest_s, 1), "highest_deg": round(self.highest_deg, 1),
+                "rise_azimuth_deg": round(self.rise_azimuth_deg), "set_azimuth_deg": round(self.set_azimuth_deg),
+                "imaging": self.imaging, "frequency_hz": self.frequency_hz, "record_audio": self.record_audio,
+                "state": self.state, "why": self.why, "added": self.added, "noticed": noticed,
+                **({} if self.refused is None else {"refused": self.refused})}
 
 
 def _near(rise_s: float, rises: Iterable[float]) -> bool:
     return any(abs(rise_s - each) <= MATCH_S for each in rises)
 
 
+def _same(one: tuple[int, float], other: tuple[int, float]) -> bool:
+    """Whether two passes, each by its satellite and rise, are one: its rise
+    moves by seconds as new elements come."""
+    return one[0] == other[0] and abs(one[1] - other[1]) <= MATCH_S
+
+
 def _among(key: tuple[int, float], keys: Iterable[tuple[int, float]]) -> bool:
-    """Whether a pass, by its satellite and rise, is one of ``keys``: its
-    rise moves by seconds as new elements come."""
-    number, rise_s = key
-    return any(each[0] == number and abs(each[1] - rise_s) <= MATCH_S for each in keys)
+    return any(_same(key, each) for each in keys)
+
+
+def _held_key(held: Mapping[str, Any]) -> tuple[int, float]:
+    """The pass that a radio's summary gives, by its satellite and rise."""
+    return (held.get("number") or 0, float(held.get("rise_s") or 0))
+
+
+def _outcome_of(key: tuple[int, float], receiver: str,
+                outcomes: Mapping[tuple[int, float], Outcome]) -> Outcome | None:
+    """What became of the pass ``key`` on ``receiver``; None before its rise."""
+    return next((one for each, one in outcomes.items() if one.receiver == receiver and _same(each, key)), None)
 
 
 def plan(autos: Sequence[Auto], sky: Sky, now_s: float, tracker: Tracker,
          hours: float = PLAN_HOURS) -> tuple[list[Planned], dict[int, str]]:
     """The passes of ``autos`` that set after ``now_s`` and rise within
-    ``hours`` (module docstring), by rise, and why a satellite has none
-    that it could have, by its number."""
+    ``hours``, by rise, not ``settled`` yet, and why a satellite has none
+    that it could have, by its number (module docstring)."""
     found: list[Planned] = []
     problems: dict[int, str] = {}
     for auto in autos:
@@ -250,39 +293,63 @@ def plan(autos: Sequence[Auto], sky: Sky, now_s: float, tracker: Tracker,
             problems[auto.number] = "it has no downlink that Follow takes"
             continue
         try:
+            propagator = tracker.propagator(elements)
             # An hour more: a pass that rises near the end has its set.
-            passes: list[Pass] = tracker.propagator(elements).passes(sky.observer, now_s, hours + 1, 0.0)
+            passes: list[Pass] = propagator.passes(sky.observer, now_s, hours + 1, 0.0)
+            if passes and passes[0].rise_s is None:
+                # Up for longer than the search goes back, on a high orbit: its rise is further back, or never was.
+                passes = propagator.passes(sky.observer, now_s - UP_S, hours + 1 + UP_S / 3600, 0.0)
         except (PredictionError, ValueError) as error:
             problems[auto.number] = str(error)
             continue
         for each in passes:
             if each.rise_s is None or each.set_s is None or each.set_s <= now_s or each.rise_s > now_s + hours * 3600:
                 continue
-            reaches = each.highest_elevation_deg >= auto.min_elevation_deg
-            added = not reaches and _near(each.rise_s, auto.added)
-            if (reaches or added) and _near(each.rise_s, auto.skipped):
-                state, why = "skipped", "skipped"
-            elif reaches or added:
-                state, why = "scheduled", None
-            else:
-                state, why = "unscheduled", "below"
             found.append(Planned(auto.number, satellite.name, auto.receiver, each.rise_s, each.set_s, each.highest_s,
                                  each.highest_elevation_deg, each.rise_azimuth_deg or 0.0,
                                  each.set_azimuth_deg or 0.0, images,
                                  None if downlink is None else downlink.frequency_hz,
-                                 False if images else auto.record_audio, state, why, added))
+                                 False if images else auto.record_audio, each.rise_s))
     found.sort(key=lambda each: (each.rise_s, each.number))
-    # One receiver, one pass at a time: the first to rise keeps it.
+    return found, problems
+
+
+def settled(found: Sequence[Planned], autos: Mapping[int, Auto],
+            outcomes: Mapping[tuple[int, float], Outcome]) -> list[Planned]:
+    """The passes ``found``, by rise, each scheduled, skipped or left out
+    as ``autos`` have them now and after what became of those that rose
+    (``outcomes``), one at a time on each receiver (module docstring)."""
+    wanted: list[tuple[Planned, bool, Outcome | None]] = []
     busy_until: dict[str, float] = {}
-    resolved: list[Planned] = []
     for each in found:
-        if each.state == "scheduled":
-            if each.rise_s < busy_until.get(each.receiver, -math.inf):
-                each = dataclasses.replace(each, state="skipped", why="overlap")
-            else:
-                busy_until[each.receiver] = each.set_s
+        auto = autos.get(each.number)
+        if auto is None:
+            continue        # unticked since
+        reaches, asked = each.highest_deg >= auto.min_elevation_deg, _near(each.rise_s, auto.added)
+        state, why = ("unscheduled", "below") if not reaches and not asked else (
+            ("skipped", "skipped") if _near(each.rise_s, auto.skipped) else ("scheduled", None))
+        outcome = _outcome_of(each.key, auto.receiver, outcomes)
+        if state == "scheduled" and outcome is not None and outcome.why is None:
+            # The one that holds the receiver keeps it, whichever rose first.
+            busy_until[auto.receiver] = max(each.set_s, busy_until.get(auto.receiver, -math.inf))
+        wanted.append((dataclasses.replace(each, receiver=auto.receiver, state=state, why=why,
+                                           added=asked and not reaches), asked, outcome))
+    resolved: list[Planned] = []
+    for each, asked, outcome in wanted:
+        busy_s = busy_until.get(each.receiver, -math.inf)
+        if each.state != "scheduled" or (outcome is not None and outcome.why is None):
+            pass
+        elif outcome is not None:
+            each = dataclasses.replace(each, state="skipped", why=outcome.why, refused=outcome.refused)
+        elif each.rise_s >= busy_s:
+            busy_until[each.receiver] = each.set_s
+        elif asked and each.set_s > busy_s:
+            each = dataclasses.replace(each, takes_s=busy_s, added=True)
+            busy_until[each.receiver] = each.set_s
+        else:
+            each = dataclasses.replace(each, state="skipped", why="overlap")
         resolved.append(each)
-    return resolved, problems
+    return resolved
 
 
 class Scheduler:
@@ -301,17 +368,15 @@ class Scheduler:
         self._on_settings = on_settings
         self.clock = clock
         self._tracker = Tracker()       # used by one planning at a time, in its worker thread
-        self.planned: list[Planned] = []
+        self._found: list[Planned] = []     # as the latest planning gave them
+        self.planned: list[Planned] = []    # and settled
         self._problems: dict[int, str] = {}
         self._planned_s = -math.inf     # when the latest planning began
         self._planning: asyncio.Future[None] | None = None
         self._again = False             # plan again once the planning under way ends
         self._generation = 0            # each change of what plans counts one
         self._noticed: frozenset[tuple[int, float]] = frozenset()
-        self._tried: set[tuple[int, float]] = set()     # the passes given to a radio, or skipped at their rise
-        self._missing: set[tuple[int, float]] = set()   # those whose receiver was not there
-        self._refused: dict[tuple[int, float], str] = {}    # those that their radio refused, and why
-        self._said: set[tuple[int, float]] = set()      # the imaging passes skipped that Meteor-M's journal told
+        self._outcomes: dict[tuple[int, float], Outcome] = {}       # the passes that rose, by satellite and rise
         self._timer: asyncio.TimerHandle | None = None
         self._closed = False
 
@@ -330,8 +395,7 @@ class Scheduler:
 
     def state(self) -> dict[str, Any]:
         """The schedule message (docs/design/protocol.md)."""
-        now_s = self.clock()
-        sky = self._sky()
+        sky, noticed = self._sky(), self._noticed_now()
         radios = {radio.source.settings_key: radio.id for radio in self._radios()}
         autos = []
         for auto in self._autos.values():
@@ -341,16 +405,8 @@ class Scheduler:
                           "frequency_hz": auto.frequency_hz, "record_audio": auto.record_audio,
                           "imaging": satellite is not None and imaging(satellite),
                           "problem": self._problems.get(auto.number)})
-        passes = []
-        for each in self.planned:
-            described = each.describe(radios.get(each.receiver), now_s)
-            refused = next((why for key, why in self._refused.items() if _among(key, [each.key])), None)
-            if _among(each.key, self._missing):
-                described.update(state="skipped", why="receiver")
-            elif refused is not None:
-                described.update(state="skipped", why="refused", refused=refused)
-            passes.append(described)
-        return {"type": "schedule", "auto": autos, "passes": passes, "notice_s": NOTICE_S}
+        return {"type": "schedule", "auto": autos, "notice_s": NOTICE_S,
+                "passes": [each.describe(radios.get(each.receiver), each.key in noticed) for each in self.planned]}
 
     # The clients' commands.
 
@@ -363,19 +419,19 @@ class Scheduler:
             raise ValueError("a schedule command ticks a satellite (auto), unticks it (untick) "
                              "or skips or schedules a pass (pass), alone")
         [(name, value)] = changes.items()
-        now_s = self.clock()
         if name == "untick":
             number = checked_number(value)
             if number not in self._autos:
                 raise ValueError(f"satellite {number} is not received automatically")
             del self._autos[number]
+            self._forget(lambda key: key[0] == number)      # ticked again, its pass under way is taken again
         elif name == "auto":
             self._autos = self._ticked(value, radio)
         else:
-            number = self._pass_number(value)
-            self._autos[number] = self._pass_changed(value, now_s)
+            self._change_pass(self._pass_number(value), value)
+        self._settle()
         self._on_settings()
-        self._on_change()       # the satellites ticked at once, their passes once planned
+        self._on_change()       # at once, but for the passes of a satellite just ticked, once planned
         self.changed()
 
     def _ticked(self, value: object, radio: Callable[[object], Any]) -> dict[int, Auto]:
@@ -427,31 +483,43 @@ class Scheduler:
             raise ValueError(f"satellite {number} is not received automatically")
         return number
 
-    def _pass_changed(self, value: Any, now_s: float) -> Auto:
-        auto = self._autos[value["number"]]
+    def _change_pass(self, number: int, value: Any) -> None:
+        """Skip a pass of ``number``, or schedule it whatever leaves it out,
+        given again unless a radio holds it; raises ValueError, changing
+        nothing."""
+        auto = self._autos[number]
         rise_s, on = checked_rise(value["rise_s"]), value["on"]
         if not isinstance(on, bool):
             raise ValueError("a pass is scheduled or not: on is true or false")
-        found = next((each for each in self.planned if each.number == auto.number
-                      and abs(each.rise_s - rise_s) <= MATCH_S), None)
+        found = next((each for each in self.planned if _same(each.key, (number, rise_s))), None)
         if found is None:
-            raise ValueError(f"no pass of {self._name(auto.number)} rises then")
-        if found.set_s <= now_s:
+            raise ValueError(f"no pass of {self._name(number)} rises then")
+        if found.set_s <= self.clock():
             raise ValueError("that pass has set")
         skipped = tuple(rise for rise in auto.skipped if abs(rise - found.rise_s) > MATCH_S)
         added = tuple(rise for rise in auto.added if abs(rise - found.rise_s) > MATCH_S)
-        if not on:
-            skipped += (found.rise_s,)
-        elif found.state == "unscheduled" or found.added:
+        if on:
             added += (found.rise_s,)
+        else:
+            skipped += (found.rise_s,)
         if len(skipped) > RISES_MAX or len(added) > RISES_MAX:
             raise ValueError(f"{RISES_MAX} passes at most are skipped, or scheduled by hand, for a satellite")
+        autos = {**self._autos, number: dataclasses.replace(auto, skipped=skipped, added=added)}
+        outcomes = self._outcomes
         if on:
-            # Scheduled again: its receiver tried anew, should it have refused it or been missing.
-            self._tried = {key for key in self._tried if not _among(key, [found.key])}
-            self._missing = {key for key in self._missing if not _among(key, [found.key])}
-            self._refused = {key: why for key, why in self._refused.items() if not _among(key, [found.key])}
-        return dataclasses.replace(auto, skipped=skipped, added=added)
+            holds = any(_same(found.key, _held_key(held)) for _, held in self._held())
+            outcomes = {key: one for key, one in outcomes.items()
+                        if not _same(key, found.key) or (holds and one.why is None)}
+        if on and not any(each.state == "scheduled" and _same(each.key, found.key)
+                          for each in settled(self._found, autos, outcomes)):
+            raise ValueError("another pass holds its receiver until after its set")
+        self._autos, self._outcomes = autos, outcomes
+
+    def _held(self) -> list[tuple[Any, dict[str, Any]]]:
+        """The radios that hold a satellite's pass, each with it, as its
+        summary gives it."""
+        held = [(radio, radio.summary().get("pass")) for radio in self._radios()]
+        return [(radio, each) for radio, each in held if isinstance(each, dict)]
 
     def _name(self, number: int) -> str:
         satellite = self._sky().satellite(number)
@@ -494,26 +562,42 @@ class Scheduler:
         if error is not None:
             log.error("the satellites' passes could not be planned: %s", error, exc_info=error)
         elif generation == self._generation:
-            planned, problems = done.result()
-            for each in planned:
-                if each.why == "overlap" and not any(old.why == "overlap" and _among(old.key, [each.key])
-                                                     for old in self.planned):
-                    log.info("%s's pass at %s is skipped: another pass holds its receiver", each.name,
-                             _utc(each.rise_s))
-            changed = (planned, problems) != (self.planned, self._problems)
-            self.planned, self._problems = planned, problems
-            # The passes tried stay tried, as their rise moves; forgotten once long past.
-            recent = self._planned_s - KEPT_S
-            self._tried = {key for key in self._tried if key[1] > recent}
-            self._missing = {key for key in self._missing if key[1] > recent}
-            self._refused = {key: why for key, why in self._refused.items() if key[1] > recent}
-            self._said = {key for key in self._said if key[1] > recent}
+            self._found, problems = done.result()
+            # What became of a pass stays known while it is up, its rise moving; then forgotten.
+            up, recent = [each.key for each in self._found], self._planned_s - KEPT_S
+            self._forget(lambda key: key[1] <= recent and not _among(key, up))
+            changed = self._settle()
+            if problems != self._problems:
+                self._problems, changed = problems, True
             noticed = self._noticed_now()
             if changed or noticed != self._noticed:
                 self._noticed = noticed
                 self._on_change()
         if self._again or generation != self._generation:
             self._replan()
+
+    def _settle(self) -> bool:
+        """Settle the passes found (``settled``), the log saying which are
+        newly skipped for an overlap: whether that changed any."""
+        planned = settled(self._found, self._autos, self._outcomes)
+        overlapping = [each.key for each in self.planned if each.why == "overlap"]
+        for each in planned:
+            if each.why == "overlap" and not _among(each.key, overlapping):
+                log.info("%s's pass at %s is skipped: another pass holds its receiver", each.name, _utc(each.rise_s))
+        # Left out of the schedule while up, then scheduled again, a pass is given again.
+        left_out = [each.key for each in planned if each.state == "unscheduled"]
+        self._forget(lambda key: _among(key, left_out))
+        changed = planned != self.planned
+        self.planned = planned
+        return changed
+
+    def _forget(self, gone: Callable[[tuple[int, float]], bool]) -> None:
+        """Forget what became of the passes that ``gone`` names, by their
+        satellite and rise."""
+        self._outcomes = {key: one for key, one in self._outcomes.items() if not gone(key)}
+
+    def _outcome(self, each: Planned) -> Outcome | None:
+        return _outcome_of(each.key, each.receiver, self._outcomes)
 
     async def planned_now(self) -> None:
         """Wait until the planning under way, and the one it asked for, end:
@@ -523,10 +607,10 @@ class Scheduler:
             await asyncio.sleep(0)
 
     def _noticed_now(self) -> frozenset[tuple[int, float]]:
+        """The passes whose minute's notice runs."""
         now_s = self.clock()
-        return frozenset(each.key for each in self.planned
-                         if each.state == "scheduled" and now_s < each.rise_s <= now_s + NOTICE_S
-                         and not _among(each.key, self._tried))
+        return frozenset(each.key for each in self.planned if each.state == "scheduled"
+                         and now_s < each.takes_s <= now_s + NOTICE_S and self._outcome(each) is None)
 
     def _tick(self) -> None:
         self._timer = None
@@ -542,74 +626,91 @@ class Scheduler:
     @unreported()
     def tick(self) -> None:
         """Give each pass that rose to its radio, take back those that set,
-        were skipped or whose satellite was unticked, and tell the clients
-        when the minute's notice begins or ends; plan again when due. What
-        it logs stays out of the problem reports."""
+        were skipped, moved to another receiver or whose satellite was
+        unticked, and tell the clients when the minute's notice begins or
+        ends; plan again when due, or once the computer's clock went back.
+        What it logs stays out of the problem reports."""
         now_s = self.clock()
-        if now_s - self._planned_s >= PLAN_EVERY_S:
-            forgotten = {number: auto.forgotten(now_s) for number, auto in self._autos.items()}
+        if not 0 <= now_s - self._planned_s < PLAN_EVERY_S:
+            up = [each.key for each in self._found]
+            forgotten = {number: auto.forgotten(now_s, up) for number, auto in self._autos.items()}
             if forgotten != self._autos:
                 self._autos = forgotten
                 self._on_settings()
             self.changed()
-        scheduled = {each.key: each for each in self.planned if each.state == "scheduled"}
-        changed = False
-        for radio in self._radios():
-            taken = radio.summary().get("pass")
-            if not isinstance(taken, dict) or taken.get("by_hand"):
+        # A pass that rises later than its notice was given, or skipped, by a clock then ahead.
+        self._forget(lambda key: key[1] > now_s + NOTICE_S)
+        for radio, held in self._held():
+            if held.get("by_hand") or self._keeps(radio, held, now_s):
                 continue        # Meteor-M reserved by a client holds its pass until the set
-            key = (taken.get("number"), float(taken.get("rise_s") or 0))
-            if now_s >= float(taken.get("set_s") or 0) or not _among(key, scheduled):
-                try:
-                    radio.end_pass()
-                except ValueError:
-                    pass        # a radio being removed gives its pass back as it closes
-        for key, each in scheduled.items():
-            if _among(key, self._tried) or not each.rise_s <= now_s < each.set_s:
-                continue
-            self._tried.add(key)
-            changed = True
-            radio = self._radio_of(each.receiver)
-            if radio is None:
-                self._missing.add(key)
-                log.warning("%s's pass at %s is skipped: its receiver is not there", each.name, _utc(each.rise_s))
-                continue
             try:
-                radio.take_pass(each.taken())
-            except ValueError as error:
-                self._refused[key] = str(error)[:200]
-                log.warning("%s's pass at %s is skipped: %s", each.name, _utc(each.rise_s), error)
-        self._tell_skipped(now_s)
+                radio.end_pass()
+            except ValueError:
+                pass        # a radio being removed gives its pass back as it closes
+        risen = [each for each in self.planned if each.state == "scheduled" and each.takes_s <= now_s < each.set_s
+                 and self._outcome(each) is None]
+        for each in risen:
+            self._give(each)
+        if risen:
+            self._settle()      # a receiver that did not take its pass is free for the next
+        for each in self.planned:
+            if each.state == "skipped" and each.rise_s <= now_s < each.set_s:
+                outcome = self._outcome(each)
+                if outcome is None or outcome.why != each.why:
+                    self._skip(each, str(each.why))
         noticed = self._noticed_now()
-        if changed or noticed != self._noticed:
+        if risen or noticed != self._noticed:
             self._noticed = noticed
             self._on_change()
 
-    def _tell_skipped(self, now_s: float) -> None:
-        """At its rise, an imaging satellite's pass skipped, whatever skipped
-        it, said once in Meteor-M's journal on the radio that reads its
-        receiver, or on every radio where Meteor-M runs without it."""
-        for each in self.planned:
-            if not each.imaging or not each.rise_s <= now_s < each.set_s or _among(each.key, self._said):
-                continue
-            refused = next((why for key, why in self._refused.items() if _among(key, [each.key])), None)
-            if _among(each.key, self._missing):
-                why = SKIPPED_WORDS["receiver"]
-            elif refused is not None:
-                why = refused
-            elif each.state == "skipped" and each.why in SKIPPED_WORDS:
-                why = SKIPPED_WORDS[each.why]
-            else:
-                continue
-            self._said.add(each.key)
-            radio = self._radio_of(each.receiver)
-            radios = [radio] if radio is not None else [one for one in self._radios()
-                                                       if METEOR in (one.summary().get("plugins") or ())]
-            for one in radios:
-                try:
-                    one.pass_skipped({"number": each.number, "name": each.name, "rise_s": each.rise_s, "why": why})
-                except ValueError:
-                    pass        # a radio being removed
+    def _keeps(self, radio: Any, held: Mapping[str, Any], now_s: float) -> bool:
+        """Whether ``radio`` keeps the pass that it holds: up still, by a
+        clock that may have gone back since, scheduled still, and on the
+        receiver that this radio reads."""
+        key = _held_key(held)
+        each = next((each for each in self.planned if each.state == "scheduled" and _same(each.key, key)), None)
+        if each is None or not key[1] - NOTICE_S <= now_s < each.set_s:
+            return False
+        reader = self._radio_of(each.receiver)
+        return reader is None or reader is radio
+
+    def _give(self, each: Planned) -> None:
+        """Give ``each`` to the radio that reads its receiver, or skip it."""
+        radio = self._radio_of(each.receiver)
+        if radio is None:
+            self._skip(each, "receiver")
+            return
+        self._became(each, Outcome(each.receiver))      # once, whatever goes wrong
+        try:
+            radio.take_pass(each.taken())
+        except ValueError as error:
+            self._skip(each, "refused", str(error)[:200])
+
+    def _became(self, each: Planned, outcome: Outcome) -> None:
+        """Keep what became of ``each``, in place of what was known of it."""
+        self._forget(lambda key: _same(key, each.key))
+        self._outcomes[each.key] = outcome
+
+    @unreported()
+    def _skip(self, each: Planned, why: str, refused: str | None = None) -> None:
+        """Keep why ``each`` is skipped at its rise. The log says it of a
+        receiver that did not take it, and Meteor-M's journal of an imaging
+        satellite's pass, on the radio that reads its receiver, or on every
+        radio where Meteor-M runs without it."""
+        self._became(each, Outcome(each.receiver, why, refused))
+        words = refused or SKIPPED_WORDS[why]
+        if why in ("receiver", "refused"):
+            log.warning("%s's pass at %s is skipped: %s", each.name, _utc(each.rise_s), words)
+        if not each.imaging:
+            return
+        radio = self._radio_of(each.receiver)
+        radios = [radio] if radio is not None else [one for one in self._radios()
+                                                   if METEOR in (one.summary().get("plugins") or ())]
+        for one in radios:
+            try:
+                one.pass_skipped({"number": each.number, "name": each.name, "rise_s": each.rise_s, "why": words})
+            except ValueError:
+                pass        # a radio being removed
 
     def close(self) -> None:
         """Stop for good; the radios give their passes back as they close."""

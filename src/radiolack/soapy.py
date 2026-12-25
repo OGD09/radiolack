@@ -1616,6 +1616,12 @@ class SoapySource:
                 self._refusal = ""
         self._notify()
 
+    def check(self, changes: Mapping[str, object]) -> None:
+        """Raise ValueError where ``configure`` would refuse ``changes``;
+        changes nothing."""
+        with self._lock:
+            changed(self._settings, changes, self._capabilities)
+
     async def read(self, count: int) -> np.ndarray | None:
         """The next ``count`` samples, or ``None`` when they did not arrive
         within a short wait: the source is opening its device, or waiting

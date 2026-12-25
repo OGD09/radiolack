@@ -98,6 +98,33 @@ class LinkTest(unittest.TestCase):
                 # The data start with the group after the cut, the second one.
                 first = modulator.MARKER_GROUP
                 np.testing.assert_array_equal(np.sign(out.bits), levels[first:first + len(out.bits)])
+        # A fade of 1.2 s takes little more than itself: the blocks are short beside the 18 s of the branches.
+        fade, middle = 192_000, 4 * 80 * 4096
+        sent[middle - fade // 2:middle + fade // 2] = rng.integers(-60, 61, fade)
+        out = lrpt.deinterleave(sent)
+        wrong = np.count_nonzero(np.sign(out.bits) != levels[:len(out.bits)])
+        self.assertLess(wrong / len(out.bits), 1.5 * fade / (len(sent) - 80 * 5000))
+
+    def test_deinterleaving_keeps_step_over_bits_lost_and_a_fade(self) -> None:
+        # Short branches, which span fewer than 5 of the markers' blocks, short too.
+        for module, name, value in ((modulator, "BRANCH_BITS", 16), (lrpt, "BRANCH_DELAY", 36 * 16),
+                                    (lrpt, "MARKER_BLOCK", 80 * 64)):
+            self.enterContext(mock.patch.object(module, name, value))
+        rng, block = np.random.default_rng(11), 80 * 64
+        levels = (2 * rng.integers(0, 2, 72 * 64 * 40) - 1).astype(np.int8)
+        sent = soft(modulator.interleaved(levels, rng))
+        noise = rng.integers(-60, 61, 3 * block).astype(np.int8)
+        middle = 20 * block + 700
+        for name, stream, blocks in (
+                ("whole", sent, 0), ("3 bits lost", np.concatenate((sent[:middle], sent[middle + 3:])), 1),
+                ("3 bits gained", np.concatenate((sent[:middle], noise[:3], sent[middle:])), 1),
+                ("a fade", np.concatenate((sent[:middle], noise, sent[middle + len(noise):])), 4)):
+            with self.subTest(name):
+                out = lrpt.deinterleave(stream)
+                wrong = np.sign(out.bits) != levels[:len(out.bits)]
+                # The blocks that it cuts alone, spread over the branches' span: every bit after them as sent.
+                self.assertLessEqual(int(wrong.sum()), blocks * 72 * 64)
+                self.assertFalse(wrong[:15 * 72 * 64].any() or wrong[25 * 72 * 64:].any())
 
     def test_frames_found_under_every_ambiguity(self) -> None:
         passing = modulator.Pass(seconds=0.6, level_db=10, differential=False)
@@ -290,6 +317,44 @@ class DemodulatorTest(unittest.TestCase):
     def test_80k(self) -> None:
         self.check("80k")
 
+    def test_silence_keeps_the_count_of_the_bits(self) -> None:
+        # Several chunks of it, in the place of samples lost: what comes after them stays in its place.
+        rate_hz, symbol_rate = modulator.CHANNEL_RATE_HZ, lrpt.symbol_rate("80k")
+        samples = modulator.Pass(seconds=0.7, level_db=10, mode="80k", seed=3).samples(0, round(0.7 * rate_hz))
+        samples[round(0.2 * rate_hz):round(0.5 * rate_hz)] = 0
+        bits = lrpt_demod.demodulate(samples, rate_hz, symbol_rate, chunk_s=0.05, warmup_s=0.03).bits
+        self.assertLessEqual(abs(len(bits) - 2 * 0.7 * symbol_rate), 8)
+
+    def alike(self, sound: np.ndarray, other: np.ndarray, first: int, last: int) -> float:
+        """How well ``other`` agrees with ``sound``'s bits from ``first`` to ``last``, but for a shift and the signs
+        of I and Q, 1 when they all do."""
+        signs = [np.sign(each.astype(int)) for each in (sound, other)]
+        expected = signs[0][first:last].reshape(-1, 2)
+        return max(float(np.abs(np.mean(expected * signs[1][start:start + expected.size].reshape(-1, 2), axis=0)).min())
+                   for start in range(first - 32, first + 33))
+
+    def test_silence_costs_the_samples_after_it_nothing(self) -> None:
+        # In the place of samples lost: over the start of the second chunk, whose gain and carrier come from what
+        # follows it, and within that chunk.
+        rate_hz, bits_s, seconds = modulator.CHANNEL_RATE_HZ, 2 * 72_000, 0.45
+        samples = modulator.Pass(seconds=0.5, level_db=10, offset_hz=2500, seed=3).samples(0, round(seconds * rate_hz))
+        cases = [(scale, silence) for scale in (1.0, 0.03) for silence in ((0.0, 0.0), (0.14, 0.18), (0.17, 0.23))]
+        stream = np.concatenate([samples.astype(np.complex64) * np.float32(scale) for scale, _ in cases])
+        for index, (_, silence) in enumerate(cases):
+            begin, end = (index * len(samples) + round(at * rate_hz) for at in silence)
+            stream[begin:end] = 0
+        # Every case at once, three chunks each.
+        bits = lrpt_demod.demodulate(stream, rate_hz, 72_000.0, chunk_s=seconds / 3, warmup_s=0.1).bits
+        sound, each = bits, round(seconds * bits_s)
+        for index, (scale, silence) in enumerate(cases):
+            silent = bits[index * each:]
+            if silence == (0.0, 0.0):
+                sound = silent
+                continue
+            with self.subTest(scale=scale, silence=silence):
+                first, last = 2 * round((silence[1] + 0.015) * bits_s / 2), 2 * round(0.29 * bits_s / 2)
+                self.assertGreater(self.alike(sound, silent, first, last), 0.98)
+
     def test_a_last_chunk_of_a_few_samples_costs_the_others_nothing(self) -> None:
         rate_hz = modulator.CHANNEL_RATE_HZ
         core = round(0.04 * rate_hz)
@@ -319,10 +384,7 @@ class DemodulatorTest(unittest.TestCase):
         before = 2 * chunk_bits - 100
         np.testing.assert_allclose(damaged[:before], sound[:before], atol=1)
         # The last chunk's bits, joined on damaged ones: the same but for a shift and the signs of I and Q.
-        first = 3 * chunk_bits + 100
-        last = np.sign(sound[first:-100].reshape(-1, 2))
-        self.assertGreater(max(float(np.abs(np.mean(last * np.sign(damaged[start:start + last.size].reshape(-1, 2)),
-                                                    axis=0)).min()) for start in range(first - 8, first + 9)), 0.99)
+        self.assertGreater(self.alike(sound, damaged, 3 * chunk_bits + 100, len(sound) - 100), 0.99)
 
     def test_the_line_tells_a_signal_from_noise(self) -> None:
         count, rate_hz = lrpt_demod.LINE_SAMPLES, modulator.CHANNEL_RATE_HZ
