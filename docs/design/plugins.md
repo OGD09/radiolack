@@ -7494,10 +7494,16 @@ Taken with the owner after the spike, one question at a time:
 
 ### Where FT8 and WSPR's audit stands (2026-12-24)
 
-The plugin's audit found seventeen points. One waits for the owner's
-choice: the messages that are not read, contests', DXpeditions' and
-WSPR's with a prefix or suffix (FT8-15). The others are fixed:
+The plugin's audit found seventeen points, all answered:
 
+- **The messages that are not read** (FT8-15, 2026-12-25): README.md
+  says so, rather than reading them for now. `ft8_message.unpack` drops
+  Field Day's, the RTTY Roundup's and the European VHF contests'
+  exchanges, and DXpedition mode's messages to two stations at once:
+  no line, no station. `wspr.unpack` drops the message that gives a
+  call sign with a prefix or a suffix, so that the beacon's other
+  message, its call sign by its hash alone, shows as `<...>` with its
+  locator and power, and gives no station.
 - **The hopping unticked while reserved** (FT8-12, 2026-12-25).
   Unticking Follow WSPR's band hopping, or the last band ticked, while
   the receiver is reserved for it was refused by asking to tick it. It
