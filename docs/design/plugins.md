@@ -6685,8 +6685,9 @@ variants A and A, kept outside the repository:
 - **The start**: a decoder's start, in Decode, ends with "On a
   recording…" on this computer's interface while the recordings folder
   holds an I/Q recording that it may decode, which lists them under "I/Q
-  recordings that hold 144.800 MHz", newest first, each with its start,
-  centre, rate, length, size and Decode, and counts the others. Its
+  recordings that hold 144.800 MHz", or "I/Q recordings that LoRa can
+  decode" for a decoder of several channels, newest first, each with its
+  start, centre, rate, length, size and Decode, and counts the others. Its
   switch then opens its choices even where one alone is open: one more
   press, the owner's choice over a link of its own beside the switch.
   `plugins.js`' `recordingsHeld` reads the list as the engine checks a
