@@ -563,8 +563,9 @@ Copyright: 2004, 2006, 2010 Free Software Foundation, Inc.
 License: GPL-3+
 Comment: FLEX's synchronisation words, frame layout and message fields
  are ported to Python from multimon-ng's demod_flex.c, at commit
- 1885e75 (https://github.com/EliasOenal/multimon-ng), adapted there from
- GNU Radio's FLEX decoder, whose notice reads:
+ 1885e754688b7190d89250369c2585a7adee9bf4
+ (https://github.com/EliasOenal/multimon-ng), adapted there from GNU
+ Radio's FLEX decoder, whose notice reads:
  .
    Copyright 2004,2006,2010 Free Software Foundation, Inc.
    Copyright (C) 2015 Craig Shelley (craig@microtron.org.uk)

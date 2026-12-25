@@ -206,7 +206,8 @@ before the measure:
    alone; a group's message returned to some of its capcodes alone, the
    short instructions to the others lost, its text whole, counted apart.
    The configuration kept is the one that corrects the most bits among
-   those that pass.
+   those that pass. Nor any page returned by POCSAG's receiver, which
+   Pagers runs beside FLEX's, on the same scenes.
 
 ``--plugin meteor`` measures Meteor-M's LRPT decoding (radiolack/plugins/
 lrpt_demod.py, ccsds.py, lrpt.py and msumr.py; docs/design/plugins.md,
@@ -2570,13 +2571,16 @@ class FlexTally:
 
 
 def decode_flex(scene: Any, progress: Callable[[str], None] | None = None
-                ) -> tuple[dict[int, list[flex.Message]], dict[int, flex.Receiver]]:
+                ) -> tuple[dict[int, list[flex.Message]], dict[int, flex.Receiver], int]:
     """The messages that each configuration's receiver returns over a
     whole scene at the channel's rate, through the core's channel filter,
     block after block of the engine's size, then noise that lets the last
-    frame end; and the receivers."""
+    frame end; the receivers; and how many pages POCSAG's receiver returns
+    meanwhile, but over the noise alone, which its own measure covers."""
     filtering = _Channel(PAGERS_CHANNEL, 0.0, scene.rate_hz, 1.0)
     receivers = {corrections: flex.Receiver(filtering.rate_hz, corrections) for corrections in PAGERS_CORRECTIONS}
+    pagers = pocsag.Receiver(filtering.rate_hz) if scene.transmissions else None
+    pages = 0
     messages: dict[int, list[flex.Message]] = {corrections: [] for corrections in PAGERS_CORRECTIONS}
     step = round(scene.rate_hz / FRAME_RATE)
     end = scene.end + round(2 * flex_modulator.FRAME_S * scene.rate_hz)
@@ -2584,9 +2588,11 @@ def decode_flex(scene: Any, progress: Callable[[str], None] | None = None
         samples = filtering.filter.process(scene.block(start, min(step, end - start)))
         for corrections, receiver in receivers.items():
             messages[corrections] += receiver.process(samples)
+        if pagers is not None:
+            pages += len(pagers.process(samples))
         if progress is not None and start and start // step % round(600 * FRAME_RATE) == 0:
             progress(f"  {start / scene.rate_hz / 60:.0f} min of noise")
-    return messages, receivers
+    return messages, receivers, pages
 
 
 @dataclass
@@ -2602,13 +2608,13 @@ class FlexRun:
 
 
 def time_flex(seconds: float, seed: int, tallies: dict[int, FlexTally],
-              progress: Callable[[str], None]) -> tuple[dict[int, float], float, float]:
+              progress: Callable[[str], None]) -> tuple[dict[int, float], float, float, int]:
     """The channel from a receiver's samples at 2.4 MS/s on the busy
     scene: the core's filter, POCSAG's receiver, as Pagers runs it, and
     each FLEX configuration's receiver on its output, in the engine's
     blocks: % of one core for each with the filter and POCSAG's, the
-    filter's alone and POCSAG's alone. The messages returned are checked
-    against the scene."""
+    filter's alone and POCSAG's alone; and how many pages POCSAG's
+    returned. The messages returned are checked against the scene."""
     size = block_size(RECEIVER_RATE_HZ)
     blocks = max(1, round(seconds * FRAME_RATE))
     scene = flex_modulator.busy(RECEIVER_RATE_HZ, blocks * size / RECEIVER_RATE_HZ + 1, seed)
@@ -2616,7 +2622,7 @@ def time_flex(seconds: float, seed: int, tallies: dict[int, FlexTally],
     pagers = pocsag.Receiver(filtering.rate_hz)
     receivers = {corrections: flex.Receiver(filtering.rate_hz, corrections) for corrections in PAGERS_CORRECTIONS}
     spent = Counter()
-    filtered = paged = 0
+    filtered = paged = pages = 0
     messages: dict[int, list[flex.Message]] = {corrections: [] for corrections in PAGERS_CORRECTIONS}
     for index in range(blocks):
         samples = scene.block(index * size, size)
@@ -2624,8 +2630,9 @@ def time_flex(seconds: float, seed: int, tallies: dict[int, FlexTally],
         channel_samples = filtering.filter.process(samples)
         filtered += time.thread_time_ns() - began
         began = time.thread_time_ns()
-        pagers.process(channel_samples)
+        returned = pagers.process(channel_samples)
         paged += time.thread_time_ns() - began
+        pages += len(returned)
         for corrections, receiver in receivers.items():
             began = time.thread_time_ns()
             messages[corrections] += receiver.process(channel_samples)
@@ -2638,18 +2645,21 @@ def time_flex(seconds: float, seed: int, tallies: dict[int, FlexTally],
     period = blocks * size / RECEIVER_RATE_HZ
     return ({corrections: (spent[corrections] + filtered + paged) / 1e9 / period * 100
              for corrections in PAGERS_CORRECTIONS},
-            filtered / 1e9 / period * 100, paged / 1e9 / period * 100)
+            filtered / 1e9 / period * 100, paged / 1e9 / period * 100, pages)
 
 
 @dataclass
 class FlexMeasure:
-    """Every run's figures, each configuration's tally, and the noise
-    alone: the messages returned by each configuration, the markers that
-    the search found and the frames whose Frame Information Word passed."""
+    """Every run's figures, each configuration's tally, the pages that
+    POCSAG's receiver returned on the same scenes, where none was sent,
+    and the noise alone: the messages returned by each configuration, the
+    markers that the search found and the frames whose Frame Information
+    Word passed."""
 
     runs: list[FlexRun] = field(default_factory=list)
     tallies: dict[int, FlexTally] = field(
         default_factory=lambda: {corrections: FlexTally() for corrections in PAGERS_CORRECTIONS})
+    pocsag_pages: int = 0
     noise: dict[int, int] = field(default_factory=dict)
     noise_s: float = 0.0
     noise_candidates: int = 0
@@ -2663,16 +2673,18 @@ def measure_flex(options: argparse.Namespace, progress: Callable[[str], None]) -
         progress(f"Run {number + 1} of {options.runs}")
         progress("  messages at each C/N in each mode")
         scene = flex_modulator.alone(flex.CHANNEL_RATE_HZ, options.messages, seed)
-        messages, _ = decode_flex(scene)
+        messages, _, pages = decode_flex(scene)
         for corrections in PAGERS_CORRECTIONS:
             result.tallies[corrections].add_alone(scene, messages[corrections])
         progress("  processor time on the busy scene")
-        percent, filter_percent, pocsag_percent = time_flex(options.seconds, seed + 10_000, result.tallies, progress)
+        percent, filter_percent, pocsag_percent, busy_pages = time_flex(options.seconds, seed + 10_000,
+                                                                        result.tallies, progress)
+        result.pocsag_pages += pages + busy_pages
         result.runs.append(FlexRun(percent, filter_percent, pocsag_percent, load()))
     result.noise_s = options.noise_s
     progress(f"Noise alone, {options.noise_s:g} s")
     quiet = flex_modulator.quiet(flex.CHANNEL_RATE_HZ, options.noise_s, options.seed)
-    messages, receivers = decode_flex(quiet, progress)
+    messages, receivers, _ = decode_flex(quiet, progress)
     result.noise = {corrections: len(messages[corrections]) for corrections in PAGERS_CORRECTIONS}
     # The search does not depend on the corrections; the frames found do, through the Frame Information Word.
     result.noise_candidates = receivers[flex.MAX_CORRECTIONS].candidates
@@ -2734,7 +2746,9 @@ def flex_verdicts(result: FlexMeasure) -> list[str]:
                              for corrections in PAGERS_CORRECTIONS)
                  + (f"; kept: {corrected_name(kept)}, the most that passes the rule, which allows none."
                     if kept is not None else "; none passes the rule, which allows none: the checks are to be"
-                                             " tightened."))
+                                             " tightened.")
+                 + f" Pages that POCSAG's receiver returned on the same scenes, none sent: {result.pocsag_pages}:"
+                   f" {'fails' if result.pocsag_pages else 'passes'}.")
     return lines
 
 

@@ -961,12 +961,14 @@ class FlexVerdictTest(unittest.TestCase):
     """FLEX's rules' arithmetic, on figures given."""
 
     @staticmethod
-    def measure(found=20, not_sent=(0, 0, 0), noise=(0, 0, 0), cost=8.5):
+    def measure(found=20, not_sent=(0, 0, 0), noise=(0, 0, 0), cost=8.5, pages=0):
         """Each configuration's messages found, 20 of 20 in every mode at
         every level, but ``found`` at 18 dB in 3200 bit/s 4-FSK; the
-        configuration that corrects two bits costs ``cost``."""
+        configuration that corrects two bits costs ``cost``; POCSAG's
+        receiver returned ``pages``."""
         percent = {0: 8.0, 1: 8.2, 2: cost}
-        result = plugins.FlexMeasure(runs=[plugins.FlexRun(percent, 4.0, 2.8, "0 0 0")], noise_s=3600.0)
+        result = plugins.FlexMeasure(runs=[plugins.FlexRun(percent, 4.0, 2.8, "0 0 0")], noise_s=3600.0,
+                                     pocsag_pages=pages)
         for corrections, tally in result.tallies.items():
             for level in flex_modulator.LEVELS_DB:
                 for mode in plugins.FLEX_MODES:
@@ -988,6 +990,10 @@ class FlexVerdictTest(unittest.TestCase):
                                r"100\.0%: passes the rule's 95%; 95% of the messages reached at: 1600 bit/s, 2-FSK"
                                r" 6\.0 dB or below")
         self.assertRegex(text, r"\n3\. Messages not sent, .*: 0 with 0 bits corrected, .*; kept: 2 bits corrected")
+        self.assertRegex(text, r"POCSAG's receiver returned on the same scenes, none sent: 0: passes\.$")
+
+    def test_pages_that_pocsag_returns_on_flex_fail(self):
+        self.assertRegex(self.verdicts(pages=2), r"POCSAG's receiver .*, none sent: 2: fails\.$")
 
     def test_the_most_corrections_that_pass_are_kept(self):
         self.assertIn("kept: 1 bit corrected", self.verdicts(not_sent=(0, 0, 1)))
@@ -1020,6 +1026,14 @@ class FlexRunTest(unittest.TestCase):
         returned = tables[2][1:]
         self.assertEqual(len(returned), 2 * len(plugins.PAGERS_CORRECTIONS))
         self.assertEqual({row[2] for row in returned}, {"0"})
+        self.assertIn("returned on the same scenes, none sent: 0: passes.", text)
+
+    def test_it_counts_the_pages_that_pocsag_returns(self):
+        # On a scene that does send POCSAG's pages, to see that the count is one: FLEX's own scenes send none.
+        scene = plugins.pagers_modulator.alone(plugins.pocsag.CHANNEL_RATE_HZ, 1, 3, levels=(20.0,))
+        messages, _, pages = plugins.decode_flex(scene)
+        self.assertEqual(pages, sum(len(each.pages) for each in scene.transmissions))
+        self.assertFalse(any(messages.values()))
 
     def test_its_options(self):
         for argv in (["--plugin", "flex", "--pages", "1"], ["--plugin", "flex", "--messages", "0"]):

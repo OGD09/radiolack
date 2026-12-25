@@ -10,14 +10,15 @@ two computations:
 - Recommendation ITU-R M.584-2 (11/1997), Annex 2, FLEX-TD: a frame of
   1.875 s, 128 frames a cycle and 15 cycles an hour, the synchronisation
   and Frame Information Word in 90 ms at 1600 bit/s, the second
-  synchronisation in 25 ms, 11 blocks of 160 ms (1.1); eight codewords a
-  block and phase (1.3); Annex 1's codeword, ten check bits of a BCH
-  (31,21) code whose generator is x^10 + x^9 + x^8 + x^6 + x^5 + x^3 + 1
-  and a bit of even parity, the information's least significant bit sent
-  first (1.4, Figure 4); a word's checksum, the one's complement of its
-  4-bit groups' sum (1.4.1). ``check_bits`` divides by the generator with
-  a shift register, a bit at a time, where the decoder reads tables of
-  syndromes.
+  synchronisation in 25 ms, 11 blocks of 160 ms, an idle block's symbols
+  alternating between the outer levels at 1600 bit/s, whatever the mode
+  (1.1); eight codewords a block and phase (1.3); Annex 1's codeword, ten
+  check bits of a BCH (31,21) code whose generator is x^10 + x^9 + x^8 +
+  x^6 + x^5 + x^3 + 1 and a bit of even parity, the information's least
+  significant bit sent first (1.4, Figure 4); a word's checksum, the
+  one's complement of its 4-bit groups' sum (1.4.1). ``check_bits``
+  divides by the generator with a shift register, a bit at a time, where
+  the decoder reads tables of syndromes.
 - Texas Instruments' SPRA193 (1997), chapter 2 and 3.4: the address
   words, a short address its capcode plus 32,768, and the temporary ones
   from 0x1F7800 (Table 2-16); the vector's types (Tables 3-32, 3-36), the
@@ -83,7 +84,8 @@ PHASE_WORDS = 88
 SHORT_OFFSET = 32_768
 CAPCODES = (1, 0x1E0000 - SHORT_OFFSET)     # the short addresses' capcodes
 TEMPORARY = 0x1F7800
-IDLE = 0x1FFFFF
+# Each phase's idle words, those of even places then odd: together, an idle block's reversals.
+IDLE_WORDS = {"A": (0x1FFFFF, 0), "B": (0, 0), "C": (0x1FFFFF, 0), "D": (0, 0)}
 ETX = 0x03
 NUMERIC_VALUES = {**{str(digit): digit for digit in range(10)},
                   "U": 0xB, " ": 0xC, "-": 0xD, "]": 0xE, "[": 0xF}
@@ -227,9 +229,10 @@ def short_extra(digits: str) -> int:
     return sum(NUMERIC_VALUES[digit] << (2 + 4 * place) for place, digit in enumerate(digits))
 
 
-def phase_words(entries: Sequence[Entry]) -> list[int]:
-    """A phase's 88 words of information: its Block Information Word, its
-    addresses, their vectors and their messages, then idle words."""
+def phase_words(entries: Sequence[Entry], name: str = "A") -> list[int]:
+    """Phase ``name``'s 88 words of information: its Block Information
+    Word, its addresses, their vectors and their messages, then idle
+    words."""
     vectors = 1 + len(entries)
     first = vectors + len(entries)
     words = [block_information(vectors)] + [entry.address for entry in entries]
@@ -248,7 +251,7 @@ def phase_words(entries: Sequence[Entry]) -> list[int]:
     words += messages
     if len(words) > PHASE_WORDS:
         raise ValueError(f"{len(words)} words do not fit in a phase")
-    return words + [IDLE] * (PHASE_WORDS - len(words))
+    return words + [IDLE_WORDS[name][place % 2] for place in range(len(words), PHASE_WORDS)]
 
 
 def phase_capacity(entries: Sequence[Entry]) -> int:
@@ -301,7 +304,7 @@ class Frame:
         second = round(SYNC2_S * baud)
         levels += [1.0 if place % 2 == 0 else -1.0 for place in range(second)]
         lengths += [ratio] * second
-        streams = {name: interleaved(phase_words(self.phases.get(name, []))) for name in self.phase_names()}
+        streams = {name: interleaved(phase_words(self.phases.get(name, []), name)) for name in self.phase_names()}
         if baud == 1600:
             pairs = [("A", "B")]
         else:

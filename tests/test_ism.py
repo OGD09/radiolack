@@ -389,12 +389,14 @@ class PluginTest(unittest.TestCase):
         self.assertEqual(ism._reservation({"frequency_hz": 433_920_000, "width": "250"}),
                          Reservation(434_120_000.0, ism.RESERVED_RATES_HZ, 620_000.0))
         wide = ism._reservation({"frequency_hz": 868_950_000, "width": "1000"})
-        self.assertEqual(wide, Reservation(869_150_000.0, (2_000_000.0, 2_048_000.0, 2_400_000.0), 1_280_000.0))
+        self.assertEqual(wide, Reservation(869_150_000.0, (2_000_000.0, 2_048_000.0, 2_400_000.0, 2_500_000.0,
+                                                           3_000_000.0, 6_000_000.0), 1_280_000.0))
         # Automatic is 1 MHz while a meter is ticked.
         meter = {ism.protocol_key(ism_meters.WMBUS_C1): True}
         self.assertEqual(ism._reservation({"frequency_hz": 868_950_000, **meter}), wide)
         self.assertEqual(ism.RESERVED_RATES_HZ, tuple(sorted(ism.RESERVED_RATES_HZ)))
         self.assertGreaterEqual(ism.RESERVED_RATES_HZ[0], 1e6)
+        self.assertLessEqual(ism.RESERVED_RATES_HZ[-1], 8e6)        # a SoapySDR source's highest
         for width in ("250", "1000"):
             reservation = ism._reservation({"frequency_hz": 433_920_000, "width": width})
             channel = ism._channel({"frequency_hz": 433_920_000, "width": width})

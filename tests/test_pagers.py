@@ -2,15 +2,18 @@
 channel of the span, on the test modulators' fictitious pagers
 (tests/pocsag_modulator.py's ``Pagers`` then tests/flex_modulator.py's,
 taking turns as the fake band's): a message per page, POCSAG's and
-FLEX's, and an entity per address, Read messages as, Only these addresses, the saved
-journal's multimon-ng lines and the local outputs, the reservation, and
-the declaration of the first plugin of private correspondence."""
+FLEX's, and an entity per address, what interrupts a page, samples lost,
+the VFO moved or a setting changed, Read messages as, Only these
+addresses, the saved journal's multimon-ng lines and the local outputs,
+the reservation, and the declaration of the first plugin of private
+correspondence."""
 
 from __future__ import annotations
 
 import json
 import logging
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -26,6 +29,8 @@ FREQUENCY_HZ = 439_987_500.0
 CENTRE_HZ = 440_100_000.0
 BLOCK = 80_000
 NOISE_RMS = 0.05
+CHANNEL_RATE_HZ = pocsag.CHANNEL_RATE_HZ
+START_S = 1_800_000_000.0
 
 
 def band() -> Turns:
@@ -68,8 +73,10 @@ def decoding(seconds: float, settings: dict | None = None,
         samples = (rng.normal(0, NOISE_RMS / np.sqrt(2), BLOCK)
                    + 1j * rng.normal(0, NOISE_RMS / np.sqrt(2), BLOCK)).astype(np.complex64)
         samples += sent.samples(start_s, RECEIVER_RATE_HZ, BLOCK, NOISE_RMS, FREQUENCY_HZ - CENTRE_HZ)
-        output = decoder.process(Block(channel.filter.process(samples), channel.rate_hz, FREQUENCY_HZ,
-                                       1_800_000_000.0 + start_s))
+        taken = channel.filter.process(samples)
+        # The time that the radio read the last sample given, as the core's.
+        time_s = START_S + (start + BLOCK) / RECEIVER_RATE_HZ - channel.held_s
+        output = decoder.process(Block(taken, channel.rate_hz, FREQUENCY_HZ, time_s))
         if output is not None:
             outputs.append(output)
     return outputs, decoder
@@ -158,7 +165,234 @@ class DecoderTest(unittest.TestCase):
             decoded(PERIOD_S)
 
 
+def sky(transmission: modulator.Transmission | flex_modulator.Transmission, seconds: float) -> np.ndarray:
+    """``seconds`` of the channel's samples that hold ``transmission``,
+    over noise."""
+    maker = modulator if isinstance(transmission, modulator.Transmission) else flex_modulator
+    return maker.Scene(CHANNEL_RATE_HZ, [transmission], 11).block(0, round(seconds * CHANNEL_RATE_HZ))
+
+
+def blocks(samples: np.ndarray, begin: int = 0, lost: int = 0, recorded: bool = False,
+           frequency_hz: float = FREQUENCY_HZ, size: int = 1_280) -> list[Block]:
+    """The channel's ``samples``, the first of them ``begin`` samples
+    after its start, as the core gives them: in the radio's blocks of
+    1/30 s, the first after ``lost`` samples missing, which it tells live
+    and which its time alone shows on a recording."""
+    return [Block(samples[start:start + size], CHANNEL_RATE_HZ, frequency_hz,
+                  START_S + (begin + min(start + size, len(samples))) / CHANNEL_RATE_HZ, recorded=recorded,
+                  lost_s=0.0 if start or recorded else lost / CHANNEL_RATE_HZ)
+            for start in range(0, len(samples), size)]
+
+
+def heard(given: list[Block], decoder: pagers.PagersDecoder | None = None) -> list[dict]:
+    """The messages that a decoder, a new one by default, makes of the
+    blocks ``given``."""
+    decoder = decoder or pagers.PagersDecoder(CHANNEL_RATE_HZ, pagers.PLUGIN.defaults())
+    return [message for output in map(decoder.process, given) if output is not None for message in output.messages]
+
+
+def said(messages: list[dict]) -> list[tuple[str, str]]:
+    return [(message["address"], message["message"]) for message in messages]
+
+
+def times(given: list[Block]) -> list[float]:
+    """The times of the pages that a new decoder makes of the blocks
+    ``given``, from the first sample on."""
+    decoder = pagers.PagersDecoder(CHANNEL_RATE_HZ, pagers.PLUGIN.defaults())
+    return [time_s - START_S for output in map(decoder.process, given) if output is not None
+            for time_s, _ in output.journal]
+
+
+def flex_page(capcode: int, text: str) -> flex_modulator.Entry:
+    return flex_modulator.Entry(capcode + flex_modulator.SHORT_OFFSET, flex_modulator.ALPHANUMERIC,
+                                flex_modulator.alphanumeric_fragments(text)[0])
+
+
+class InterruptedTest(unittest.TestCase):
+    """What stops a page being read: samples lost, another channel; and
+    what does not: a small move, a new setting."""
+
+    CODEWORD = 32 * 16                                  # at 2400 bauds, in samples
+    FLEX_LEAD = round(0.04 * CHANNEL_RATE_HZ)           # from a FLEX transmission's start to its first frame's
+    FLEX_FRAME = round(flex_modulator.FRAME_S * CHANNEL_RATE_HZ)
+
+    @classmethod
+    def setUpClass(cls):
+        # Five long pages at 2400 bauds, a short one before the second in its batch.
+        pages = [modulator.alphanumeric_page(8 * (1_000 + place) + 2, f"PAGE {place} " + "A FEW WORDS MORE " * 4)
+                 for place in range(5)]
+        pages.insert(1, modulator.numeric_page(8 * 2_000, "123"))
+        cls.sent = [(str(page.address), page.text) for page in pages]
+        cls.pocsag, cls.address = cls.pocsag_sky(pages, pages[2])
+
+    @classmethod
+    def pocsag_sky(cls, pages: list[modulator.Page], at: modulator.Page) -> tuple[np.ndarray, int]:
+        """The channel's samples that hold ``pages`` at 2400 bauds, and
+        where the address codeword of the page ``at`` begins in them."""
+        transmission = modulator.Transmission(pages, 2400, 1_000, 30.0)
+        place = modulator.codewords(pages).index(modulator.address_codeword(at.address, at.function))
+        begins = 1_000 + 576 * 16 + (place // 16 * 17 + 1 + place % 16) * cls.CODEWORD
+        return sky(transmission, transmission.end(CHANNEL_RATE_HZ) / CHANNEL_RATE_HZ + 0.2), begins
+
+    def flex_sky(self, *frames, start: int = 1_000, offset_hz: float = 0.0) -> np.ndarray:
+        transmission = flex_modulator.Transmission(list(frames), start, 30.0, offset_hz)
+        return sky(transmission, transmission.end(CHANNEL_RATE_HZ) / CHANNEL_RATE_HZ + 0.2)
+
+    def test_samples_lost_drop_the_page_being_read_alone(self):
+        every = times(blocks(self.pocsag))
+        # Two of the radio's blocks, five codewords at 2400 bauds, lost within the second long page: nothing but the
+        # loss told keeps it from coming with a part of its text missing.
+        cut, missing = self.address + 5 * self.CODEWORD, 5 * self.CODEWORD
+        before, after = self.pocsag[:cut], self.pocsag[cut + missing:]
+        untold = [page for page in said(heard(blocks(before) + blocks(after, cut + missing))) if page not in self.sent]
+        self.assertEqual(untold[0][0], self.sent[2][0])
+        self.assertTrue(untold[0][1].startswith("PAGE 1 "))
+        for recorded in (False, True):
+            with self.subTest(recorded=recorded):
+                self.assertEqual(said(heard(blocks(self.pocsag, recorded=recorded))), self.sent)
+                # The short page of the batch cut had arrived whole; those after the loss keep their times.
+                given = blocks(before, recorded=recorded) + blocks(after, cut + missing, missing, recorded)
+                self.assertEqual(said(heard(given)), self.sent[:2] + self.sent[3:])
+                for time_s, expected in zip(times(given), every[:2] + every[3:], strict=True):
+                    self.assertAlmostEqual(time_s, expected, delta=0.001)
+
+    def test_a_single_bit_lost_on_a_recording_makes_no_other_address(self):
+        # As the channel's filter made again at another centre frequency may lose: nine addresses in ten still pass
+        # when read a bit late, each then another one.
+        pages = [modulator.Page(8 * (30_000 + 77 * place) + place // 2 % 8, 0) for place in range(48)]
+        sent = [str(page.address) for page in pages]
+        samples, address = self.pocsag_sky(pages, pages[20])
+        cut, missing = address + 100, 16
+        before, after = samples[:cut], samples[cut + missing:]
+        self.assertEqual([address for address, _ in said(heard(blocks(samples, recorded=True)))], sent)
+        untold = {address for address, _ in said(heard(blocks(before) + blocks(after, cut + missing)))}
+        self.assertGreater(len(untold - set(sent)), 3)
+        told = said(heard(blocks(before, recorded=True) + blocks(after, cut + missing, recorded=True)))
+        # The page before the cut waited for the codeword that ends it.
+        self.assertEqual([address for address, _ in told], sent[:19] + sent[32:])
+
+    def test_a_recording_s_clock_set_back_begins_again(self):
+        # A file whose next capture says an earlier time: its samples do not follow, however many are missing.
+        every = times(blocks(self.pocsag))
+        cut, missing, back = self.address + 5 * self.CODEWORD, 5 * self.CODEWORD, round(5 * CHANNEL_RATE_HZ)
+        given = (blocks(self.pocsag[:cut], recorded=True)
+                 + blocks(self.pocsag[cut + missing:], cut + missing - back, recorded=True))
+        self.assertEqual(said(heard(given)), self.sent[:2] + self.sent[3:])
+        for time_s, expected in zip(times(given), every[:2] + [each - 5.0 for each in every[3:]], strict=True):
+            self.assertAlmostEqual(time_s, expected, delta=0.001)
+
+    def test_the_vfo_moved_to_another_channel_mixes_no_page(self):
+        # A network's channels send their frames at the same time: the first blocks of one's, the others of the
+        # other's, make a message of both that every codeword passes.
+        text = "A MESSAGE OF THE FIRST CHANNEL, LONG ENOUGH TO FILL FOUR BLOCKS"
+        other = "SOMETHING ELSE, TO SOMEBODY ELSE, ON THE NETWORK S OTHER CHANNEL"[:len(text)]
+        self.assertEqual(len(text), len(other))
+        first = self.flex_sky(flex_modulator.Frame((1600, 2), 0, 0, {"A": [
+            flex_page(1_111_111, "SHORT"), flex_page(1_111_112, text)]}))
+        second = self.flex_sky(
+            flex_modulator.Frame((1600, 2), 0, 0, {"A": [flex_page(1_222_221, "ALIKE"), flex_page(1_222_222, other)]}),
+            flex_modulator.Frame((1600, 2), 0, 1, {"A": [flex_page(1_222_223, "THE NEXT")]}))
+        # The VFO moved between the frame's third block and its fourth, a hundred samples later.
+        cut = 1_000 + self.FLEX_LEAD + round((0.115 + 2 * 0.16) * CHANNEL_RATE_HZ)
+        before, after = blocks(np.concatenate((first[:cut], second[cut:cut + 100]))), second[cut + 100:]
+        mixed = said(heard(before + blocks(after, cut + 100)))
+        self.assertEqual([address for address, _ in mixed], ["1111111", "1111112", "1222223"])
+        self.assertTrue(mixed[1][1].startswith(text[:20]) and mixed[1][1].endswith(other[-20:]), mixed[1])
+        # What had arrived whole from the first channel is kept.
+        found = heard(before + blocks(after, cut + 100, frequency_hz=FREQUENCY_HZ + 25_000.0))
+        self.assertEqual(said(found), [("1111111", "SHORT"), ("1222223", "THE NEXT")])
+
+    def test_a_group_announced_on_another_channel_takes_no_message(self):
+        message, frames = flex_modulator.group(np.random.default_rng(12), (1600, 2), 3, 20)
+        frames[1].phases["A"].append(flex_page(1_222_222, "TO ONE"))
+        samples = self.flex_sky(*frames)
+        self.assertEqual([text for _, text in said(heard(blocks(samples)))], [message.text, "TO ONE"])
+        # The VFO moved within the reversals that begin the second frame, the first read whole: at once, or in
+        # steps each of which alone would lose nothing.
+        cut = 1_000 + self.FLEX_LEAD + self.FLEX_FRAME + 200
+        for steps_hz in ((12_500.0,), (600.0, 1_200.0)):
+            with self.subTest(steps_hz=steps_hz):
+                given = blocks(samples[:cut])
+                for number, step_hz in enumerate(steps_hz):
+                    begin = cut + 50 * number
+                    until = begin + 50 if step_hz != steps_hz[-1] else len(samples)
+                    given += blocks(samples[begin:until], begin, frequency_hz=FREQUENCY_HZ + step_hz)
+                self.assertEqual(said(heard(given)), [("1222222", "TO ONE")])
+
+    def test_a_move_of_a_kilohertz_loses_nothing(self):
+        rng = np.random.default_rng(13)
+        made = [flex_modulator.single(rng) for _ in range(3)]
+        skies = {"POCSAG": (self.pocsag, self.sent)}
+        for mode in flex_modulator.MODES:
+            frames = flex_modulator.frames_of(mode, made, 0, 0, rng)
+            skies[f"FLEX {mode}"] = (self.flex_sky(*frames, offset_hz=700.0),
+                                     [(str(message.capcodes[0]), message.text) for message, _ in made])
+        cut = self.address + 5 * self.CODEWORD          # in a page, and in the frame
+        for name, (samples, sent) in skies.items():
+            for moved_hz in (pagers.MOVED_HZ, -pagers.MOVED_HZ):
+                with self.subTest(name=name, moved_hz=moved_hz):
+                    later = samples[cut:]
+                    turns = np.exp(-2j * np.pi * moved_hz / CHANNEL_RATE_HZ * np.arange(len(later)))
+                    found = heard(blocks(samples[:cut]) + blocks((later * turns).astype(np.complex64), cut,
+                                                                 frequency_hz=FREQUENCY_HZ + moved_hz))
+                    self.assertEqual(sorted(said(found)), sorted(sent))
+
+    def test_a_setting_changed_loses_nothing(self):
+        # A long page at 512 bauds, a message in fragments, a group's: the decoder made again in the middle of each.
+        rng = np.random.default_rng(14)
+        page = modulator.alphanumeric_page(8 * 1_000, "A PAGE OF A FEW SECONDS AT 512 BAUDS " * 2)
+        transmission = modulator.Transmission([page], 512, 1_280, 30.0)
+        fragments, fragments_frames = flex_modulator.fragmented(rng, (3200, 4), 0, 0)
+        group, group_frames = flex_modulator.group(rng, (1600, 4), 0, 0)
+        page_s = transmission.end(CHANNEL_RATE_HZ) / CHANNEL_RATE_HZ + 0.2
+        for name, samples, text, address in (
+                ("page", sky(transmission, page_s), page.text, "8000"),
+                ("fragments", self.flex_sky(*fragments_frames), fragments.text, str(fragments.capcodes[0])),
+                ("group", self.flex_sky(*group_frames), group.text, ", ".join(map(str, group.capcodes)))):
+            given = blocks(samples)
+            for change in (len(given) // 3, 2 * len(given) // 3):
+                with self.subTest(name=name, change=change):
+                    decoder = pagers.PagersDecoder(CHANNEL_RATE_HZ, pagers.PLUGIN.defaults())
+                    self.assertEqual(heard(given[:change], decoder), [])
+                    again = pagers.PagersDecoder(CHANNEL_RATE_HZ, {**pagers.PLUGIN.defaults(),
+                                                                   pagers.READ_AS.key: pagers.ALPHANUMERIC})
+                    again.carry(decoder)
+                    self.assertEqual(said(heard(given[change:], again)), [(address, text)])
+
+    def test_a_page_s_time_is_its_signal_s_whatever_the_blocks(self):
+        first = times(blocks(self.pocsag))
+        self.assertEqual(len(first), len(self.sent))
+        for size in (1_280, 3_840, 7_919):
+            with self.subTest(size=size):
+                each = times(blocks(self.pocsag, size=size))
+                self.assertAlmostEqual(each[2], self.address / CHANNEL_RATE_HZ, delta=0.001)
+                for one, other in zip(each, first, strict=True):
+                    self.assertAlmostEqual(one, other, delta=1e-5)
+
+
 class CountTest(unittest.TestCase):
+    def counts(self, addresses: list[int], every_s: float = 1.0) -> list[int]:
+        """The count of pages told with each of the pages sent to
+        ``addresses`` in turn, ``every_s`` apart."""
+        decoder = pagers.PagersDecoder(CHANNEL_RATE_HZ, pagers.PLUGIN.defaults())
+        counts = []
+        for number, address in enumerate(addresses):
+            transmission = modulator.Transmission([modulator.Page(address, 1)], 2400, 100, 30.0)
+            output = decoder.process(Block(sky(transmission, 0.6), CHANNEL_RATE_HZ, FREQUENCY_HZ,
+                                           START_S + number * every_s))
+            assert output is not None
+            counts.append(output.entities[str(address)]["pages"])
+        return counts
+
+    def test_the_counts_leave_with_the_addresses_that_the_results_let_go(self):
+        self.assertEqual(self.counts([8, 16, 8, 24, 8]), [1, 1, 2, 1, 3])
+        # As many addresses as the results keep, the one without a page the longest leaving first.
+        with mock.patch.object(pagers, "ENTITIES_MAX", 2):
+            self.assertEqual(self.counts([8, 16, 8, 24, 8, 16]), [1, 1, 2, 1, 3, 1])
+        # An hour without a page.
+        self.assertEqual(self.counts([8, 8, 16, 8], pagers.ADDRESS_S - 1), [1, 2, 1, 1])
+        self.assertEqual(self.counts([8, 8], pagers.ADDRESS_S), [1, 1])
+
     def test_the_counts_go_on_through_new_settings_until_the_plugin_stops(self):
         # A round, then the decoder made again for new settings, as the core makes it, for another.
         first, decoder = decoding(PERIOD_S + 0.2)
@@ -308,8 +542,9 @@ class JournalAndOutputsTest(unittest.TestCase):
         # Each line at its page's time, within the blocks' times, in order.
         times = [time_s for time_s, _ in journal]
         self.assertEqual(times, sorted(times))
-        self.assertTrue(all(1_800_000_000.0 <= time_s < 1_800_000_000.0 + PERIOD_S + 0.2
-                            for time_s in times))
+        self.assertTrue(all(START_S <= time_s < START_S + PERIOD_S + 0.2 for time_s in times))
+        # The first page's address codeword comes after the preamble, the synchronisation codeword and three frames.
+        self.assertAlmostEqual(times[0], START_S + (576 + 32 + 3 * 64) / 1200, delta=0.002)
 
     def test_the_outputs_give_the_lines_and_a_json_object_per_page(self):
         frames = [frame for output in self.outputs for frame in output.frames]
@@ -417,6 +652,9 @@ class PluginTest(unittest.TestCase):
         reservation = pagers.PLUGIN.reserve({"frequency_hz": FREQUENCY_HZ})
         self.assertEqual((reservation.centre_hz, reservation.rates_hz[0]), (440_243_500.0, 1_024_000.0))
         self.assertEqual(list(reservation.rates_hz), sorted(reservation.rates_hz))
+        for airspy in ({2_500_000.0, 10_000_000.0}, {3_000_000.0, 6_000_000.0}):    # the R2's rates, the Mini's
+            self.assertTrue(airspy & set(reservation.rates_hz))
+        self.assertLessEqual(reservation.rates_hz[-1], 8e6)     # a SoapySDR source's highest
         low, high = FREQUENCY_HZ - 10_000 - reservation.centre_hz, FREQUENCY_HZ + 10_000 - reservation.centre_hz
         self.assertLess(high, 0)        # all below the centre: its image, from -high to -low, lies apart
         self.assertLessEqual(-low, 0.65 * reservation.rates_hz[0] / 2)

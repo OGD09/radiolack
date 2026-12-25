@@ -2,9 +2,10 @@
 the FLEX test transmitter (tests/flex_modulator.py), written apart from
 them: its codewords, its frames in the four modes and either polarity,
 its messages of every kind, in fragments and to groups, with noise, a
-carrier offset and a clock off, and noise alone."""
+carrier offset and a clock off, samples lost, and noise alone."""
 
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -66,11 +67,20 @@ class CodewordTest(unittest.TestCase):
             three = word ^ 1 << places[0] ^ 1 << places[1] ^ 1 << places[2]
             self.assertIsNone(flex.correct(three, 2))
 
-    def test_the_frame_information_words_checksum(self):
-        for cycle, number in ((0, 0), (14, 127), (7, 64)):
-            information = modulator.frame_information(cycle, number)
-            self.assertTrue(flex.checksum_ok(information))
-            self.assertFalse(flex.checksum_ok(information ^ 1 << 8))
+    def test_the_checksum(self):
+        # The Frame Information Word's, the Block Information Word's and the vectors' (M.584-2, Annex 2, 1.4.1).
+        words = [modulator.frame_information(cycle, number) for cycle, number in ((0, 0), (14, 127), (7, 64))]
+        words += [modulator.block_information(vectors) for vectors in (1, 5, 44)]
+        words += [modulator.vector(modulator.ALPHANUMERIC, 3, 40),
+                  modulator.vector(modulator.SHORT, extra=modulator.short_extra("123"))]
+        for information in words:
+            with self.subTest(information=hex(information)):
+                self.assertTrue(flex.checksum_ok(information))
+                self.assertFalse(flex.checksum_ok(information ^ 1 << 8))
+        # An idle block's codewords pass the code, never the checksum.
+        for idle in (0, 0x1FFFFF):
+            self.assertEqual(flex.correct(modulator.codeword(idle)), (modulator.codeword(idle), 0))
+            self.assertFalse(flex.checksum_ok(idle))
 
     def test_reverse32(self):
         self.assertEqual(flex.reverse32(1), 1 << 31)
@@ -116,9 +126,46 @@ class ContentTest(unittest.TestCase):
         self.assertEqual([page.capcode for page in pages], [99])
         self.assertEqual(flex.phase_pages([None] + list(words[1:]), [0] * 88, 0.0, 1600, 2, "A", 0, 0), [])
 
+    def test_a_word_whose_checksum_fails_leaves_its_pages_out(self):
+        entries = [short_entry(1234, modulator.ALPHANUMERIC, modulator.alphanumeric_fragments("HELLO")[0]),
+                   short_entry(99, modulator.SHORT, extra=modulator.short_extra("123"))]
+        words = modulator.phase_words(entries)
+        vectors = 1 + len(entries)
+        for place, kept in ((0, []), (vectors, [99]), (vectors + 1, [1234])):
+            for bit in (0, 9, 20):
+                with self.subTest(place=place, bit=bit):
+                    wrong = list(words)
+                    wrong[place] ^= 1 << bit        # a codeword whose code passes, its content another
+                    pages = flex.phase_pages(wrong, [0] * 88, 0.0, 1600, 2, "A", 0, 0)
+                    self.assertEqual([page.capcode for page in pages], kept)
+
+    def test_a_vector_that_gives_its_message_no_word_leaves_its_page_out(self):
+        # Stopped the plugin before (IndexError): an alphanumeric message without its header word.
+        secure = 0
+        for kind in (secure, modulator.ALPHANUMERIC, modulator.BINARY):
+            with self.subTest(kind=kind):
+                entries = [short_entry(1234, kind),
+                           short_entry(99, modulator.SHORT, extra=modulator.short_extra("1-2"))]
+                words = modulator.phase_words(entries)
+                self.assertTrue(flex.checksum_ok(words[3]))
+                pages = flex.phase_pages(words, [0] * 88, 0.0, 1600, 2, "A", 0, 0)
+                self.assertEqual([page.capcode for page in pages], [99])
+                self.assertEqual([message.text for message in flex.Assembler().pages(pages)], ["1-2"])
+
 
 class ModesTest(unittest.TestCase):
     """Every kind of message in each mode and polarity, without noise."""
+
+    def test_the_transmitter_s_idle_blocks(self):
+        # Reversals of the outer levels at 1600 bit/s in every mode (M.584-2, Annex 2, 1.1), which give nothing.
+        for mode in modulator.MODES:
+            with self.subTest(mode=mode):
+                frame = modulator.Frame(mode, 0, 0)
+                levels, lengths = frame.levels()
+                last = np.repeat(levels, np.round(lengths * 2).astype(int))[-2 * 256:]      # in 3200ths of a second
+                self.assertEqual(last.tolist(), [1.0, 1.0, -1.0, -1.0] * 128)
+                messages, receiver = decode(sent([frame]), noise=False)
+                self.assertEqual((messages, receiver.pages, receiver.frames), ([], [], 1))
 
     def test_each_mode_and_polarity(self):
         rng = np.random.default_rng(3)
@@ -161,6 +208,17 @@ class ModesTest(unittest.TestCase):
         self.assertEqual(texts[0], texts[2])
         self.assertEqual(texts[0], expected(message for message, _ in made))
 
+    def test_a_block_longer_than_the_samples_kept(self):
+        rng = np.random.default_rng(14)
+        frames, made = [], []
+        for number in range(5):
+            made.append(modulator.single(rng))
+            frames += modulator.frames_of((1600, 2), made[-1:], 0, number, rng)
+        scene = sent(frames)
+        messages, _ = decode(scene, block=scene.end + round(4 * modulator.FRAME_S * RATE_HZ), noise=False)
+        self.assertEqual([(message.capcodes, message.text) for message in messages],
+                         [(message.capcodes, message.text) for message, _ in made])
+
 
 class AssemblyTest(unittest.TestCase):
     """A message's fragments and a group's message."""
@@ -193,16 +251,124 @@ class AssemblyTest(unittest.TestCase):
         messages, _ = decode(sent(frames[1:]), noise=False)
         self.assertEqual(messages, [])
 
-    def test_an_assignment_expires(self):
+    @staticmethod
+    def assignment(capcode, frame, target, address=2, time_s=None):
+        """A page of ``frame`` that assigns a temporary address, by its
+        number, to ``capcode`` for frame ``target``."""
+        instruction = modulator.vector(modulator.INSTRUCTION, extra=target << 3 | address << 10)
+        return flex.Page(1.875 * frame if time_s is None else time_s, 1600, 2, "A", 0, frame,
+                         capcode + flex.ADDRESS_OFFSET, flex.INSTRUCTION, instruction, (), 0)
+
+    @staticmethod
+    def to_group(text, frame, address=2, time_s=None):
+        """The page of ``frame`` to a temporary address, by its number."""
+        words = tuple(modulator.alphanumeric_fragments(text)[0])
+        return flex.Page(1.875 * frame if time_s is None else time_s, 1600, 2, "A", 0, frame,
+                         flex.TEMPORARY_ADDRESSES[address], flex.ALPHANUMERIC, 0, words, 0)
+
+    def read(self, *frames):
+        """The capcodes and texts of the messages that an assembler makes
+        of ``frames``, each a list of pages."""
         assembler = flex.Assembler()
-        instruction = modulator.vector(modulator.INSTRUCTION, extra=5 << 3 | 2 << 10)
-        assign = flex.Page(0.0, 1600, 2, "A", 0, 3, 1234 + flex.ADDRESS_OFFSET, flex.INSTRUCTION, instruction, (), 0)
-        words = tuple(modulator.alphanumeric_fragments("LATE")[0])
-        late = flex.Page(20.0, 1600, 2, "A", 0, 6, flex.TEMPORARY_ADDRESSES[2], flex.ALPHANUMERIC, 0, words, 0)
-        self.assertEqual(assembler.pages([assign, late]), [])
-        on_time = flex.Page(10.0, 1600, 2, "A", 0, 5, flex.TEMPORARY_ADDRESSES[2], flex.ALPHANUMERIC, 0, words, 0)
-        messages = assembler.pages([assign, on_time])
-        self.assertEqual([(message.capcodes, message.text) for message in messages], [((1234,), "LATE")])
+        return [(message.capcodes, message.text) for pages in frames for message in assembler.pages(pages)]
+
+    def test_an_assignment_is_for_its_frame_and_expires(self):
+        assign = self.assignment(1234, 3, 5)
+        self.assertEqual(self.read([assign], [self.to_group("ON TIME", 5)]), [((1234,), "ON TIME")])
+        # The frame named has gone by: the message is another group's, whose assignment was missed.
+        self.assertEqual(self.read([assign], [self.to_group("LATE", 6)]), [])
+        self.assertEqual(self.read([assign], [self.to_group("EARLY", 4)]), [])
+        # An hour later, the same frame again.
+        self.assertEqual(self.read([assign], [self.to_group("AN HOUR LATER", 5, time_s=3_609.4)]), [])
+
+    def test_two_groups_share_a_temporary_address(self):
+        # Sixteen temporary addresses serve every group: each message reaches the capcodes assigned for its frame.
+        self.assertEqual(self.read([self.assignment(1, 0, 8), self.assignment(2, 0, 8)],
+                                   [self.assignment(3, 1, 9), self.assignment(4, 1, 9)],
+                                   [self.to_group("FOR ONE AND TWO", 8)], [self.to_group("FOR THREE AND FOUR", 9)]),
+                         [((1, 2), "FOR ONE AND TWO"), ((3, 4), "FOR THREE AND FOUR")])
+        # Another group's message before its own, whose assignment was missed, takes nobody's.
+        self.assertEqual(self.read([self.assignment(1, 0, 8)], [self.to_group("OF OTHERS", 6)],
+                                   [self.to_group("FOR ONE", 8)]), [((1,), "FOR ONE")])
+
+    def test_a_message_longer_than_any_is_dropped(self):
+        message, frames = modulator.fragmented(np.random.default_rng(16), (1600, 2), 0, 0)
+        pages = [flex.Page(1.875 * frame.number, 1600, 2, "A", 0, frame.number, entry.address, entry.kind, 0,
+                           tuple(entry.words), 0) for frame in frames for entry in frame.phases["A"]]
+        words = sum(len(page.words) for page in pages)
+        for most, expected_texts in ((words, [message.text]), (words - 1, [])):
+            with self.subTest(most=most), mock.patch.object(flex, "MESSAGE_WORDS_MAX", most):
+                self.assertEqual([text for _, text in self.read(*([page] for page in pages))], expected_texts)
+
+
+class LossTest(unittest.TestCase):
+    """Samples missing in the stream, told by ``restart``."""
+
+    BEGINS = 1_000 + round(0.04 * RATE_HZ)              # the sample where ``sent``'s first frame begins
+    FRAME = round(modulator.FRAME_S * RATE_HZ)
+    MARKER_S = 32 / modulator.SYNC_BAUD                 # a message's time, its frame's first rate word's
+
+    def received(self, frames, first, missing):
+        """The messages of ``frames``, ``missing`` samples left out of
+        their scene from sample ``first``, the receiver and the scene."""
+        scene = sent(frames)
+        receiver = flex.Receiver(RATE_HZ)
+        messages = receiver.process(scene.block(0, first, noise=False))
+        messages += receiver.restart(missing)
+        start = first + missing
+        messages += receiver.process(scene.block(start, scene.end + round(RATE_HZ) - start, noise=False))
+        return messages, receiver, scene
+
+    def test_a_loss_drops_what_it_cuts_alone(self):
+        text = "A MESSAGE LONG ENOUGH TO GO ON IN THE BLOCKS THAT FOLLOW THE LOSS"
+        for mode in modulator.MODES:
+            names = modulator.Frame(mode, 0, 0).phase_names()
+            # In each phase of each frame, a tone and a word within the first two blocks, a message beyond.
+            frames = [modulator.Frame(mode, 0, number, {
+                name: [short_entry(1000 * number + 10 * place, modulator.SHORT, extra=modulator.short_extra("")),
+                       short_entry(1000 * number + 10 * place + 1, modulator.ALPHANUMERIC,
+                                   modulator.alphanumeric_fragments("A WORD")[0]),
+                       short_entry(1000 * number + 10 * place + 2, modulator.ALPHANUMERIC,
+                                   modulator.alphanumeric_fragments(text)[0])]
+                for place, name in enumerate(names, 1)}) for number in range(3)]
+            data = self.BEGINS + self.FRAME + round((0.090 + modulator.SYNC2_S) * RATE_HZ)     # the second's
+            block = round(0.160 * RATE_HZ)
+            for cut, missing, kept in ((data - 1_000, 7, ()), (data + block // 2, 24, ()),
+                                       (data + 2 * block + 100, 1, (0, 1)), (data + 2 * block + 3_000, 20_000, (0, 1)),
+                                       (data + 7 * block, 3_840, (0, 1, 2)), (data + 7 * block, 40_000, (0, 1, 2))):
+                with self.subTest(mode=mode, cut=cut, missing=missing):
+                    messages, receiver, scene = self.received(frames, cut, missing)
+                    third = (0, 1, 2) if missing < 40_000 else ()       # the third frame's beginning lost too
+                    self.assertEqual(sorted((message.capcodes[0], message.text) for message in messages),
+                                     [(1000 * number + 10 * place + each, ("", "A WORD", text)[each])
+                                      for number, these in enumerate(((0, 1, 2), kept, third))
+                                      for place in range(1, len(names) + 1) for each in these])
+                    # Their times count the samples missing.
+                    for message in messages:
+                        self.assertAlmostEqual(message.time_s, (self.BEGINS + message.frame * self.FRAME) / RATE_HZ
+                                               + self.MARKER_S, delta=0.001)
+                    self.assertAlmostEqual(receiver.read_s, scene.end / RATE_HZ + 1.0, delta=1e-9)
+
+    def test_a_group_and_fragments_outlast_a_loss_between_their_frames(self):
+        rng = np.random.default_rng(17)
+        for name, (message, frames) in (("group", modulator.group(rng, (1600, 2), 0, 7)),
+                                        ("fragments", modulator.fragmented(rng, (1600, 2), 0, 7))):
+            with self.subTest(name=name):
+                # Within the reversals that begin the second frame, the first read whole.
+                messages, _, _ = self.received(frames, self.BEGINS + self.FRAME + 60, 100)
+                self.assertEqual(found(messages), {(message.capcodes, message.kind, message.text)})
+
+    def test_fragments_do_not_outlast_a_loss_that_may_hide_three(self):
+        # The fragments' numbers go round by three: the fifth would follow the first, three lost between them.
+        text = "".join(np.random.default_rng(19).choice(list(modulator.LETTERS), 150))
+        pieces = modulator.alphanumeric_fragments(text, 30, 5)
+        self.assertEqual([words[0] >> 11 & 3 for words in pieces], [3, 0, 1, 2, 0])
+        frames = [modulator.Frame((1600, 2), 0, number, {"A": [short_entry(1234, modulator.ALPHANUMERIC, words)]})
+                  for number, words in enumerate(pieces)]
+        messages, _, _ = self.received(frames, self.BEGINS + self.FRAME + 60, 0)
+        self.assertEqual([message.text for message in messages], [text])
+        messages, _, _ = self.received(frames, self.BEGINS + self.FRAME + 60, 3 * self.FRAME)
+        self.assertEqual(messages, [])
 
 
 class NoiseTest(unittest.TestCase):

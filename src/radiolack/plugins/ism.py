@@ -85,10 +85,11 @@ HIGHEST_HZ = 10_500_000_000     # the band plan's end
 WIDTHS = {"250": (250_000.0, 220_000.0), "1000": (1_000_000.0, 880_000.0)}
 RATE_TOLERANCE = 0.01           # a channel this close to its rate is taken at it
 # The rates of a receiver reserved for the sensors, the lowest it takes first: an RTL-SDR's 1.024 MS/s, then
-# those that other receivers start at. The channel's far edge stays within RESERVED_SHARE of half the span,
-# kept out of the receiver's own decimating filter and aliasing at the span's edges: the sensors' 220 kHz,
-# RESERVED_OFFSET_HZ off, from 1.024 MS/s, the meters' 880 kHz from 2 MS/s.
-RESERVED_RATES_HZ = (1_024_000.0, 1_200_000.0, 1_400_000.0, 1_800_000.0, 2_000_000.0, 2_048_000.0, 2_400_000.0)
+# those that other receivers start at, an Airspy's among them (2.5, 3 and 6 MS/s). The channel's far edge stays
+# within RESERVED_SHARE of half the span, kept out of the receiver's own decimating filter and aliasing at the
+# span's edges: the sensors' 220 kHz, RESERVED_OFFSET_HZ off, from 1.024 MS/s, the meters' 880 kHz from 2 MS/s.
+RESERVED_RATES_HZ = (1_024_000.0, 1_200_000.0, 1_400_000.0, 1_800_000.0, 2_000_000.0, 2_048_000.0, 2_400_000.0,
+                     2_500_000.0, 3_000_000.0, 6_000_000.0)
 RESERVED_SHARE = 0.65
 # How far above the channel a reserved receiver is centred: centred on the channel, the receiver's DC line
 # would lie on its centre, the nominal frequency of most sensors, and lose the weak ones within a few kHz of
@@ -96,7 +97,7 @@ RESERVED_SHARE = 0.65
 # from 125 kHz off its centre, which takes 117.5 kHz at least, and the channel stays at 1.024 MS/s, which
 # takes 222.8 kHz at most, 200 + 110 kHz within 65% of 512 kHz. The 1 MHz channel, 880 kHz, then needs
 # 2 MS/s, its DC 200 kHz from its centre, within it but off the frequency that its sensors, the meters, use:
-# no rate up to 2.4 MS/s takes the DC off that channel.
+# taking the DC off that channel would need another offset, and 2.9 MS/s at least.
 RESERVED_OFFSET_HZ = 200_000.0
 SENSOR_S = 3600.0               # a sensor leaves after this long without a frame
 JSON_PORT = 8434                # the JSON output's, rtl_433's HTTP server keeping its 8433
