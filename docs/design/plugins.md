@@ -6706,8 +6706,9 @@ variants A and A, kept outside the repository:
 - **The start**: a decoder's start, in Decode, ends with "On a
   recording…" on this computer's interface while the recordings folder
   holds an I/Q recording that it may decode, which lists them under "I/Q
-  recordings that hold 144.800 MHz", newest first, each with its start,
-  centre, rate, length, size and Decode, and counts the others. Its
+  recordings that hold 144.800 MHz", or "I/Q recordings that LoRa can
+  decode" for a decoder of several channels, newest first, each with its
+  start, centre, rate, length, size and Decode, and counts the others. Its
   switch then opens its choices even where one alone is open: one more
   press, the owner's choice over a link of its own beside the switch.
   `plugins.js`' `recordingsHeld` reads the list as the engine checks a
@@ -7515,12 +7516,22 @@ Taken with the owner after the spike, one question at a time:
 
 ### Where FT8 and WSPR's audit stands (2026-12-24)
 
-The plugin's audit found seventeen points. Two wait for the owner's
-choice: how unticking the band hopping is answered while the receiver is
-reserved for it (FT8-12), and the messages that are not read, contests',
-DXpeditions' and WSPR's with a prefix or suffix (FT8-15). The others are
-fixed:
+The plugin's audit found seventeen points, all answered:
 
+- **The messages that are not read** (FT8-15, 2026-12-25): README.md
+  says so, rather than reading them for now. `ft8_message.unpack` drops
+  Field Day's, the RTTY Roundup's and the European VHF contests'
+  exchanges, and DXpedition mode's messages to two stations at once:
+  no line, no station. `wspr.unpack` drops the message that gives a
+  call sign with a prefix or a suffix, so that the beacon's other
+  message, its call sign by its hash alone, shows as `<...>` with its
+  locator and power, and gives no station.
+- **The hopping unticked while reserved** (FT8-12, 2026-12-25).
+  Unticking Follow WSPR's band hopping, or the last band ticked, while
+  the receiver is reserved for it was refused by asking to tick it. It
+  stays refused, the receiver being reserved for the hopping alone, but
+  the refusal says to release the receiver first
+  (`PluginHost._move_held`).
 - **Slots after a loss** (FT8-02). A channel's audio followed the clock
   by a twentieth of each block's lateness, whatever made the block late:
   after a loss under half a second, or a computer held up for longer,

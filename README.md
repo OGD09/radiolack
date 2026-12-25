@@ -3105,7 +3105,14 @@ untick a mode for the others.
 A message from a hashed call sign not yet heard in full, or known by a
 short hash that other stations share, free text and
 telemetry give no station; a message that no station sends, such as a CQ
-with a report, is a false decode, left out. `--decode ft8` starts it on its channels.
+with a report, is a false decode, left out. Some messages are not read,
+and leave neither a line nor a station: in FT8 and FT4, the exchanges of
+Field Day, of the RTTY Roundup and of the European VHF contests, and
+DXpedition mode's messages to two stations at once, so that a station
+heard only through them, which WSJT-X would show, does not appear; and
+in WSPR, the message that gives a call sign with a prefix or a suffix.
+Such a beacon's other message, which carries its locator, then shows as
+`<...>` with the locator and power, and gives no station. `--decode ft8` starts it on its channels.
 `python3 tools/watch_plugin.py 8080 ft8` prints the stations heard.
 **Save**, under its journal, saves its messages into the recordings
 folder in two files, as WSJT-X keeps them, each made at its first
@@ -3163,7 +3170,9 @@ where it goes next (**Hopping: 40 m, 20 m at 12:10**), with a band
 skipped in amber and why; while the box is on and the receiver is not
 reserved for it, the line says so, as the box then moves nothing.
 Changing the boxes moves the receiver at once when the band in use
-changes. Releasing the receiver, or stopping the decoder, brings it
+changes. While the receiver is reserved, unticking the hopping or the
+last band ticked is refused: release the receiver first. Releasing the
+receiver, or stopping the decoder, brings it
 back where the reservation found it; a scheduled satellite pass that
 takes the receiver stops the hopping until its end, the receiver then
 going to the band of that time, and no scan or calibration starts while
