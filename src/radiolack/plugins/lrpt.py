@@ -16,13 +16,15 @@ negated (``differential``).
 The demodulator's stream keeps an ambiguity: where its bits start, and
 the signs of its even and odd bits. Each layer seeks what it needs under
 the four sign patterns at every offset: the 80k markers over each block
-of ``MARKER_BLOCK`` bits (``markers``), and the sync marker's coded bits
-that its own bits alone set, 52 of the 64, wherever they stand out of the
-stream (``frames``), each frame found apart from the others, so that a
-bit lost or gained costs only the frames that it cuts. Each frame is
-decoded by Viterbi with ``ccsds.MARGIN_BITS`` on each side, derandomised
-and corrected by Reed-Solomon, in the conventional basis, or the dual one
-where it corrects more of the first frames (``decode_frames``, ``link``).
+of ``MARKER_BLOCK`` bits (``markers``), the count of their groups kept
+over a fade or a few bits lost, on which the interleaver rests, and the
+sync marker's coded bits that its own bits alone set, 52 of the 64,
+wherever they stand out of the stream (``frames``), each frame found
+apart from the others, so that a bit lost or gained costs only the frames
+that it cuts. Each frame is decoded by Viterbi with ``ccsds.MARGIN_BITS``
+on each side, derandomised and corrected by Reed-Solomon, in the
+conventional basis, or the dual one where it corrects more of the first
+frames (``decode_frames``, ``link``).
 ``decode`` takes a recording's channel into images, its mode and coding
 chosen first when not given (``choose``), on the ``DETECT_S`` where its
 signal shows the most (``strongest``).
@@ -44,7 +46,7 @@ GROUP_BITS = 80
 DATA_BITS = 72
 BRANCHES = 36
 BRANCH_DELAY = BRANCHES * 2048
-MARKER_BLOCK = 80 * 4096                 # the 80k markers sought again over each such block
+MARKER_BLOCK = 80 * 1024                 # the 80k markers sought again over each such block, half a second
 MARKER_SHARE = 0.75                      # a block's markers agreeing at least this much
 FRAME_THRESHOLD = 38                     # of the sync marker's 52 bits, agreeing at least
 VITERBI_ROWS = 256
@@ -115,23 +117,31 @@ def markers(hard: np.ndarray) -> tuple[int, int, float]:
 def deinterleave(bits: np.ndarray) -> Deinterleaved:
     """The 80k mode's stream into its data bits, deinterleaved: each block
     of ``MARKER_BLOCK`` bits cut at its markers and its signs set, the
-    data bits put back in order from their branches' delays."""
+    data bits put back in order from their branches' delays. These count
+    groups, so that one group too few or too many would mix the bits of
+    18 s: a block without markers keeps its groups, silent, and markers a
+    few bits early or late, where some were lost, are the next group's."""
     hard = np.where(bits < 0, -1, 1).astype(np.int8)
-    data = []
+    data: list[np.ndarray] = []
     lost = 0
     position = 0
     while position + 2 * GROUP_BITS <= len(bits):
         end = min(len(bits), position + MARKER_BLOCK)
         offset, pattern, share = markers(hard[position:end])
+        found = share >= MARKER_SHARE
+        if not found:
+            offset = 0
+        elif data and offset > GROUP_BITS // 2:
+            offset -= GROUP_BITS
         start = position + offset
         groups = (end - start) // GROUP_BITS
-        if share < MARKER_SHARE:
-            lost += 1
-            data.append(np.zeros(groups * DATA_BITS, np.int8))
-        else:
+        if found:
             # The pattern is the block's: its parity counted from the block's start.
             cells = patterned(bits[start:start + groups * GROUP_BITS], pattern, offset)
             data.append(cells.reshape(groups, GROUP_BITS)[:, 8:].reshape(-1))
+        else:
+            lost += 1
+            data.append(np.zeros(groups * DATA_BITS, np.int8))
         position = start + groups * GROUP_BITS
     stream = np.concatenate(data) if data else np.zeros(0, np.int8)
     usable = len(stream) - (BRANCHES - 1) * BRANCH_DELAY

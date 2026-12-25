@@ -22,7 +22,7 @@ from tests import sstv_modulator
 
 RATE_HZ = 12_000.0
 BLOCK = 1_200               # 0.1 s of audio a block
-START_S = 1_797_000_000.0   # the first block's time
+START_S = 1_797_000_000.0   # when the audio began
 FREQUENCY_HZ = 14_230_000.0
 
 
@@ -49,12 +49,17 @@ def png_pixels(data: bytes, colour: int = 2) -> tuple[int, int, bytes]:
     return width, height, b"".join(raw[row * stride + 1:(row + 1) * stride] for row in range(height))
 
 
+def block(audio: np.ndarray, start: int, mode: str = "USB", lost_s: float = 0.0, start_s: float = START_S) -> Block:
+    """The block of ``audio`` that begins at ``start``, ``lost_s`` missing
+    before it, the audio begun at ``start_s``."""
+    samples = audio[start:start + BLOCK].astype(np.float32)
+    return Block(samples, RATE_HZ, FREQUENCY_HZ, start_s + (start + len(samples)) / RATE_HZ, mode, lost_s=lost_s)
+
+
 def decoded(audio: np.ndarray, settings: dict | None = None, mode: str = "USB") -> list[Output]:
     """The plugin's output for each block of ``audio``."""
     plugin = SstvPlugin(RATE_HZ, {**PLUGIN.defaults(), **(settings or {})})
-    return [plugin.process(Block(audio[start:start + BLOCK].astype(np.float32), RATE_HZ, FREQUENCY_HZ,
-                                 START_S + start / RATE_HZ, mode))
-            for start in range(0, len(audio), BLOCK)]
+    return [plugin.process(block(audio, start, mode)) for start in range(0, len(audio), BLOCK)]
 
 
 class PngTest(unittest.TestCase):
@@ -193,8 +198,7 @@ class SstvPluginTest(unittest.TestCase):
         plugin = SstvPlugin(RATE_HZ, PLUGIN.defaults())
         half = len(audio) // 2 // BLOCK * BLOCK
         for start in range(0, half, BLOCK):
-            output = plugin.process(Block(audio[start:start + BLOCK].astype(np.float32), RATE_HZ, FREQUENCY_HZ,
-                                          START_S + start / RATE_HZ, "NFM"))
+            output = plugin.process(block(audio, start, "NFM"))
         receiving = output.live.picture
         finished = plugin.finish()
         [ended] = finished.pictures
@@ -223,6 +227,49 @@ class SstvPluginTest(unittest.TestCase):
             receiving = [output.live.picture.fields for output in outputs if output.live.picture is not None]
             self.assertAlmostEqual(receiving[-1]["muted_s"], muted_s, delta=0.1)
             self.assertEqual(receiving[0]["muted_s"], 0.0)
+
+    def test_an_image_goes_on_after_lost_audio(self) -> None:
+        # Half a second, told 20 ms short, then 33 ms of which the clock tells almost nothing: one image, the
+        # rows after each in their place.
+        mode = sstv_modulator.MODES["Robot 36"]
+        picture = sstv_modulator.picture(mode.width, mode.height, "QX0LOST")
+        audio = sstv_modulator.audio("Robot 36", picture, 25.0, after_s=1.0)
+        audio = np.delete(audio, slice(250 * BLOCK, 250 * BLOCK + round(0.033 * RATE_HZ)))
+        plugin = SstvPlugin(RATE_HZ, PLUGIN.defaults())
+        cut, back = 150 * BLOCK, 155 * BLOCK
+        lost_s = {back: 0.48, 250 * BLOCK: 1 / 2.4e6}
+        outputs = [plugin.process(block(audio, start, "NFM", lost_s.get(start, 0.0)))
+                   for start in range(0, len(audio), BLOCK) if not cut <= start < back]
+        [ended] = [each for output in outputs for each in output.pictures]
+        self.assertEqual((ended.fields["complete"], ended.fields["lost_s"], ended.fields["muted_s"]), (True, 0.5, 0.0))
+        self.assertAlmostEqual(ended.started_s, START_S + 0.5 + 0.91, delta=0.05)
+        self.assertEqual({output.live.picture.key for output in outputs if output.live.picture is not None},
+                         {ended.key})
+        shown = sstv_modulator.expected(mode, picture).astype(float)
+        errors = np.abs(ended.pixels.astype(float) - shown).mean(axis=(1, 2))
+        self.assertEqual(np.flatnonzero(errors > 60.0).tolist(), [90, 91, 92, 93, 157])     # 15 s and 25 s, less 1.41
+
+    def test_a_long_loss_ends_the_image_and_keeps_the_time(self) -> None:
+        # Thirty years, for the bound: what was received is kept, and the next image starts at its time.
+        lost_s = 1e9
+        mode = sstv_modulator.MODES["Robot B&W 8"]
+        audio = sstv_modulator.audio("Robot B&W 8", sstv_modulator.picture(mode.width, mode.height, "QX0LONG"), 25.0,
+                                     after_s=1.0)
+        plugin = SstvPlugin(RATE_HZ, PLUGIN.defaults())
+        for start in range(0, 50 * BLOCK, BLOCK):
+            output = plugin.process(block(audio, start))
+        receiving = output.live.picture
+        after_s = START_S + 5.0 + lost_s
+        outputs = [plugin.process(block(audio, start, lost_s=0.0 if start else lost_s, start_s=after_s))
+                   for start in range(0, len(audio), BLOCK)]
+        [cut] = outputs[0].pictures
+        self.assertEqual((cut.key, cut.started_s, cut.fields["complete"]),
+                         (receiving.key, receiving.started_s, False))
+        self.assertTrue(40 < cut.fields["rows"] < 60)
+        [whole] = [each for output in outputs[1:] for each in output.pictures]
+        self.assertTrue(whole.fields["complete"])
+        self.assertEqual(whole.fields["lost_s"], 0.0)
+        self.assertAlmostEqual(whole.started_s, after_s + 0.5 + 0.91, delta=0.05)
 
     def test_its_tuning_indicator_shows_the_audio_s_spectrum(self) -> None:
         times = np.arange(round(RATE_HZ)) / RATE_HZ

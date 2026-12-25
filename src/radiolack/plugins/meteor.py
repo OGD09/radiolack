@@ -17,7 +17,10 @@ satellites' sky (``Block.context``), its channel is written to a file of
 its own (``Spool``), unlinked in Radiolack's cache folder, so that
 nothing stays behind whatever ends it, stopped short of
 ``recordings.MIN_FREE_BYTES`` free on its disk, a sample that is no
-number written as silence (``cleaned``); every ``LOOK_EVERY_S`` the line
+number written as silence (``cleaned``), and as much silence as was lost
+before a block (``Block.lost_s``), to the sample, ``SILENCE_MAX_S`` at
+most: samples closed up over a loss would cost an 80k pass the 18 s that
+its interleaver spans; every ``LOOK_EVERY_S`` the line
 that its samples to the fourth power show tells whether a signal is
 locked (``lrpt_demod.line_db``) and its level. Of two satellites up at
 once on the Downlink, the first to rise keeps its pass until its set,
@@ -109,6 +112,7 @@ PASSES_EVERY_S = 600.0          # the next rise searched again this often
 PASSES_HOURS = 24.0
 MAX_PASS_S = 1200.0             # a pass's channel written, at most: 20 minutes, above the longest pass
 MIN_PASS_S = 5.0                # shorter, nothing is decoded
+SILENCE_MAX_S = 18.0            # in the place of samples lost, at most: the 80k mode's interleaver spans 17.9 s
 TIMES_MARGIN_S = 60.0           # a pass's lines' times within its recording's, this margin apart
 STRETCH_PERCENT = (0.5, 99.5)   # each channel's levels stretched between these percentiles of its pixels
 CHANNEL_NAMES = {apid: index + 1 for index, apid in enumerate(msumr.IMAGE_APIDS)}
@@ -147,9 +151,10 @@ class Spool:
     complex64 at ``rate_hz``: its satellite, its start, the end of its
     latest samples written, later than their length says where the channel
     left meanwhile, its highest elevation seen, and its satellite's
-    catalogue number and orbital elements, which place its image. Its
-    writes stop at ``MAX_PASS_S`` or short of ``recordings.MIN_FREE_BYTES``
-    free (``short``); thread-safe."""
+    catalogue number and orbital elements, which place its image; of its
+    ``count`` samples, ``silent`` stand for samples lost. Its writes stop
+    at ``MAX_PASS_S`` or short of ``recordings.MIN_FREE_BYTES`` free
+    (``short``); thread-safe."""
 
     rate_hz: float
     started_s: float
@@ -160,7 +165,9 @@ class Spool:
     elements: Elements | None = None
     folder: Path = field(default_factory=cache_folder)
     count: int = 0
+    silent: int = 0
     short: str | None = None
+    _lost: float = 0.0      # the fraction of a sample that the silence written still owes, or has in excess
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def __post_init__(self) -> None:
@@ -170,21 +177,29 @@ class Spool:
 
     @property
     def seconds(self) -> float:
-        return self.count / self.rate_hz
+        """How long what came lasts, the silence left out."""
+        return (self.count - self.silent) / self.rate_hz
 
     @property
     def middle_s(self) -> float:
         return (self.started_s + self.ended_s) / 2
 
-    def write(self, samples: np.ndarray, time_s: float | None = None) -> None:
+    def write(self, samples: np.ndarray, time_s: float | None = None, lost_s: float = 0.0) -> None:
         """Write the samples, the last of them read at ``time_s``, or that
-        follow those written before."""
+        follow those written before, after as much silence as the seconds
+        lost between them, ``lost_s``; what was lost before the first ones
+        is none of the pass's."""
         with self._lock:
             if self._file is None or self.short is not None:
                 return
+            silence = 0
+            if self.count:
+                self._lost += min(lost_s, SILENCE_MAX_S) * self.rate_hz
+                silence = round(self._lost)
+                self._lost -= silence
             room = max(0, math.floor(MAX_PASS_S * self.rate_hz) - self.count)
-            data = np.asarray(samples[:room], np.complex64)
-            if len(data) < len(samples):
+            data = np.concatenate((np.zeros(silence, np.complex64), np.asarray(samples, np.complex64)))[:room]
+            if len(data) < silence + len(samples):
                 self.short = "it lasted longer than 20 minutes"
             try:
                 info = os.fstatvfs(self._file.fileno())     # its folder may be gone, not the file
@@ -196,6 +211,7 @@ class Spool:
                 self.short = f"a disk error ({error.strerror or error})"
                 return
             self.count += len(data)
+            self.silent += min(silence, len(data))
             self.ended_s = self.ended_s + len(data) / self.rate_hz if time_s is None else time_s
 
     def samples(self) -> np.ndarray:
@@ -524,7 +540,7 @@ class MeteorDecoder:
             self._end_pass(output)
         self._keep_channel(output)
         if self._spool is not None:
-            self._spool.write(samples, block.time_s)
+            self._spool.write(samples, block.time_s, block.lost_s)
             if up is not None:
                 self._spool.highest_deg = max(self._spool.highest_deg or -90.0, up[1])
         self._give(output)

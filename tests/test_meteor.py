@@ -167,6 +167,29 @@ class SpoolTest(unittest.TestCase):
         self.assertAlmostEqual(spool.middle_s, 1090.0)
         self.assertAlmostEqual(spool.seconds, 0.03)
 
+    def test_silence_stands_for_the_samples_lost(self) -> None:
+        spool = meteor.Spool(RATE_HZ, 1000.0)
+        self.addCleanup(spool.close)
+        came = np.ones(4, np.complex64)
+        # Before its first samples, none of the pass was lost; then a fraction of a sample waits for the next loss.
+        for lost, silence in ((60 * RATE_HZ, 0), (3.4, 3), (0.0, 0), (3.3, 4), (0.4, 0), (0.0, 0), (0.4, 1)):
+            count = spool.count
+            spool.write(came, 1001.0, lost / RATE_HZ)
+            with self.subTest(lost=lost):
+                np.testing.assert_array_equal(spool.samples()[count:], [0] * silence + [1] * 4)
+        self.assertEqual((spool.count, spool.silent, spool.ended_s), (36, 8, 1001.0))
+        self.assertAlmostEqual(spool.seconds, 28 / RATE_HZ)     # what came alone
+        # Hours: no more than the 80k mode's interleaver spans.
+        spanned_s = ((lrpt.BRANCHES - 1) * lrpt.BRANCH_DELAY * lrpt.GROUP_BITS / lrpt.DATA_BITS
+                     / (2 * lrpt.symbol_rate("80k")))
+        self.assertTrue(spanned_s <= meteor.SILENCE_MAX_S < spanned_s + 1)
+        with mock.patch.object(meteor, "SILENCE_MAX_S", 10 / RATE_HZ):
+            spool.write(came, 9000.0, 7999.0)
+        self.assertEqual((spool.count, spool.silent), (50, 18))
+        with mock.patch.object(meteor, "MAX_PASS_S", 53 / RATE_HZ):
+            spool.write(came, 9001.0, 5 / RATE_HZ)
+        self.assertEqual((spool.count, spool.silent, spool.short), (53, 21, "it lasted longer than 20 minutes"))
+
     def test_its_folder_is_the_cache_s(self) -> None:
         self.assertEqual(meteor.cache_folder({"XDG_CACHE_HOME": "/c", "HOME": "/h"}), Path("/c/radiolack/meteor"))
         self.assertEqual(meteor.cache_folder({"XDG_CACHE_HOME": "rel", "HOME": "/h"}),
@@ -361,6 +384,22 @@ class DecoderTest(unittest.TestCase):
         time.sleep(0.1)
         self.assertRegex(self.outputs(decoder, Block(noise, RATE_HZ, DOWNLINK_HZ, later + 10, None, context)),
                          r"^next pass: ")
+
+    def test_samples_lost_cost_an_80k_pass_nothing_more(self) -> None:
+        # Its interleaver and its markers' blocks 32 and 8 times shorter, and short chunks, for a short pass.
+        for module, name, value in ((modulator, "BRANCH_BITS", 64), (lrpt, "BRANCH_DELAY", 36 * 64),
+                                    (lrpt, "MARKER_BLOCK", 80 * 128), (lrpt_demod, "CHUNK_S", 0.3),
+                                    (lrpt_demod, "WARMUP_S", 0.1)):
+            self.enterContext(mock.patch.object(module, name, value))
+        passing = modulator.Pass(seconds=2.4, level_db=10, mode="80k", offset_hz=1200, clock_ppm=20, seed=4)
+        decoder, context = meteor.MeteorDecoder(RATE_HZ, SETTINGS), sky()
+        self.addCleanup(decoder.cancel)
+        for index, block in enumerate(blocks(passing.samples(0, passing.length()), HIGHEST_S, context, size=5021)):
+            if index != 34:         # its queue dropped it: 33 ms, a fraction of a symbol among them
+                decoder.process(dataclasses.replace(block, lost_s=5021 / RATE_HZ if index == 35 else 0.0))
+        assert decoder._spool is not None
+        decoded = lrpt.decode(decoder._spool.samples(), RATE_HZ, "80k", True)
+        self.assertGreaterEqual(decoded.linked.corrected, modulator.frames_carried(passing) - 2)
 
     def test_a_pass_whose_channel_left_ends_at_its_set_and_gives_its_image(self) -> None:
         # A scheduled pass's set gives the receiver back: from then on the core calls ``idle`` alone.
