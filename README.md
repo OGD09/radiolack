@@ -2880,7 +2880,8 @@ as numeric and a binary message's words in hexadecimal, a line for each
 of its fragments. A page shows only once whole: one cut short by
 samples that the receiver lost, or by the VFO moved further than 1 kHz,
 to another channel, is left out, and a setting changed meanwhile cuts
-none.
+none. So is a FLEX message, alphanumeric or numeric, whose own check
+fails.
 Addresses lists each address that receives a page, from 0 to 2097151,
 and each FLEX capcode, apart from a POCSAG address of the same number:
 its latest page's **Protocol**, "POCSAG 1200" or "FLEX 3200/4",
