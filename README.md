@@ -480,7 +480,8 @@ The receivers plugged in:
 
 - Radiolack lists them each time the Receivers menu shows, and again every
   2 seconds while it shows, so that a receiver plugged in meanwhile
-  appears; never otherwise. It reads what Linux tells of the USB devices
+  appears, and at the rise of some satellites' passes
+  ([Decoding](#decoding)); never otherwise. It reads what Linux tells of the USB devices
   (`/sys/bus/usb/devices`) and opens none of them, so the list never
   disturbs a receiver that another program uses. It knows the receivers
   that librtlsdr opens, by their USB IDs.
@@ -3329,10 +3330,13 @@ nothing until the set, Radiolack's output and Meteor-M's journal say so.
 The satellites
 ticked are saved with the settings, each with its receiver, and need
 the satellites' orbital elements and the antenna's position, which
-CelesTrak's option fetches while one is ticked too. An RTL-SDR chosen by
-its serial number in the Receivers menu needs that number in the command
-that starts Radiolack too, as the service's (`--rtl-sdr 00000001`):
-`--rtl-sdr` alone opens the first receiver, which is not the one ticked.
+CelesTrak's option fetches while one is ticked too. When you ticked them
+on an RTL-SDR chosen by its serial number in the Receivers menu and
+Radiolack starts with `--rtl-sdr` alone, as the service does, Radiolack
+looks at the rise which RTL-SDR receivers are plugged in, opening none:
+if the one ticked is alone there, it takes the pass. With several plugged in, nothing tells
+which one `--rtl-sdr` opens, and the pass is skipped: give the serial
+number in the command (`--rtl-sdr 00000042`).
 
 In the satellites' tab, **Auto** on a satellite's row receives it
 automatically on the receiver shown; unticked, it is no longer. The
