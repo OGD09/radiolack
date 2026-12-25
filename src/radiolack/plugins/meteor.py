@@ -315,8 +315,8 @@ class Decoding:
 def decode_or_tell(spool: Spool, rate: str, tell: Any, lines: bool) -> tuple[Picture | None, dict[str, Any]]:
     """``decode_pass``, whatever goes wrong told by the pass's message, so
     that the plugin and the passes after it go on; ``Cancelled`` alone is
-    raised. One at a time: a decode whose plugin stopped ends within a few
-    seconds, and the next one waits for it rather than take as much memory
+    raised. One at a time: a decode whose plugin stopped ends within some
+    ten seconds, and the next one waits for it rather than take as much memory
     beside it."""
     while not DECODES.acquire(timeout=DECODES_WAIT_S):
         tell(0.0)
