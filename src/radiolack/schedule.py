@@ -40,13 +40,14 @@ read (``Radio.may_read``), when alone to, until it tells
 radio is known to read is sought once, at each such rise, among those
 plugged in (rtldevices.py), none opened: alone there, the radio that opens
 the first receiver by its index reads it; with others, nothing tells
-which one that index is, and the pass is skipped. What became of each pass on its receiver
-(``Outcome``) stays known until it has set: it is given once, one skipped
-at its rise stays so unless a client schedules it, and a receiver that did
-not take its pass is free for the next one. The clients learn the schedule
-(``state``), again when a pass enters or leaves its minute's notice,
-``NOTICE_S`` before it takes its receiver; any client ticks, changes,
-unticks, skips and schedules (``configure``), remote devices included.
+which one that index is, and the pass is skipped. What became of each
+pass on its receiver (``Outcome``) stays known until it has set: it is
+given once, one skipped at its rise stays so unless a client schedules
+it, and a receiver that did not take its pass is free for the next one.
+The clients learn the schedule (``state``), again when a pass enters or
+leaves its minute's notice, ``NOTICE_S`` before it takes its receiver;
+any client ticks, changes, unticks, skips and schedules (``configure``),
+remote devices included.
 """
 
 from __future__ import annotations
