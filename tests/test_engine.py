@@ -5341,9 +5341,10 @@ class DriverCheckTest(unittest.IsolatedAsyncioTestCase):
         for lost in ("carrier", "receiver"):
             with self.subTest(lost=lost):
                 engine, subscription, fake = await self.start("truncating", driver_pll="rounding")
+                engine.radios[0].measure_carrier({"action": "identify", "id": 1}, subscription)
+                await self.off_the_grid(engine)
+                # Shorter from the point that fails: the one before it is measured in the time that it has.
                 with mock.patch("radiolack.radio.CHECK_POINT_TIMEOUT_S", 1.0):
-                    engine.radios[0].measure_carrier({"action": "identify", "id": 1}, subscription)
-                    await self.off_the_grid(engine)
                     if lost == "carrier":
                         fake.carriers = {}      # no line: each of the point's measures fails, until its time runs out
                     else:
