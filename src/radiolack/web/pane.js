@@ -295,7 +295,9 @@ export class PluginsPane {
   #recordings = null;       // the recordings folder's, which this computer's interface asks for as Decode shows
   /** @type {string | null} */
   #pending = null;          // a plugin started or shown from here, whose tab opens once it runs
-  #pressTimer = 0;          // while a press on Decode's list or the results lasts, until its click: they wait
+  #pressTimer = 0;          // while a press on what the pane draws again lasts, until its click: its draws wait
+  /** @type {{tab: string | null, radio: number | null}} */
+  #pressOn = { tab: null, radio: null };    // the tab and receiver shown as it began
   #folded = ONE_VIEW.matches;   // on one view, the results come only when this interface asks for them
   #full = false;
   #widthPx = 0;             // 0: the default share of the window
@@ -450,15 +452,31 @@ export class PluginsPane {
     for (const tab of this.#decodeTabs) {
       tab.addEventListener('click', () => this.#showDecodeTab(tab.dataset.decodeTab ?? ''));
     }
-    // A button drawn again under a press loses it: Firefox and WebKit then send no click. Decode's lines, and the
-    // results' tables and journal, drawn again whole as results come every second, wait for the press's click,
-    // which the window sees first, its cancel, the turn after its release, which brings its click first, or
-    // PRESS_HOLD_MS.
-    this.#list.addEventListener('pointerdown', () => this.#startPress());
+    // A button drawn again under a press loses it: the browser then sends no click. Whatever the pane draws again
+    // as results and states come, its map aside, waits for the press's click, which the window sees first, its
+    // cancel, the turn after its release, which brings its click first, or PRESS_HOLD_MS.
+    for (const part of [this.#list, this.#tabs, this.#head, this.#panel, this.#handle, this.#chips, this.#card]) {
+      part.addEventListener('pointerdown', () => this.#startPress());
+    }
     this.#body.addEventListener('pointerdown', (event) => {
-      if (/** @type {Element} */ (event.target).closest('table.results, ol.journal')) this.#startPress();
+      if (/** @type {Element} */ (event.target).closest('table.results, ol.journal, button, a, input, select')) {
+        this.#startPress();
+      }
     });
-    for (const type of ['click', 'pointercancel']) window.addEventListener(type, () => this.#endPress(), true);
+    window.addEventListener('click', (event) => {
+      // Another receiver, or in the pane another tab, took the place of the one shown as the press began, whose
+      // controls it held: it would act on what it did not show.
+      const target = /** @type {Node} */ (event.target);
+      const tabParts = [this.#head, this.#body, this.#panel];
+      const gone = this.#pressOn.radio !== this.#shownRadio() ? [...tabParts, this.#list, this.#tabs, this.#chips]
+        : this.#pressOn.tab !== this.#tab ? tabParts : [];
+      if (this.#pressTimer && gone.some((part) => part.contains(target))) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      this.#endPress();
+    }, true);
+    window.addEventListener('pointercancel', () => this.#endPress(), true);
     window.addEventListener('pointerup', () => {
       const press = this.#pressTimer;     // this press, not one that would begin meanwhile
       if (press) window.setTimeout(() => { if (this.#pressTimer === press) this.#endPress(); }, 0);
@@ -1149,7 +1167,7 @@ export class PluginsPane {
     this.#schedule = schedule;
     this.#satSettings.auto.setSchedule(schedule);
     if (this.#tab === SATELLITES_ID) this.#drawBody();
-    if (!this.#card.hidden && this.#card.dataset.kind === 'pass') this.#fillPassCard();
+    this.#drawPassCard();
   }
 
   /**
@@ -1290,18 +1308,19 @@ export class PluginsPane {
 
   // Decode.
 
-  /** A press on Decode's list or the results began: what it lands on stays until it ends. */
+  /** A press on what the pane draws again began: what it lands on stays until it ends. */
   #startPress() {
     window.clearTimeout(this.#pressTimer);
+    this.#pressOn = { tab: this.#tab, radio: this.#shownRadio() };
     this.#pressTimer = window.setTimeout(() => this.#endPress(), PRESS_HOLD_MS);
   }
 
-  /** The press ended: Decode's lines and the results are drawn again, after its click's own drawing. */
+  /** The press ended: what waited for it is drawn again, after its click's own drawing. */
   #endPress() {
     if (!this.#pressTimer) return;
     window.clearTimeout(this.#pressTimer);
     this.#pressTimer = 0;
-    window.setTimeout(() => { this.#drawDecode(); this.#drawBody(); }, 0);
+    window.setTimeout(() => { this.#redraw(); this.#drawPassCard(); }, 0);
   }
 
   #drawDecode() {
@@ -1744,6 +1763,7 @@ export class PluginsPane {
   }
 
   #drawTabs() {
+    if (this.#pressTimer) return;     // drawn once the press ends (#endPress)
     const all = this.#tabList();
     const oneView = ONE_VIEW.matches;
     const key = JSON.stringify([all, this.#full, oneView]);
@@ -1841,6 +1861,10 @@ export class PluginsPane {
   #onTabsClick(event) {
     const target = /** @type {Element} */ (event.target);
     const tab = /** @type {HTMLElement | null} */ (target.closest('[data-tab]'));
+    // A tab held under the press (#startPress) may be gone.
+    if (tab && !this.#tabList().some(({ tab: own, other }) => (tab.dataset.radio
+      ? other !== null && other.id === tab.dataset.tab && String(other.radio) === tab.dataset.radio
+      : own !== null && own.id === tab.dataset.tab))) return;
     if (tab && tab.dataset.tab && tab.dataset.radio) {
       this.#showPlugin(tab.dataset.tab, Number(tab.dataset.radio));
       return;
@@ -1863,6 +1887,7 @@ export class PluginsPane {
   }
 
   #drawHead() {
+    if (this.#pressTimer) return;     // drawn once the press ends (#endPress)
     const id = this.#tab === DRM_TAB ? null : this.#tab;
     const entry = id === null ? undefined : this.#entry(id);
     const state = id === null ? undefined : this.#pluginState(id);
@@ -1892,7 +1917,7 @@ export class PluginsPane {
       state.lostS > 0 ? `${state.lostS.toFixed(1)} s of input lost` : null,
       journalStopText(state) || null, iqStopText(state) || null].filter(Boolean).join(' · ');
     const saves = [saveButton(entry, state), iqButton(entry, state)];
-    const ended = recording !== null && state.state === 'stopped';
+    const ended = this.#ended(state);
     // The saved files' sizes and the share read change in place: a head drawn
     // again would take the focus from its buttons every second.
     const key = JSON.stringify([entry.id, words, where, saves.map((save) => save && [save.pressed, save.label]),
@@ -1955,6 +1980,7 @@ export class PluginsPane {
     const stop = el('button', 'btn', ended ? 'Close' : 'Stop');
     stop.type = 'button';
     stop.dataset.act = 'stop';
+    stop.dataset.ended = String(ended);
     stop.setAttribute('aria-label', `${ended ? 'Close' : 'Stop'} ${entry.name}`);
     nodes.push(stop);
     if (entry.settings.length || entry.outputs.length) {
@@ -2259,6 +2285,14 @@ export class PluginsPane {
     }
   }
 
+  /**
+   * Whether a plugin has decoded its recording, to its end or an error, its results kept.
+   * @param {PluginState | undefined} state
+   */
+  #ended(state) {
+    return !!state && state.recording !== null && state.state === 'stopped';
+  }
+
   /** @param {Event} event */
   #onHeadClick(event) {
     const target = /** @type {HTMLElement | null} */ (/** @type {Element} */ (event.target).closest('[data-act]'));
@@ -2277,13 +2311,14 @@ export class PluginsPane {
       }
       return;
     }
-    if (act === 'stop') this.#stop(this.#tab);
-    else if (act === 'journal') {
-      this.#host.stream.sendPlugin(this.#tab, { journal: !this.#pluginState(this.#tab)?.journal });
+    // Each by what its button showed, which the press held (#startPress) while the state may have changed: Stop on
+    // a recording just read to its end would close its results.
+    const pressed = target?.getAttribute('aria-pressed') === 'true';
+    if (act === 'stop') {
+      if (target?.dataset.ended === String(this.#ended(this.#pluginState(this.#tab)))) this.#stop(this.#tab);
     }
-    else if (act === 'channel-iq') {
-      this.#host.stream.sendPlugin(this.#tab, { channel_iq: !this.#pluginState(this.#tab)?.channelIq });
-    }
+    else if (act === 'journal') this.#host.stream.sendPlugin(this.#tab, { journal: !pressed });
+    else if (act === 'channel-iq') this.#host.stream.sendPlugin(this.#tab, { channel_iq: !pressed });
     else if (act === 'again') {
       const name = this.#pluginState(this.#tab)?.recording?.name;
       if (name) this.#host.stream.sendPlugin(this.#tab, { run: true, recording: name });
@@ -2311,6 +2346,7 @@ export class PluginsPane {
   }
 
   #drawBody() {
+    if (this.#pressTimer) return;     // drawn once the press ends (#endPress)
     this.#mapShown = false;
     if (this.#tab === DRM_TAB && !this.#pane.hidden) { this.#drawDrmBody(); return; }
     const id = this.#tab;
@@ -2484,7 +2520,6 @@ export class PluginsPane {
       }
       return;
     }
-    if (this.#pressTimer) return;     // drawn once the press ends (#endPress)
     this.#keys.body = key;
     const nodes = parts.map((part) => part());
     const scroll = scroller.scrollTop;
@@ -2930,8 +2965,10 @@ export class PluginsPane {
     this.#drawBody();
   }
 
-  /** The open pass's card drawn again as the schedule changes, its focus kept. */
-  #fillPassCard() {
+  /** The open pass's card, if any, drawn again as the schedule changes, its focus kept. */
+  #drawPassCard() {
+    if (this.#pressTimer) return;     // drawn once the press ends (#endPress)
+    if (this.#card.hidden || this.#card.dataset.kind !== 'pass') return;
     const before = document.activeElement instanceof HTMLElement && this.#card.contains(document.activeElement)
       ? document.activeElement.dataset.act : undefined;
     const body = this.#passCardBody();
@@ -3370,7 +3407,8 @@ export class PluginsPane {
       const rows = satelliteRows(kept ? kept.entities : [], this.#host.downlinkPicks(), this.#follow,
         Date.now() / 1000);
       const row = rows.find((one) => one.number === number);
-      if (!row) return;
+      // Follow began or ended under the press: the button showed the other.
+      if (!row || (row.follow === 'following') !== follow.classList.contains('on')) return;
       if (row.follow === 'following') this.#host.stream.stopFollow();
       else this.#host.stream.follow(number, row.downlinkHz);
       return;
@@ -3466,6 +3504,7 @@ export class PluginsPane {
   }
 
   #drawSettings() {
+    if (this.#pressTimer) return;     // drawn once the press ends (#endPress)
     const id = this.#tab;
     const entry = id === null ? undefined : this.#entry(id);
     const state = id === null ? undefined : this.#pluginState(id);
@@ -3825,6 +3864,7 @@ export class PluginsPane {
   }
 
   #drawHandle() {
+    if (this.#pressTimer) return;     // drawn once the press ends (#endPress)
     const active = this.#activeIds();
     const drm = this.#hasDrm();
     const show = (active.length > 0 || drm) && this.#folded;
@@ -3843,6 +3883,7 @@ export class PluginsPane {
   // The chips under the frequency.
 
   #drawChips() {
+    if (this.#pressTimer) return;     // drawn once the press ends (#endPress)
     const list = chips(this.#entries, this.#state);
     // The band plan's entries, and the downlink that Follow holds the VFO on, such as an ISS event's SSTV.
     const decoded = [...this.#decoded, ...followedEntries(this.#follow, this.#satellites)];
@@ -3965,6 +4006,8 @@ export class PluginsPane {
     const chip = /** @type {HTMLElement | null} */ (target.closest('[data-plugin]'));
     const id = chip?.dataset.plugin;
     if (!chip || !id) return;
+    // A chip held under the press (#startPress) may be gone, its plugin stopped or its receiver released.
+    if (chip.classList.contains('lock') ? this.#state?.holder !== id : !isActive(this.#pluginState(id))) return;
     if (!chip.classList.contains('lock')) {
       this.#showPlugin(id);
       return;
