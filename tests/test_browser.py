@@ -4680,8 +4680,12 @@ class BrowserTest(unittest.TestCase):
                         page.keyboard.press("Escape")
                         body = page.locator("#pane-body")
                         for name in rises:
+                            # Held while the satellite that is up moves, which draws the table again every second.
                             tick = body.get_by_role("checkbox", name=f"Receive {name} automatically")
-                            tick.click()
+                            tick.hover()
+                            page.mouse.down()
+                            page.wait_for_timeout(1500)
+                            page.mouse.up()
                             expect(tick).to_be_checked()
                         row = body.locator("tbody tr", has_text=up).locator("button[data-follow]")
                         expect(row).to_have_text("Following")
