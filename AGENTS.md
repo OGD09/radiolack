@@ -492,7 +492,8 @@ the history under the tag `v0.1.0`.
   VFO, or beyond a WFM channel), `dsp` (FIR design and overlap-save FFT
   filters that shift and resample, several of them on the same samples
   sharing one transform (`FilterBank`), which filters that run go on into,
-  in phase, their segments gathered from the
+  in phase, as they do when their shift or taps change, their segments
+  gathered from the
   samples straight into double precision, which NumPy 2 transforms faster
   than single, a few samples among zeros filtered alone, the ratio from
   one rate to another, near (`rate_ratio`, the VFO's) or exact

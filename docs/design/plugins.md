@@ -2823,6 +2823,27 @@ timeline, the sky plot and the map wait for pull request 5.
   followed satellite's downlinks moves by that downlink's own Doppler
   and the offset scaled to it, its filter shifted without being built
   again.
+- **Its phase goes on** (`dsp.FftFilter.set_shift`, 2026-12-26). The
+  filter shifts by whole bins of its transform, then by what is left, and
+  until then its output turned by up to half a cycle each time a shift
+  moved from one bin to the next: 14 times in the minute around a pass's
+  highest point on Meteor-M's channel, whose bins are 125 Hz wide at
+  1.024 MS/s. The effect, on the test modulators' signals, the shift
+  following the Doppler ten times a second, the same samples through both:
+
+  | Meteor-M, 72k, C/N in 150 kHz | Lines, jumping | Lines, going on | Frames lost at a move, jumping | going on | Frames lost elsewhere, jumping | going on |
+  |---|---|---|---|---|---|---|
+  | 3 dB, four passes of a minute | 90.2% | 91.2% | 8 of 112 | 3 of 112 | 56 of 1996 | 54 of 1996 |
+  | 4 dB, four | 99.0% | 99.1% | 3 of 112 | 0 of 112 | 3 of 1996 | 5 of 1996 |
+  | 10 dB, one | 97.5% | 100% | 3 of 28 | 0 of 28 | 0 of 499 | 0 of 499 |
+
+  The frames at a move are the one that it falls in and the next. At
+  10 dB, where noise loses nothing, every frame lost was at a move; at 3
+  and 4 dB, the frames lost there fall to about the share that noise
+  loses elsewhere, which is most of what is lost in both. APRS on a
+  downlink at 435 MHz lost nothing to it: 119 packets of 120 at 10 dB in
+  12.5 kHz and 120 of 120 at 14 dB, with the jumps and without them. A
+  channel's recording holds the same samples, its phase whole since.
 - **CelesTrak's option fetches** (`engine.py`): while it is on and the
   plugin runs or waits on a radio, once a day at most, checked each
   hour, the start of the latest fetch saved with the settings and sent
