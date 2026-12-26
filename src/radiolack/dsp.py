@@ -107,9 +107,11 @@ class FftFilter:
         self._bin_shift = 0
         self._fine_hz = 0.0     # what the whole-bin shift leaves, removed after the inverse FFT
         self._fine_phase = 0.0  # cycles
+        self._turned = 0.0      # cycles that go on from the segments of another size, once they changed
         self._start = 0         # input index of the buffer's first sample
         self._buffer = np.zeros(0, np.complex64)
         self._overlap = 0
+        self._delay = 0.0       # the taps', in input samples
         self._turn: np.ndarray | None = None    # a direct transform's exponentials, when it first runs
         self.set_taps(taps)
 
@@ -132,7 +134,9 @@ class FftFilter:
 
     def _segment(self, overlap: int, q: int) -> None:
         """Take segments that remember ``overlap`` samples, their size a
-        multiple of ``q``, both multiples of ``down``."""
+        multiple of ``q``, both multiples of ``down``. A running filter's
+        output goes on, its phase included."""
+        reached = self._cycles() if self._reached else 0.0
         size = q
         while size < max(_SEGMENT_FACTOR * overlap, min(_PERIODS * q, _LONG_SEGMENT)):
             size *= 2
@@ -144,10 +148,27 @@ class FftFilter:
             self._buffer = self._buffer[-grow:]
         self._start -= grow
         self._overlap = overlap
+        self._delay = (len(self._taps) - 1) / 2
         self._size = size
         self._outputs = size * self.up // self.down
         self._response = np.fft.fft(self._taps, size)
         self._plan()
+        self._turned = 0.0
+        if self._reached:
+            self._turned = (reached - self._cycles()) % 1.0
+
+    @property
+    def _reached(self) -> int:
+        """The input samples filtered so far: the next output sample's place."""
+        return self._start + self._overlap
+
+    def _cycles(self) -> float:
+        """How far the shift has turned what comes out at 0 Hz by the next
+        output sample: the fine part, removed after the taps, by their delay
+        too."""
+        whole = self._bin_shift * self._reached % self._size / self._size
+        fine = self._fine_phase + self._fine_hz * self._delay / self.rate_hz if self._fine_hz else 0.0
+        return whole + fine + self._turned
 
     def set_shift(self, shift_hz: float) -> None:
         """Bring ``shift_hz`` down to 0 Hz from now on."""
@@ -322,6 +343,8 @@ class FftFilter:
             cycles = self._fine_phase + np.arange(len(output)) * (self._fine_hz / self.output_rate_hz)
             output *= np.exp(-2j * np.pi * cycles)
             self._fine_phase = (self._fine_phase + len(output) * self._fine_hz / self.output_rate_hz) % 1.0
+        if self._turned:
+            output *= np.exp(-2j * np.pi * self._turned)
         self._start += usable
         return output.astype(np.complex64)
 
@@ -330,8 +353,10 @@ class FilterBank:
     """Several ``FftFilter`` that run on the same samples and share one
     transform of them, most of what each would cost alone: channels of one
     receiver's samples, each with its own taps, rate and shift. The filters
-    must be new and take samples at one rate; ``set_shift`` still moves
-    each, but ``process`` and ``set_taps`` are no longer theirs to call.
+    take samples at one rate; ``set_shift`` still moves each, but
+    ``process`` and ``set_taps`` are no longer theirs to call. Those of an
+    earlier bank, which is then left, go on where they were
+    (``together``), and new ones join them there.
     """
 
     def __init__(self, filters: Sequence[FftFilter]) -> None:
@@ -339,12 +364,34 @@ class FilterBank:
             raise ValueError("a bank needs at least one filter")
         if any(each.rate_hz != filters[0].rate_hz for each in filters):
             raise ValueError("a bank's filters take samples at one rate")
+        if not self.together(filters):
+            raise ValueError("a bank's filters go on from one point of the samples")
         self.filters = tuple(filters)
         # Whole output samples for every filter in a segment, and in what it remembers.
         self._down = math.lcm(*(each.down for each in filters))
-        overlap = self._down * math.ceil(max(each._overlap for each in filters) / self._down)
+        overlap = self._down * math.ceil(max(len(each._taps) - 1 for each in filters) / self._down)
+        running = [each for each in filters if self._runs(each)]
+        if running:
+            # The one that remembers the most: what another would put silence for, this one may need.
+            longest = max(running, key=lambda each: each._overlap)
+            start, remembered, buffer = longest._start, longest._overlap, longest._buffer
+            for each in filters:
+                if each not in running:
+                    each._start, each._overlap, each._buffer = start, remembered, buffer
         for each in filters:
             each._segment(overlap, self._down)
+        if running:
+            self._remember(longest._buffer)
+
+    @staticmethod
+    def _runs(each: FftFilter) -> bool:
+        return bool(each._reached or each.held)
+
+    @staticmethod
+    def together(filters: Sequence[FftFilter]) -> bool:
+        """Whether those of ``filters`` that have taken samples are at one
+        point of them, as those of one bank are."""
+        return len({(each._reached, each.held) for each in filters if FilterBank._runs(each)}) <= 1
 
     def process(self, samples: np.ndarray) -> list[np.ndarray]:
         """What each filter gives for ``samples``, continuing the previous
