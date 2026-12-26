@@ -30,6 +30,29 @@ COAST = [[(2.29448, 48.85837), (2.35, 48.9), (2.4, 48.85)], [(179.5, -16.5), (17
 BORDER = [[(-30.0, 50.0), (-29.5, 50.25)]]
 
 SCRIPT = """
+// A mesh of 9 by 9 points 4 degrees apart round a pole, which lies within one of its cells: the triangles laid,
+// the widest, those left out, the longest step of the track and the box that frames it.
+const poleMesh = (m, sign) => {
+  const n = [...Array(9).keys()];
+  const at = n.flatMap((row) => n.map((column) => [4 * (row - 4) + 1.3, 4 * (column - 4) + 0.9]));
+  const mesh = { rows: n, columns: n, latitude: Float64Array.from(at.map(([u, v]) => sign * (90 - Math.hypot(u, v)))),
+    longitude: Float64Array.from(at.map(([u, v]) => Math.atan2(v, u) * 180 / Math.PI)) };
+  const world = m.meshWorld(mesh);
+  const spans = [];
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const a = 9 * r + c;
+      for (const three of [[a, a + 1, a + 9], [a + 1, a + 10, a + 9]]) {
+        const xs = m.unrolled(...three.map((k) => world.x[k]));
+        spans.push(xs && Math.max(...xs) - Math.min(...xs));
+      }
+    }
+  }
+  const steps = world.track.slice(1).map((k, index) => Math.abs(world.x[k] - world.x[world.track[index]]));
+  const { left, right, top, bottom } = world.box;
+  return { laid: spans.filter((span) => span !== null).length, widest: Math.max(...spans), left: spans.filter(
+    (span) => span === null).length, step: Math.max(...steps), width: right - left, top, bottom };
+};
 const m = await import(process.argv[1]);
 const fs = await import('node:fs');
 const round = (v, n = 6) => Math.round(v * 10 ** n) / 10 ** n;
@@ -211,6 +234,10 @@ console.log(JSON.stringify({
       strides: [m.meshStrides(mesh, world, 256 * 2 ** 2, 24), m.meshStrides(mesh, world, 256 * 2 ** 10, 24)],
       carried: [carry(0, 0), carry(1, 0), carry(0, 1), carry(0.5, 0.5)].map((pt) => pt.map((v) => round(v, 9))),
       flat: m.triangleTransform([0, 0, 1, 1, 2, 2], to),
+      track: world.track,
+      unrolled: [m.unrolled(0.9, 0.1, 0.2), m.unrolled(0.1, 0.9, 0.2), m.unrolled(0, 0.4, 0.7)]
+        .map((xs) => xs && xs.map((v) => round(v, 9))),
+      pole: [89, -89].map((sign) => poleMesh(m, Math.sign(sign))),
       widened: m.widened([0, 0, 3, 0, 0, 3], 1).map((v) => round(v, 6)),
     };
   })(),
@@ -433,18 +460,31 @@ class MapTest(unittest.TestCase):
         # The whole Pacific: below the smallest zoom, held at it.
         self.assertEqual(wide[2], 2)
 
+    def test_an_image_laid_round_a_pole(self) -> None:
+        # No triangle torn across the world, the one that holds the pole alone left out, the track without a leap,
+        # and a frame that is not the whole world.
+        for pole in self.found["raster"]["pole"]:
+            self.assertEqual((pole["laid"], pole["left"]), (127, 1))
+            self.assertLessEqual(pole["widest"], 0.5)
+            self.assertLessEqual(pole["step"], 0.5)
+            self.assertLessEqual(pole["width"], 0.5)
+            self.assertGreater(pole["bottom"], pole["top"])
+
     def test_an_image_laid_on_the_map(self) -> None:
         raster = self.found["raster"]
-        # Each point on the world, its longitudes the shorter way from the first's, across the antimeridian.
-        expected = [web_mercator(lat, lon) for lat, lon in ((10, 179), (10, 180), (10, 181), (5, 179), (5, 180))]
+        # Each point on the world, its longitudes the shorter way from the middle column's, across the antimeridian.
+        expected = [web_mercator(lat, lon) for lat, lon in ((10, -181), (10, -180), (10, -179), (5, -181), (5, -180))]
         self.assertEqual(raster["x"][:5], [round(x, 9) for x, _ in expected])
         self.assertEqual(raster["y"][:5], [round(y, 9) for _, y in expected])
         self.assertEqual((raster["x"][5], raster["y"][5]), (None, None))       # no ground there
-        self.assertGreater(raster["x"][2], 1)
+        self.assertLess(raster["x"][0], 0)
+        self.assertEqual(raster["track"], [1, 4, 7])
         left, top, right, bottom = raster["box"]
-        self.assertEqual((left, right), (round(web_mercator(0, 179)[0], 9), round(web_mercator(0, 181)[0], 9)))
+        self.assertEqual((left, right), (round(web_mercator(0, -181)[0], 9), round(web_mercator(0, -179)[0], 9)))
         self.assertEqual((top, bottom), (round(web_mercator(10, 0)[1], 9), round(web_mercator(0, 0)[1], 9)))
         self.assertIsNone(raster["none"])
+        # A triangle's corners brought together; none for one whose corners go round the world.
+        self.assertEqual(raster["unrolled"], [[0.9, 1.1, 1.2], [0.1, -0.1, 0.2], None])
         # Every so many rows or columns, the last always.
         self.assertEqual(raster["strided"], [[0, 2, 4], [0, 2, 4, 5], [0, 1, 2, 3], [0, 2], [0, 1]])
         # Zoomed out, cells of several rows and columns; zoomed in, each.

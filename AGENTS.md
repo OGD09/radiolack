@@ -1272,7 +1272,9 @@ the history under the tag `v0.1.0`.
   in the process (`Decoding`, `decode_pass`, `DECODES`), one that goes wrong told by a message, the
   next ones going on (`decode_or_tell`), its receiver given back by then or not
   (`idle`), a recording's in `finish`, its satellite
-  the listed one highest above the antenna at its middle, into one
+  the listed one highest above the antenna where its signal shows the
+  most, placed roughly beyond 7 days of its elements and not at all
+  beyond 21 (`TOO_OLD_S`), into one
   `Picture` whose views are its composite, chosen by itself, and its
   channels (`composite`, `stretched`), placed by `swath`, turned north
   up and its coastlines and borders its overlay while Coastlines and
@@ -1657,7 +1659,8 @@ the history under the tag `v0.1.0`.
   the antimeridian, `shapeCopies`, which `mapview.js` draws under the
   marks, and the tracks likewise, `trackCopies`, and an image laid on
   the map by its mesh, its points on the world the shorter way round
-  (`meshWorld`), the cells drawn zoomed out (`meshStrides`, `strided`)
+  (`meshWorld`), a triangle at a time around a pole (`unrolled`), the
+  cells drawn zoomed out (`meshStrides`, `strided`)
   and each triangle's transform and widening (`triangleTransform`,
   `widened`)),
   `mapview.js`

@@ -9,6 +9,7 @@ tests/satellite_sky.py."""
 from __future__ import annotations
 
 import dataclasses
+import datetime
 import errno
 import json
 import os
@@ -258,6 +259,38 @@ class DecodePassTest(unittest.TestCase):
         self.assertEqual((unplaced.fields["placed"], unplaced.fields["unplaced"], unplaced.overlay,
                           unplaced.overlay_rgb), (False, "its satellite's orbital elements are not known", None, None))
         self.assertTrue(said["says"].endswith(", not placed: its satellite's orbital elements are not known"))
+        self.assertNotIn("elements_days", picture.fields)
+
+    def test_elements_far_from_the_pass_place_it_roughly_then_not_at_all(self) -> None:
+        elements = satellite_sky.overhead(HIGHEST_S)
+        strips = {strip: 43_200.0 + strip for strip in range(40)}
+        linked = mock.Mock(corrected=99, failed=0)
+        whole = {64: strip_channel(64, dict.fromkeys(strips, 100))}
+        whole[64].times.update(strips)
+
+        def decoded(days: float) -> tuple[dict, str]:
+            start_s = HIGHEST_S - HIGHEST_S % 86_400 + 43_200 + days * 86_400
+            spool = meteor.Spool(1000.0, start_s, "Meteor-M N2-4", DOWNLINK_HZ, number=satellite_sky.NUMBER,
+                                 elements=dataclasses.replace(elements, epoch=datetime.datetime.fromtimestamp(
+                                     start_s - days * 86_400, datetime.timezone.utc)))
+            self.addCleanup(spool.close)
+            spool.write(np.zeros(40_000, np.complex64))
+            found = lrpt.Decoded("72k", False, linked, whole, 0, 1.0, 0)
+            with mock.patch.object(lrpt, "decode", return_value=found):
+                picture, message = meteor.decode_pass(spool, "72k")
+            assert picture is not None
+            return picture.fields, message["says"]
+
+        fields, says = decoded(6.0)
+        self.assertEqual((fields["placed"], fields.get("elements_days")), (True, None))
+        for days in (14.0, -14.0):      # either way: a recording older than its elements too
+            fields, says = decoded(days)
+            self.assertEqual((fields["placed"], fields["elements_days"]), (True, 14))
+            self.assertTrue(says.endswith(", placed roughly: orbital elements 14 days away"), says)
+        fields, says = decoded(90.0)
+        self.assertEqual((fields["placed"], fields["unplaced"], fields.get("elements_days")),
+                         (False, "its orbital elements are 90 days away", None))
+        self.assertTrue(says.endswith(", not placed: its orbital elements are 90 days away"), says)
 
     def test_a_pass_whose_channel_left_for_a_while_is_placed(self) -> None:
         # Its strips, one every 1.2 s, but for two minutes: the later ones lie beyond its samples' length.
@@ -585,6 +618,17 @@ class DecoderTest(unittest.TestCase):
         self.assertEqual(rose.messages[0]["says"], "Meteor-M N9-9 rose: recording its pass")
         decoder.cancel()
 
+    def test_the_next_rise_follows_the_satellites_at_once(self) -> None:
+        silence, before_s = np.zeros(5000, np.complex64), HIGHEST_S - 3600
+        decoder = meteor.MeteorDecoder(RATE_HZ, SETTINGS)
+        self.assertRegex(self.outputs(decoder, Block(silence, RATE_HZ, DOWNLINK_HZ, before_s, None, sky())),
+                         "^next pass: Meteor-M N9-9 at ")
+        # Its elements replaced by another satellite's a moment later: no longer the pass first found.
+        other = Sky([SECOND], {SECOND.number: dataclasses.replace(satellite_sky.overhead(HIGHEST_S + 1800),
+                                                                  number=SECOND.number)}, satellite_sky.POSITION)
+        self.assertRegex(self.outputs(decoder, Block(silence, RATE_HZ, DOWNLINK_HZ, before_s + 1, None, other)),
+                         "^next pass: Meteor-M N9-8 at ")
+
     def test_what_is_no_number_counts_as_silence(self) -> None:
         samples = modulator.Pass(seconds=0.1, level_db=10, seed=3).samples(0, 5000).astype(np.complex64)
         damaged = samples.copy()
@@ -675,6 +719,20 @@ class DecoderTest(unittest.TestCase):
         self.assertEqual(len(finished.messages), 1)
 
     @fast
+    def test_a_recording_longer_than_what_is_kept_says_so(self) -> None:
+        passing = modulator.Pass(seconds=7, level_db=8, seed=5)
+        decoder = meteor.MeteorDecoder(RATE_HZ, SETTINGS)
+        with mock.patch.object(meteor, "MAX_PASS_S", 6.0):
+            said = [decoder.process(block).live.fields["short"]
+                    for block in blocks(passing.samples(0, passing.length()), 1000.0, None, recorded=True)]
+        self.assertIsNone(said[0])
+        self.assertEqual(said[-1], meteor.TOO_LONG)
+        finished = decoder.finish()
+        [picture], [message] = finished.pictures, finished.messages
+        self.assertEqual((picture.fields["recorded_s"], picture.fields["short"]), (6.0, meteor.TOO_LONG))
+        self.assertTrue(message["says"].endswith(", stopped short: it lasted longer than 20 minutes"), message["says"])
+
+    @fast
     def test_a_recording_s_satellite_found_by_the_sky(self) -> None:
         # The modulator's packets say 10:00:00: a recording at 18:00:00 UTC agrees with them, whole hours apart.
         start_s = HIGHEST_S - HIGHEST_S % 86_400 + 18 * 3600
@@ -687,6 +745,18 @@ class DecoderTest(unittest.TestCase):
         [picture] = decoder.finish().pictures
         self.assertEqual((picture.label, picture.fields["satellite"], picture.fields["placed"]),
                          ("N9-9", "Meteor-M N9-9", True))
+        # Recorded from long before the pass, its satellite is sought where the signal shows, not at the middle.
+        decoder = meteor.MeteorDecoder(RATE_HZ, SETTINGS)
+        decoder._sky = context
+        spool = meteor.Spool(RATE_HZ, start_s - 1800)
+        self.addCleanup(spool.close)
+        quiet = modulator.noise_samples(RATE_HZ, 0, round(6 * RATE_HZ), 3).astype(np.complex64)
+        spool.write(quiet, start_s - 1794)
+        spool.write(samples, start_s + 6)       # the channel left for half an hour meanwhile
+        self.assertAlmostEqual(spool.time_of(round(6 * RATE_HZ)), start_s, delta=0.01)
+        with mock.patch.object(lrpt, "DETECT_S", 4.0):
+            decoder._identify(spool)
+        self.assertEqual(spool.satellite, "Meteor-M N9-9")
         # Half an hour later the satellite is down: nobody's pass.
         decoder = meteor.MeteorDecoder(RATE_HZ, SETTINGS)
         for block in blocks(samples, start_s + 1800, context, recorded=True):

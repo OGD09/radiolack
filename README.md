@@ -3011,9 +3011,11 @@ recordings folder, from its rise to its set, as Save I/Q does, about
 1.2 MB a second; ticked or unticked during a pass, it starts or stops
 there. Decode's **On a recording…** decodes an I/Q recording
 of the folder that holds the Downlink: its images come once the
-recording is read whole and decoded, minutes later. Its tab shows the
+recording is read whole and decoded, minutes later, of its first 20
+minutes alone, as its tab and its journal then say. Its tab shows the
 pass chosen in **Passes**, else what the plugin does, else the latest
-pass, large, with its satellite, time and view, Save and Download, and
+pass, large, with its satellite, time, its day when it is not today's,
+and view, Save, with why it could not be saved, and Download, and
 its views under it: **Colour** or **Infrared**, and each channel's
 number. Download gives the view shown under the name that Save writes.
 The gallery shows small images, and only the pass shown large comes
@@ -3030,8 +3032,10 @@ composite has the lines drawn in while that setting is on; the channels
 are saved without them. A pass whose satellite, elements or times are
 not known is shown as it came, its info line saying why it is not
 placed; a pass decoded from a recording is placed when its satellite is
-in the list with its elements, the highest above the antenna at the
-recording's middle. The lines may stand a few kilometres off: the
+in the list with its elements, the highest above the antenna where the
+recording's signal shows the most. Orbital elements more than 7 days
+from the pass place it roughly, and the info line says how many days;
+beyond 21 days, they do not place it: import elements of its days. The lines may stand a few kilometres off: the
 satellites' small offsets of time and attitude are not yet measured.
 **Image | Map**, at the top of the tab, shows a placed pass's composite
 laid on the plugin's map over its background, warped by where its
@@ -3385,7 +3389,10 @@ directions, what will happen ("Scheduled on Receiver 1: Meteor-M
 decodes it.", "Below the minimum elevation of 20°."), with **Skip** or
 **Schedule**; on a phone, the card rises from the bottom edge, with
 **Skip this pass**. A pass skipped because another holds the receiver
-first takes it, once scheduled, from the other's set. The satellites'
+first takes it, once scheduled, from the other's set, and one skipped at
+its rise, its receiver missing or held, may still be scheduled until its
+set. On a phone, each satellite of the table takes two lines, its
+downlink and **Follow** on the second. The satellites'
 settings list the satellites
 **Received automatically**, each with its **Receiver**, its minimum
 elevation (**Above 20° of elevation**), the downlink that Follow takes

@@ -704,32 +704,91 @@ export function ancestorTile(tile, levels) {
 
 /**
  * An image's mesh on the world: each point's place, NaN where it shows no
- * ground, its longitudes taken the shorter way from the first point's, so
- * that an image across the antimeridian stays whole, its x then beyond 0
- * or 1; its box, or null without a point on the ground.
- * @typedef {{x: Float64Array, y: Float64Array, box: {left: number, top: number, right: number, bottom: number}
- *   | null}} MeshWorld
+ * ground, its longitudes taken the shorter way, down the image's middle
+ * column, `track`, then outwards along each row, so that an image across
+ * the antimeridian stays whole, its x then beyond 0 or 1; and the box
+ * that a view of it frames, half a world wide at most, or null without a
+ * point on the ground. Around a pole, two neighbours may still lie a
+ * world's width apart: `unrolled` brings a triangle's together.
+ * @typedef {{x: Float64Array, y: Float64Array, track: number[], box: WorldBox | null}} MeshWorld
+ * @typedef {{left: number, top: number, right: number, bottom: number}} WorldBox
  * @param {ImageMesh} mesh
  * @returns {MeshWorld}
  */
 export function meshWorld(mesh) {
   const count = mesh.latitude.length;
+  const columns = mesh.columns.length;
+  const middle = Math.floor(columns / 2);
   const x = new Float64Array(count).fill(NaN);
   const y = new Float64Array(count).fill(NaN);
-  let reference = NaN;
-  let left = Infinity; let top = Infinity; let right = -Infinity; let bottom = -Infinity;
-  for (let n = 0; n < count; n++) {
-    const latitude = mesh.latitude[n];
-    let longitude = mesh.longitude[n];
-    if (Number.isNaN(latitude) || Number.isNaN(longitude)) continue;
-    if (Number.isNaN(reference)) reference = longitude;
-    longitude += 360 * Math.round((reference - longitude) / 360);
-    const at = project(latitude, longitude);
-    x[n] = at.x; y[n] = at.y;
-    left = Math.min(left, at.x); right = Math.max(right, at.x);
-    top = Math.min(top, at.y); bottom = Math.max(bottom, at.y);
+  /** @type {number[]} */
+  const track = [];
+  /** @param {number} n @param {number} near  the x it is taken the shorter way from, NaN for none */
+  const place = (n, near) => {
+    if (Number.isNaN(mesh.latitude[n]) || Number.isNaN(mesh.longitude[n])) return near;
+    const at = project(mesh.latitude[n], mesh.longitude[n]);
+    x[n] = Number.isNaN(near) ? at.x : at.x + Math.round(near - at.x);
+    y[n] = at.y;
+    return x[n];
+  };
+  let last = NaN;
+  for (let first = 0; first < count; first += columns) {
+    last = place(first + middle, last);
+    track.push(first + middle);
+    let near = last;
+    for (let n = first + middle - 1; n >= first; n--) near = place(n, near);
+    if (Number.isNaN(last)) last = near;      // off the ground at its middle until now
+    near = last;
+    for (let n = first + middle + 1; n < first + columns; n++) near = place(n, near);
+    if (Number.isNaN(last)) last = near;
   }
-  return { x, y, box: Number.isNaN(reference) ? null : { left, top, right, bottom } };
+  return { x, y, track, box: meshBox(x, y, track) };
+}
+
+/** An image wider than this on the world goes round a pole: framed by its track, away from the pole. */
+const BOX_WIDTH_MAX = 0.5;
+/** The world's top and bottom left out of such an image's frame: beyond 78 degrees, where a map shows little. */
+const POLE_Y = project(78, 0).y;
+
+/**
+ * The box that frames an image's points (``meshWorld``).
+ * @param {Float64Array} x
+ * @param {Float64Array} y
+ * @param {number[]} track
+ * @returns {WorldBox | null}
+ */
+function meshBox(x, y, track) {
+  /** @param {Iterable<number>} points @returns {WorldBox | null} */
+  const boxOf = (points) => {
+    let left = Infinity; let top = Infinity; let right = -Infinity; let bottom = -Infinity;
+    for (const n of points) {
+      if (Number.isNaN(x[n])) continue;
+      left = Math.min(left, x[n]); right = Math.max(right, x[n]);
+      top = Math.min(top, y[n]); bottom = Math.max(bottom, y[n]);
+    }
+    return left > right ? null : { left, top, right, bottom };
+  };
+  const whole = boxOf(x.keys());
+  if (!whole || whole.right - whole.left <= BOX_WIDTH_MAX) return whole;
+  const under = boxOf(track.filter((n) => y[n] >= POLE_Y && y[n] <= 1 - POLE_Y)) ?? boxOf(track) ?? whole;
+  const centre = (under.left + under.right) / 2;
+  return { left: Math.max(whole.left, centre - BOX_WIDTH_MAX / 2), right: Math.min(whole.right, centre + BOX_WIDTH_MAX / 2),
+    top: Math.max(whole.top, POLE_Y), bottom: Math.min(whole.bottom, 1 - POLE_Y) };
+}
+
+/**
+ * A triangle's three x on the world, the second and third the shorter way
+ * from the first; null for one around a pole, whose corners go round the
+ * world: a Mercator map does not show it.
+ * @param {number} x0
+ * @param {number} x1
+ * @param {number} x2
+ * @returns {[number, number, number] | null}
+ */
+export function unrolled(x0, x1, x2) {
+  const b = x1 + Math.round(x0 - x1);
+  const c = x2 + Math.round(x0 - x2);
+  return Math.abs(b - c) > 0.5 ? null : [x0, b, c];
 }
 
 /**
@@ -764,7 +823,8 @@ export function meshStrides(mesh, world, scale, px) {
     let sum = 0; let counted = 0;
     for (let k = 0; k < steps; k++) {
       const a = from + k * step; const b = a + step;
-      const d = Math.hypot(world.x[b] - world.x[a], world.y[b] - world.y[a]);
+      const dx = world.x[b] - world.x[a];
+      const d = Math.hypot(dx - Math.round(dx), world.y[b] - world.y[a]);
       if (Number.isFinite(d)) { sum += d; counted++; }
     }
     return counted ? sum / counted * scale : 0;

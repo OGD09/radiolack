@@ -53,6 +53,8 @@ console.log(JSON.stringify({
       {}, null),
     waiting: v.infoParts({ kind: 'none' }, { mode: null, spectrum: [] }, null),
     imposed: v.infoParts({ kind: 'none' }, { mode: 'PD 120' }, null),
+    problems: [[7, 7], [7, 8], [7, null], [null, 8], [null, null]].map(([failed, shown]) => v.problemOf(
+      { problem: 'the disk is full', problemNumber: failed }, shown === null ? null : { number: shown })),
     stopped: v.infoParts({ kind: 'none' }, {}, 'the disk is full'),
     ended: v.infoParts({ kind: 'latest', image: image(1, { frequency_hz: 14230000, vfo_mode: 'USB',
       fsk_id: 'QX0AB' }) }, {}, null),
@@ -118,6 +120,8 @@ class ImagesViewTest(unittest.TestCase):
         self.assertEqual(info["waiting"], [{"text": "Waiting for an image: VIS or sync", "strong": True},
                                            {"text": "Mode: Automatic"}])
         self.assertEqual(info["imposed"][1], {"text": "Mode: PD 120"})
+        # Why an image was not saved, said of that image alone; of whatever shows by an older engine.
+        self.assertEqual(info["problems"], ["the disk is full", None, None, "the disk is full", "the disk is full"])
         self.assertEqual(info["stopped"], [{"text": "Waiting for an image", "strong": True},
                                            {"text": "Not saved: the disk is full", "warn": True}])
         self.assertEqual([part["text"] for part in info["ended"]], [

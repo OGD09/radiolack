@@ -43,7 +43,7 @@ const message = { type: 'schedule', notice_s: 60,
          { number: 11, name: 'Wx 2', radio: 1, min_elevation_deg: 20, frequency_hz: 137100000, record_audio: false,
            imaging: true, problem: null },
          { number: 0, min_elevation_deg: 20 }, 'x'],
-  passes: [wire(NOW + 58), wire(NOW + 6000, { state: 'skipped', why: 'skipped' }),
+  passes: [wire(NOW + 58, { noticed: true }), wire(NOW + 6000, { state: 'skipped', why: 'skipped' }),
            wire(NOW + 12000, { state: 'unscheduled', why: 'below', highest_deg: 12 }),
            wire(NOW + 18000, { state: 'skipped', why: 'overlap' }),
            wire(NOW + 24000, { state: 'skipped', why: 'refused', refused: 'a plugin holds the receiver' }),
@@ -74,8 +74,7 @@ const radios = stream.decodeRadios({ type: 'radios', shown: 1, max: 4, radios: [
 const blocks = [{ key: '7', pass: own, x0: 10, x1: 20, y0: 4, y1: 14, rowY0: 2, rowY1: 20 }];
 console.log(JSON.stringify({
   empty: stream.NO_SCHEDULE,
-  refusedMessage: [stream.decodeSchedule({ auto: [], passes: [] }), stream.decodeSchedule({ auto: 1, passes: [],
-    notice_s: 60 })],
+  refusedMessage: [stream.decodeSchedule({ auto: [] }), stream.decodeSchedule({ auto: 1, passes: [], notice_s: 60 })],
   auto: schedule.auto,
   passes: schedule.passes.map((one) => [one.riseS - NOW, one.state, one.why, one.refused, one.added]),
   engine: stream.decodeSchedule(engine),
@@ -85,20 +84,23 @@ console.log(JSON.stringify({
   kinds: [notice, skipped, below, overlap, null].map(s.passKind),
   cards: [card(notice), card(skipped), card(below), card(overlap), card(refused), card(added), card(second),
     card({ ...overlap, setS: NOW - 1 }),
+    card({ ...refused, setS: NOW - 1 }), card({ ...refused, why: 'receiver' }),
+    ...[19.6, 19.97, 20.4].map((highestDeg) => card({ ...below, highestDeg })),
+    s.passCard('Wx 1', own, { ...auto, minElevationDeg: 20.5 }, { ...below, highestDeg: 20.4 }, NOW),
     s.passCard('Wx 1', own, null, null, NOW), s.passCard('Wx 1', own, s.autoOf(schedule, 9), null, NOW),
     s.passCard('Wx 1', own, auto, { ...notice, setS: NOW - 1 }, NOW),
     s.passCard('Wx 1', { ...own, riseS: null, riseAzimuthDeg: null }, null, null, NOW)],
-  noticed: [s.noticedPass(schedule, 1, NOW)?.riseS - NOW, s.noticedPass(schedule, 2, NOW),
-    s.noticedPass(schedule, null, NOW), s.noticedPass(schedule, 1, NOW + 60)],
+  noticed: [s.noticedPass(schedule, 1)?.riseS - NOW, s.noticedPass(schedule, 2), s.noticedPass(schedule, null)],
   noticeText: s.noticeText(notice, NOW),
+  lateText: s.noticeText(notice, NOW + 90),
   bannerText: s.bannerText(notice, NOW),
   // Scheduled by hand though another pass holds the receiver at its rise.
-  secondNoticed: [NOW + 47970, NOW + 48270, NOW + 48300].map((now) => s.noticedPass(schedule, 2, now)?.takesS - now),
+  firstNoticed: s.noticedPass({ ...schedule, passes: [{ ...second, noticed: true, radio: 1 }, notice] }, 1)?.riseS - NOW,
   secondTexts: [s.noticeText(second, NOW + 48270), s.bannerText(second, NOW + 48270)],
   held: radios ? [s.heldText(radios.radios[0].pass), s.upText(radios.radios[0].pass, 1, true),
     s.upText(radios.radios[0].pass, 1, false), s.unfollowedText(radios.radios[0].pass, 1)] : null,
   rows: s.autoRows(schedule, satellites),
-  elevations: ['20', ' 35.5° ', '80', '81', '-1', '', 'x', '1e1'].map(s.readElevation),
+  elevations: ['20', ' 35.5° ', '20,5', '80', '81', '-1', '', 'x', '1e1'].map(s.readElevation),
   commands: [s.autoCommand(7, true, 2), s.autoCommand(7, false, 2), s.passCommand(notice, false),
     s.passCommand(below, true)],
   hit: [v.timelineBlockHit(blocks, 15, 8)?.key, v.timelineBlockHit(blocks, 30, 8), v.timelineHit(blocks, 22, 8)],
@@ -123,7 +125,7 @@ class ScheduleViewTest(unittest.TestCase):
 
     def test_the_schedule_message_decoded_its_malformed_entries_left_out(self):
         found = self.found
-        self.assertEqual(found["empty"], {"noticeS": 60, "auto": [], "passes": []})
+        self.assertEqual(found["empty"], {"auto": [], "passes": []})
         self.assertEqual(found["refusedMessage"], [None, None])
         self.assertEqual(found["auto"], [
             {"number": 7, "name": "Wx 1", "radio": 1, "minElevationDeg": 20, "frequencyHz": None,
@@ -157,13 +159,23 @@ class ScheduleViewTest(unittest.TestCase):
             ("Wx 1", "11:20 to 11:34, max 12°, NE to SW", "Below the minimum elevation of 20°.", "schedule"),
             ("Wx 1", "13:00 to 13:14, max 54°, NE to SW", "Skipped: another pass holds Receiver 1 first.",
              "schedule"),
-            ("Wx 1", "14:40 to 14:54, max 54°, NE to SW", "Skipped: a plugin holds the receiver.", None),
+            ("Wx 1", "14:40 to 14:54, max 54°, NE to SW", "Skipped: a plugin holds the receiver.",
+             "schedule"),
             ("Wx 1", "16:20 to 16:34, max 54°, NE to SW", "Scheduled by hand on Receiver 1: Meteor-M decodes it.",
              "skip"),
             # Scheduled by hand though another pass overlaps it, then one so overlapped that has set.
             ("Wx 1", "21:20 to 21:34, max 54°, NE to SW", "Scheduled by hand on Receiver 2, from 21:25, once the other "
              "pass has set: Meteor-M decodes it.", "skip"),
             ("Wx 1", "13:00 to 07:59, max 54°, NE to SW", "Skipped: another pass holds Receiver 1 first.", None),
+            # Refused, then set; its receiver not there: scheduled by hand while it lasts.
+            ("Wx 1", "14:40 to 07:59, max 54°, NE to SW", "Skipped: a plugin holds the receiver.", None),
+            ("Wx 1", "14:40 to 14:54, max 54°, NE to SW", "Skipped: its receiver was not there at its rise.",
+             "schedule"),
+            # Below the minimum by less than a degree: never "max 20°" under a minimum of 20°.
+            ("Wx 1", "11:20 to 11:34, max 19.6°, NE to SW", "Below the minimum elevation of 20°.", "schedule"),
+            ("Wx 1", "11:20 to 11:34, max 19.9°, NE to SW", "Below the minimum elevation of 20°.", "schedule"),
+            ("Wx 1", "11:20 to 11:34, max 20.4°, NE to SW", "Below the minimum elevation of 20°.", "schedule"),
+            ("Wx 1", "11:20 to 11:34, max 20°, NE to SW", "Below the minimum elevation of 20.5°.", "schedule"),
             ("Wx 1", when, "Not received automatically: tick Auto on its row.", None),
             ("Wx 1", when, "Not scheduled: it needs its orbital elements.", None),
             # A pass that set: nothing left to change.
@@ -172,13 +184,14 @@ class ScheduleViewTest(unittest.TestCase):
 
     def test_the_minute_s_notice_on_the_receiver_that_the_pass_takes(self):
         found = self.found
-        self.assertEqual(found["noticed"], [58, None, None, None])
+        self.assertEqual(found["noticed"], [58, None, None])
+        # By the engine's clock alone: on a device whose clock is ahead, still said, no longer than its seconds.
+        self.assertEqual(found["lateText"], "Wx 1 takes Receiver 1 in 0 s, until 08:14")
         self.assertEqual(found["noticeText"], "Wx 1 takes Receiver 1 in 58 s, until 08:14")
         self.assertEqual(found["bannerText"], "Wx 1 rises in 58 s, NE, max 54°: Receiver 1 is taken until 08:14")
 
     def test_the_notice_of_a_pass_that_takes_the_receiver_once_another_has_set(self):
-        # A minute before it takes the receiver, not before its rise; NaN reads as null.
-        self.assertEqual(self.found["secondNoticed"], [None, 30, None])
+        self.assertEqual(self.found["firstNoticed"], 58)      # of two, the first to take the receiver
         self.assertEqual(self.found["secondTexts"], ["Wx 1 takes Receiver 2 in 30 s, until 21:34"] * 2)
 
     def test_the_pass_that_holds_a_receiver(self):
@@ -202,7 +215,7 @@ class ScheduleViewTest(unittest.TestCase):
              "frequencyHz": 137100000, "recordAudio": False, "problem": ""}])
 
     def test_a_minimum_elevation_typed(self):
-        self.assertEqual(self.found["elevations"], [20, 35.5, 80, None, None, None, None, None])
+        self.assertEqual(self.found["elevations"], [20, 35.5, 20.5, 80, None, None, None, None, None])
 
     def test_the_commands_sent(self):
         self.assertEqual(self.found["commands"], [

@@ -43,7 +43,9 @@ come back: it is then decoded from what was recorded.
 
 On an I/Q recording of the folder (``Block.recorded``) it writes every
 block, then decodes them once the recording is read whole, in its
-``finish``: its images come minutes after the read's end.
+``finish``: its images come minutes after the read's end, of its first
+20 minutes alone (``MAX_PASS_S``), which it says as it reads on and with
+its image (``short``).
 
 Each pass decoded is one picture of several views (``core.Picture``):
 its composite, chosen by itself from the channels present (``views``):
@@ -59,14 +61,17 @@ A pass that gives no image gives no picture, and saves nothing.
 Each pass is placed on the ground (pull request 5, ``swath``) from its
 lines' times and its satellite's orbital elements, those of the pass's
 start, or, for a recording, those of the listed satellite highest above
-the antenna at the recording's middle, its name then the pass's: the
+the antenna where the recording's signal shows the most, its name then
+the pass's: the
 image turned to stand north up for a pass going north, and the offline
 map's coastlines and borders drawn into its overlay (``Picture.overlay``),
 which the interface draws over every view while Borders is on, and
 which its composite's file shows, in ``LINES_RGB``, while Coastlines and
 borders is on. A pass that cannot be placed, without its satellite's
-elements, the antenna's position for a recording or SGP4, stays as it
-came, without lines, and its message says why.
+elements, the antenna's position for a recording or SGP4, or whose
+elements are more than ``TOO_OLD_S`` away, stays as it came, without
+lines, and its message says why; one whose elements are more than a week
+away (``STALE_S``) is placed roughly, and says so (``elements_days``).
 
 Received only: no transmit function.
 """
@@ -88,7 +93,7 @@ from typing import Any
 import numpy as np
 
 from .. import orbits, pngfile, recordings
-from ..elements import Elements
+from ..elements import STALE_S, Elements
 from ..orbits import PredictionError
 from ..report import unreported
 from ..sky import Sky, Tracker
@@ -112,9 +117,11 @@ LOUDEST = 1e6                   # no signal is louder, a receiver's full scale b
 PASSES_EVERY_S = 600.0          # the next rise searched again this often
 PASSES_HOURS = 24.0
 MAX_PASS_S = 1200.0             # a pass's channel written, at most: 20 minutes, above the longest pass
+TOO_LONG = "it lasted longer than 20 minutes"   # what is written stopped at MAX_PASS_S (meteortab.js's TOO_LONG)
 MIN_PASS_S = 5.0                # shorter, nothing is decoded
 SILENCE_MAX_S = 18.0            # in the place of samples lost, at most: the 80k mode's interleaver spans 17.9 s
 TIMES_MARGIN_S = 60.0           # a pass's lines' times within its recording's, this margin apart
+TOO_OLD_S = 21 * 86_400         # orbital elements further than this from a pass do not place it
 STRETCH_PERCENT = (0.5, 99.5)   # each channel's levels stretched between these percentiles of its pixels
 CHANNEL_NAMES = {apid: index + 1 for index, apid in enumerate(msumr.IMAGE_APIDS)}
 DAY_APIDS = (64, 65, 66)        # channels 1, 2 and 3, visible and near infrared
@@ -172,6 +179,7 @@ class Spool:
     count: int = 0
     silent: int = 0
     short: str | None = None
+    _jumps: list[tuple[int, float]] = field(default_factory=list, repr=False)   # where the time leapt: count, time
     _lost: float = 0.0      # the fraction of a sample that the silence written still owes, or has in excess
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
@@ -205,7 +213,7 @@ class Spool:
             room = max(0, math.floor(MAX_PASS_S * self.rate_hz) - self.count)
             data = np.concatenate((np.zeros(silence, np.complex64), np.asarray(samples, np.complex64)))[:room]
             if len(data) < silence + len(samples):
-                self.short = "it lasted longer than 20 minutes"
+                self.short = TOO_LONG
             try:
                 info = os.fstatvfs(self._file.fileno())     # its folder may be gone, not the file
                 if info.f_bavail * info.f_frsize - data.nbytes < recordings.MIN_FREE_BYTES:
@@ -215,9 +223,21 @@ class Spool:
             except OSError as error:
                 self.short = f"a disk error ({error.strerror or error})"
                 return
+            if time_s is not None and abs(time_s - self._time_of(self.count + len(data))) > 1.0:
+                self._jumps.append((self.count, time_s - len(data) / self.rate_hz))
             self.count += len(data)
             self.silent += min(silence, len(data))
             self.ended_s = self.ended_s + len(data) / self.rate_hz if time_s is None else time_s
+
+    def _time_of(self, index: float) -> float:
+        since, time_s = next((jump for jump in reversed(self._jumps) if jump[0] <= index), (0, self.started_s))
+        return time_s + (index - since) / self.rate_hz
+
+    def time_of(self, index: float) -> float:
+        """When the sample ``index`` was received, whatever left the
+        channel before it."""
+        with self._lock:
+            return self._time_of(index)
 
     def samples(self) -> np.ndarray:
         """What was written, read back from the disk."""
@@ -338,7 +358,8 @@ def decode_or_tell(spool: Spool, rate: str, tell: Any, lines: bool) -> tuple[Pic
 
 def _base(spool: Spool) -> dict[str, Any]:
     """What every message of a pass decoded gives."""
-    return {"satellite": spool.satellite, "frequency_hz": spool.frequency_hz, "recorded_s": round(spool.seconds, 1)}
+    return {"satellite": spool.satellite, "frequency_hz": spool.frequency_hz, "recorded_s": round(spool.seconds, 1),
+            "short": spool.short}
 
 
 def decode_pass(spool: Spool, rate: str, tell: Any = None,
@@ -357,6 +378,8 @@ def decode_pass(spool: Spool, rate: str, tell: Any = None,
         return None, {"says": f"{name}: no image, {decoded.linked.corrected} frames corrected", **base,
                       "lines": 0, "lines_lost": 0}
     placed, why = place(found, spool)
+    away_s = _elements_away_s(spool)
+    rough = round(away_s / 86_400) if placed is not None and away_s > STALE_S else None
     pixels, views, overlay, mesh = found.rgb, found.greys, None, None
     if placed is not None:
         mesh = placed.mesh(turned=placed.northward())
@@ -375,7 +398,8 @@ def decode_pass(spool: Spool, rate: str, tell: Any = None,
               "complete": not (found.lost or decoded.left_out),
               "elevation_deg": None if spool.highest_deg is None else round(spool.highest_deg, 1),
               "coded": decoded.coded, "placed": placed is not None,
-              **({"northbound": placed.northward()} if placed is not None else {"unplaced": why})}
+              **({"northbound": placed.northward()} if placed is not None else {"unplaced": why}),
+              **({} if rough is None else {"elements_days": rough})}
     label = name.removeprefix("Meteor-M ")
     picture = Picture(f"{spool.started_s:.3f}", spool.started_s, label, pixels, len(pixels), fields, found.view,
                       views, overlay, LINES_RGB if lines else None, mesh)
@@ -383,7 +407,9 @@ def decode_pass(spool: Spool, rate: str, tell: Any = None,
     message = {"says": f"{name}, {decoded.mode}, channels {channel_text}, {found.lines} lines"
                        + (f", {found.lost} lost" if found.lost else "")
                        + (f", {decoded.left_out} packets left out" if decoded.left_out else "")
-                       + ("" if placed is not None else f", not placed: {why}"), **fields}
+                       + ("" if placed is not None else f", not placed: {why}")
+                       + ("" if rough is None else f", placed roughly: orbital elements {rough} days away")
+                       + (f", stopped short: {spool.short}" if spool.short else ""), **fields}
     return picture, message
 
 
@@ -392,13 +418,22 @@ def turned(pixels: np.ndarray) -> np.ndarray:
     return np.ascontiguousarray(pixels[::-1, ::-1])
 
 
+def _elements_away_s(spool: Spool) -> float:
+    """How far a pass is from its satellite's orbital elements, in time,
+    either way: SGP4 strays by kilometres a day from their epoch."""
+    return 0.0 if spool.elements is None else abs(spool.middle_s - spool.elements.epoch_s)
+
+
 def place(found: Views, spool: Spool) -> tuple[swath.Swath | None, str | None]:
     """Where a pass's lines lie on the ground, from their times and its
     satellite's elements with their offsets (``swath.OFFSETS``), or None
-    and why not."""
+    and why not, as of elements ``TOO_OLD_S`` away."""
     if spool.elements is None:
         return None, ("its satellite's orbital elements are not known" if spool.satellite
                       else "its satellite is not known")
+    away_s = _elements_away_s(spool)
+    if away_s > TOO_OLD_S:
+        return None, f"its orbital elements are {away_s / 86_400:.0f} days away"
     times = swath.line_times(found.times, found.first, found.last, spool.middle_s)
     if times is None:
         return None, "its lines' times do not read"
@@ -540,8 +575,8 @@ class MeteorDecoder:
             if self._due(block.time_s):
                 self._looked_s = block.time_s
                 self._measure(samples)
-            output.live = Live({"state": "reading", "recorded_s": round(self._spool.seconds, 1), **self._signal},
-                               None)
+            output.live = Live({"state": "reading", "recorded_s": round(self._spool.seconds, 1),
+                                "short": self._spool.short, **self._signal}, None)
             return output
         if self._due(block.time_s) or block.context is not self._sky:
             self._looked_s = block.time_s
@@ -681,6 +716,8 @@ class MeteorDecoder:
         none may be received, from ``sky``: the one whose pass holds the
         receiver alone, if any; else the one whose pass is under way, which
         keeps it until its set, or the highest."""
+        if sky is not self._sky:
+            self._next = None       # other satellites, elements or position: the next rise is another
         self._sky, self._up, self._why, self._holder = sky, None, None, None
         if not isinstance(sky, Sky):
             self._why = "the satellites are not known yet"
@@ -731,17 +768,22 @@ class MeteorDecoder:
 
     def _identify(self, spool: Spool) -> None:
         """A recording's satellite, for its name and its image's place: the
-        listed one highest above the antenna at its middle, if any."""
+        listed one highest above the antenna where its signal shows the
+        most (``lrpt.strongest``), if any: at its middle, a recording begun
+        long before the pass would have none, or another."""
         sky = self._sky
         if spool.elements is not None or not isinstance(sky, Sky) or sky.observer is None:
             return
+        samples = spool.samples()
+        shown = lrpt.strongest(samples, spool.rate_hz)
+        shown_s = spool.time_of((shown + min(len(samples), shown + lrpt.DETECT_S * spool.rate_hz)) / 2)
         best: tuple[float, Any, Elements] | None = None
         for satellite in self._listed(sky):
             elements = sky.elements.get(satellite.number)
             if elements is None:
                 continue
             try:
-                look = self._tracker.propagator(elements).look(sky.observer, spool.middle_s)
+                look = self._tracker.propagator(elements).look(sky.observer, shown_s)
             except PredictionError:
                 continue
             if look.elevation_deg >= 0 and (best is None or look.elevation_deg > best[0]):

@@ -67,7 +67,8 @@ LINES_PER_STRIP = 8
 STRIP_S_RANGE = (0.5, 5.0)      # a strip's step on the clock, 1.2 s as a rule, beyond which the times read wrong
 MAX_SEGMENT_PX = 64             # a segment longer than this in the image joins two places that it does not show
 MESH_ROW_STEP = 128             # the mesh's rows: every 128 lines, about 140 km, and the last
-MESH_COLUMNS = 21               # its columns, evenly across the line, the middle among them
+MESH_COLUMNS = 41               # its columns, evenly across the line, the middle among them: a pixel between them
+                                # lies within 8 km of its place, against 20 km with 21, the ground's widening at the edges
 LINES_FILE = Path(__file__).resolve().parent.parent / "web" / "map-lines.bin"
 _MAGIC = b"RLMAPLN1"
 _QUANTUM_DEG = 1e-4             # tools/build_map.py's

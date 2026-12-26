@@ -80,8 +80,9 @@ on the Earth lies. Any interface, remote devices included, saves one
 into the recordings folder (``save``), as it starts a recording; while
 the setting that the plugin names is on, each image is saved as it
 ends. The radio writes it from a worker thread; the plugins state says
-why the latest save failed, if it did (``image_problem``), naming the
-plugin and never the file, as the output does.
+why the latest save failed, if it did (``image_problem``), and of which
+image (``image_problem_number``), naming the plugin and never the file,
+as the output does.
 """
 
 from __future__ import annotations
@@ -239,7 +240,7 @@ class PluginHost:
         self._live_timer: asyncio.TimerHandle | None = None
         self._images_checked: dict[str, int] = {}      # each run's latest image looked at for Save every image
         self._saving: set[tuple[int, int]] = set()      # the images being saved: id(run), number
-        self._image_problem: dict[str, str] = {}        # why each plugin's latest save failed
+        self._image_problem: dict[str, tuple[str, int]] = {}    # why each plugin's latest save failed, its image
 
     @property
     def running(self) -> bool:
@@ -601,7 +602,9 @@ class PluginHost:
                             "from_plan": sorted(self._from_plan[plugin_id]), "journal": self._journal_state(plugin_id),
                             "journal_stopped": self._journal_stopped.get(plugin_id),
                             "outputs": self._outputs_state(plugin_id), "refused": self._refused(plugin_id),
-                            "image_problem": self._image_problem.get(plugin_id),
+                            "image_problem": self._image_problem.get(plugin_id, (None, 0))[0],
+                            **({"image_problem_number": self._image_problem[plugin_id][1]}
+                               if plugin_id in self._image_problem else {}),
                             "recording": self._recording_state(plugin_id),
                             "channel_iq": self._channel_iq_state(plugin_id),
                             "channel_iq_stopped": self._channel_iq_stopped.get(plugin_id),
@@ -971,7 +974,7 @@ class PluginHost:
                 finished.result()
             except (ValueError, OSError) as error:
                 why = str(error) if isinstance(error, ValueError) else (error.strerror or str(error))
-                self._image_problem[plugin.id] = why[:200]
+                self._image_problem[plugin.id] = (why[:200], image["number"])
                 self._warn(plugin.id, "an image of %s was not saved: %s", plugin.id, why)
                 if subscription is not None:
                     subscription.reply({"type": "error", "command": "plugin", "message": f"not saved: {why}"})
@@ -1366,11 +1369,11 @@ class PluginHost:
             try:
                 self._save(plugin, run, image)
             except ValueError as error:
-                if self._image_problem.get(plugin_id) != str(error):
-                    self._image_problem[plugin_id] = str(error)[:200]
+                why = str(error)[:200]
+                if self._image_problem.get(plugin_id, (None, 0))[0] != why:
                     self._warn(plugin_id, "an image of %s was not saved: %s", plugin_id, error)
-                    self._on_state()
-                return
+                self._image_problem[plugin_id] = (why, number)
+                self._on_state()
 
     def _live_tick(self) -> None:
         """A few times a second while a plugin that gives images runs: the

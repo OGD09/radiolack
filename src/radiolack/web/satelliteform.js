@@ -321,6 +321,7 @@ export class AutoSettings {
   /** @type {{radios: Radio[], label: (radio: Radio) => string}} */
   #radios = { radios: [], label: (radio) => `Receiver ${radio.id}` };
   #key = '';
+  #stale = false;       // a choice that the engine refused shows: draw again what stands
   element = el('div', 'sat-auto');
   #list = el('div', 'sat-auto-list');
   #note = el('p', 'note');
@@ -368,6 +369,8 @@ export class AutoSettings {
 
   /** @param {string} message  why the engine refused a schedule message */
   refused(message) {
+    this.#stale = true;
+    this.draw();
     this.#note.textContent = `Refused: ${message}.`;
     this.#note.hidden = false;
   }
@@ -379,9 +382,10 @@ export class AutoSettings {
     const rows = autoRows(this.#schedule, this.#satellites);
     const radios = this.#radios.radios.map((radio) => [radio.id, this.#radios.label(radio)]);
     const key = JSON.stringify([rows, radios]);
-    if (key === this.#key) return;
+    if (key === this.#key && !this.#stale) return;
+    if (key !== this.#key) this.#note.hidden = true;
     this.#key = key;
-    this.#note.hidden = true;
+    this.#stale = false;
     if (!rows.length) {
       this.#list.replaceChildren(el('p', 'note empty', 'None: tick Auto on a satellite\'s row.'));
       return;
