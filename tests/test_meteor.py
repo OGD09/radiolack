@@ -9,6 +9,7 @@ tests/satellite_sky.py."""
 from __future__ import annotations
 
 import dataclasses
+import datetime
 import errno
 import json
 import os
@@ -258,6 +259,38 @@ class DecodePassTest(unittest.TestCase):
         self.assertEqual((unplaced.fields["placed"], unplaced.fields["unplaced"], unplaced.overlay,
                           unplaced.overlay_rgb), (False, "its satellite's orbital elements are not known", None, None))
         self.assertTrue(said["says"].endswith(", not placed: its satellite's orbital elements are not known"))
+        self.assertNotIn("elements_days", picture.fields)
+
+    def test_elements_far_from_the_pass_place_it_roughly_then_not_at_all(self) -> None:
+        elements = satellite_sky.overhead(HIGHEST_S)
+        strips = {strip: 43_200.0 + strip for strip in range(40)}
+        linked = mock.Mock(corrected=99, failed=0)
+        whole = {64: strip_channel(64, dict.fromkeys(strips, 100))}
+        whole[64].times.update(strips)
+
+        def decoded(days: float) -> tuple[dict, str]:
+            start_s = HIGHEST_S - HIGHEST_S % 86_400 + 43_200 + days * 86_400
+            spool = meteor.Spool(1000.0, start_s, "Meteor-M N2-4", DOWNLINK_HZ, number=satellite_sky.NUMBER,
+                                 elements=dataclasses.replace(elements, epoch=datetime.datetime.fromtimestamp(
+                                     start_s - days * 86_400, datetime.timezone.utc)))
+            self.addCleanup(spool.close)
+            spool.write(np.zeros(40_000, np.complex64))
+            found = lrpt.Decoded("72k", False, linked, whole, 0, 1.0, 0)
+            with mock.patch.object(lrpt, "decode", return_value=found):
+                picture, message = meteor.decode_pass(spool, "72k")
+            assert picture is not None
+            return picture.fields, message["says"]
+
+        fields, says = decoded(6.0)
+        self.assertEqual((fields["placed"], fields.get("elements_days")), (True, None))
+        for days in (14.0, -14.0):      # either way: a recording older than its elements too
+            fields, says = decoded(days)
+            self.assertEqual((fields["placed"], fields["elements_days"]), (True, 14))
+            self.assertTrue(says.endswith(", placed roughly: orbital elements 14 days away"), says)
+        fields, says = decoded(90.0)
+        self.assertEqual((fields["placed"], fields["unplaced"], fields.get("elements_days")),
+                         (False, "its orbital elements are 90 days away", None))
+        self.assertTrue(says.endswith(", not placed: its orbital elements are 90 days away"), says)
 
     def test_a_pass_whose_channel_left_for_a_while_is_placed(self) -> None:
         # Its strips, one every 1.2 s, but for two minutes: the later ones lie beyond its samples' length.

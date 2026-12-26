@@ -225,6 +225,8 @@ export function passInfo(image, problem, nowS = Date.now() / 1000) {
   }
   if (fields.placed === false && typeof fields.unplaced === 'string') {
     parts.push({ text: `Not placed: ${fields.unplaced}` });
+  } else if (finite(fields.elements_days)) {
+    parts.push({ text: `Placed roughly: orbital elements ${fields.elements_days} days away`, warn: true });
   }
   if (image.saved) parts.push({ text: 'Saved' });
   if (problem) parts.push({ text: `Not saved: ${problem}`, warn: true });

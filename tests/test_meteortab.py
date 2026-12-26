@@ -51,7 +51,8 @@ console.log(JSON.stringify({
   passInfo: [t.passInfo(pass(1), null), t.passInfo(pass(1, { lines_lost: 150, complete: false, elevation_deg: null,
     channels: [4, 5] }, { saved: true }), 'the disk is full'), t.passInfo(pass(1, { satellite: 3, mode: null,
     channels: 'x', lines: null }), null), t.passInfo(pass(1, { placed: false,
-    unplaced: "its satellite's orbital elements are not known" }), null)],
+    unplaced: "its satellite's orbital elements are not known" }), null),
+  t.passInfo(pass(1, { placed: true, elements_days: 14 }), null)],
   notes: [recording, decoding, waiting, reading, {}].map((fields) => t.viewerNote(doing(fields), fields)),
   pending: [recording, decoding, waiting, reading, {}].map((fields) => t.pendingItem(doing(fields), fields)),
   shown: [t.shownPass(2, doing(recording), passes), t.shownPass(null, doing(recording), passes),
@@ -132,7 +133,7 @@ class MeteorTabTest(unittest.TestCase):
         self.assertEqual(nothing, [{"text": "Waiting for a pass", "strong": True}])
 
     def test_the_info_line_of_a_pass(self):
-        whole, cut, odd, unplaced = self.found["passInfo"]
+        whole, cut, odd, unplaced, rough = self.found["passInfo"]
         self.assertEqual([part["text"] for part in whole], [
             "Meteor-M N2-4", "pass of 09:13 UTC", "max 61°", "72k", "channels 1, 2, 3", "1,200 lines"])
         self.assertEqual(cut[2:], [
@@ -141,6 +142,7 @@ class MeteorTabTest(unittest.TestCase):
         # Fields the engine did not send left out, the label standing for the satellite.
         self.assertEqual([part["text"] for part in odd], ["N2-4", "pass of 09:13 UTC", "max 61°"])
         self.assertEqual(unplaced[-1], {"text": "Not placed: its satellite's orbital elements are not known"})
+        self.assertEqual(rough[-1], {"text": "Placed roughly: orbital elements 14 days away", "warn": True})
 
     def test_what_was_kept_of_a_channel_stopped_short(self):
         too_long, reading, disk, passed, on_disk = self.found["stopped"]

@@ -67,8 +67,10 @@ map's coastlines and borders drawn into its overlay (``Picture.overlay``),
 which the interface draws over every view while Borders is on, and
 which its composite's file shows, in ``LINES_RGB``, while Coastlines and
 borders is on. A pass that cannot be placed, without its satellite's
-elements, the antenna's position for a recording or SGP4, stays as it
-came, without lines, and its message says why.
+elements, the antenna's position for a recording or SGP4, or whose
+elements are more than ``TOO_OLD_S`` away, stays as it came, without
+lines, and its message says why; one whose elements are more than a week
+away (``STALE_S``) is placed roughly, and says so (``elements_days``).
 
 Received only: no transmit function.
 """
@@ -90,7 +92,7 @@ from typing import Any
 import numpy as np
 
 from .. import orbits, pngfile, recordings
-from ..elements import Elements
+from ..elements import STALE_S, Elements
 from ..orbits import PredictionError
 from ..report import unreported
 from ..sky import Sky, Tracker
@@ -118,6 +120,7 @@ TOO_LONG = "it lasted longer than 20 minutes"   # what is written stopped at MAX
 MIN_PASS_S = 5.0                # shorter, nothing is decoded
 SILENCE_MAX_S = 18.0            # in the place of samples lost, at most: the 80k mode's interleaver spans 17.9 s
 TIMES_MARGIN_S = 60.0           # a pass's lines' times within its recording's, this margin apart
+TOO_OLD_S = 21 * 86_400         # orbital elements further than this from a pass do not place it
 STRETCH_PERCENT = (0.5, 99.5)   # each channel's levels stretched between these percentiles of its pixels
 CHANNEL_NAMES = {apid: index + 1 for index, apid in enumerate(msumr.IMAGE_APIDS)}
 DAY_APIDS = (64, 65, 66)        # channels 1, 2 and 3, visible and near infrared
@@ -361,6 +364,8 @@ def decode_pass(spool: Spool, rate: str, tell: Any = None,
         return None, {"says": f"{name}: no image, {decoded.linked.corrected} frames corrected", **base,
                       "lines": 0, "lines_lost": 0}
     placed, why = place(found, spool)
+    away_s = _elements_away_s(spool)
+    rough = round(away_s / 86_400) if placed is not None and away_s > STALE_S else None
     pixels, views, overlay, mesh = found.rgb, found.greys, None, None
     if placed is not None:
         mesh = placed.mesh(turned=placed.northward())
@@ -379,7 +384,8 @@ def decode_pass(spool: Spool, rate: str, tell: Any = None,
               "complete": not (found.lost or decoded.left_out),
               "elevation_deg": None if spool.highest_deg is None else round(spool.highest_deg, 1),
               "coded": decoded.coded, "placed": placed is not None,
-              **({"northbound": placed.northward()} if placed is not None else {"unplaced": why})}
+              **({"northbound": placed.northward()} if placed is not None else {"unplaced": why}),
+              **({} if rough is None else {"elements_days": rough})}
     label = name.removeprefix("Meteor-M ")
     picture = Picture(f"{spool.started_s:.3f}", spool.started_s, label, pixels, len(pixels), fields, found.view,
                       views, overlay, LINES_RGB if lines else None, mesh)
@@ -388,6 +394,7 @@ def decode_pass(spool: Spool, rate: str, tell: Any = None,
                        + (f", {found.lost} lost" if found.lost else "")
                        + (f", {decoded.left_out} packets left out" if decoded.left_out else "")
                        + ("" if placed is not None else f", not placed: {why}")
+                       + ("" if rough is None else f", placed roughly: orbital elements {rough} days away")
                        + (f", stopped short: {spool.short}" if spool.short else ""), **fields}
     return picture, message
 
@@ -397,13 +404,22 @@ def turned(pixels: np.ndarray) -> np.ndarray:
     return np.ascontiguousarray(pixels[::-1, ::-1])
 
 
+def _elements_away_s(spool: Spool) -> float:
+    """How far a pass is from its satellite's orbital elements, in time,
+    either way: SGP4 strays by kilometres a day from their epoch."""
+    return 0.0 if spool.elements is None else abs(spool.middle_s - spool.elements.epoch_s)
+
+
 def place(found: Views, spool: Spool) -> tuple[swath.Swath | None, str | None]:
     """Where a pass's lines lie on the ground, from their times and its
     satellite's elements with their offsets (``swath.OFFSETS``), or None
-    and why not."""
+    and why not, as of elements ``TOO_OLD_S`` away."""
     if spool.elements is None:
         return None, ("its satellite's orbital elements are not known" if spool.satellite
                       else "its satellite is not known")
+    away_s = _elements_away_s(spool)
+    if away_s > TOO_OLD_S:
+        return None, f"its orbital elements are {away_s / 86_400:.0f} days away"
     times = swath.line_times(found.times, found.first, found.last, spool.middle_s)
     if times is None:
         return None, "its lines' times do not read"
