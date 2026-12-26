@@ -1309,6 +1309,13 @@ Pull request 7a, the computer's half of 7 ([Interface](#interface)):
 - **The chips** after the receiver's, a green dot or the holder's amber
   lock, whose card says what the reservation holds, with Show and
   Release; a refused gesture, the interface's or the engine's, pulses it.
+- **A press holds what it lands on** (`#startPress`, 2026-12-25): a
+  button drawn again between a press and its release loses its click, so
+  that Decode's lines, the tabs, the head, the results, the settings, the
+  chips, the handle and the cards wait for the press's end, 3 s at most
+  (`PRESS_HOLD_MS`), then are drawn again. The click acts by what its
+  button showed, and does nothing once another tab, or another
+  receiver, took its place.
 - Departures, on the owner's choice (2026-12-04): the pane shows the
   plugins of the receiver shown only, where the design gave a tab to each
   plugin whichever receiver runs it, as the protocol's plugin message,
