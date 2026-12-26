@@ -5804,6 +5804,16 @@ far, each measured on the test modulators' transmissions:
   messages as, made the decoder again and lost the page, the fragments
   and the groups being received, which no setting changes: the next
   decoder takes the receivers from the one before it (`carry`).
+- **What Only these addresses leaves on the screen** (PAGERS-13). It
+  dropped the others' pages as they were decoded, but those received
+  before stayed shown, and went to any device that opened the tab, up to
+  a thousand messages. As the owner decided on 2026-12-25, new settings
+  now take them away at once, addresses and counts included, from every
+  interface, whether the plugin runs, waits or stopped by itself
+  (`Plugin.still_shown`, `Results.withdraw`, the results sent again with
+  `reset`); a group's FLEX message keeps the capcodes that remain. A
+  filter widened or emptied takes nothing away. A saved journal's file
+  keeps what it holds, as do the programs that read the outputs.
 - **FLEX's empty messages and checksums** (PAGERS-03, PAGERS-05). A vector that gives an alphanumeric message
   no word stopped the plugin (IndexError), and an idle block's words, all
   0 and all 1, both valid codewords, read as one after a loss. Such a
@@ -5862,6 +5872,14 @@ far, each measured on the test modulators' transmissions:
   38.4 kS/s to 38.4 kS/s: its input comes at 38.2653 kS/s". It now says
   what to change (`core.rate_waits`): "its channel needs 38.4 kS/s:
   choose another sample rate than 2.34568 MS/s".
+- **The addresses left out** (PAGERS-12). `flex.phase_pages` reads
+  FLEX's short addresses, and the temporary ones of its groups, alone:
+  not the long addresses, of two words, nor the network and information
+  service ones (ITU-R M.584-2, Annex 2, 1.4.2.3), as multimon-ng for the
+  long ones. A message to one of them goes without a word, neither shown
+  nor counted, on a channel that is plainly active. The owner chose on
+  2026-12-25 to say so in README.md rather than to decode them, as no
+  real signal is at hand to check their decoding on.
 - **Long messages** (PAGERS-11), on the same mock-ups. A line of a
   journal keeps its spaces and cuts a word too long for it, every
   plugin's: a long page went out of the pane. In Addresses, the message
@@ -5935,12 +5953,20 @@ far, each measured on the test modulators' transmissions:
   to 10 kHz off gives a wrong page about once in 2,000, as before.
   Steeper edges, 18 kHz with 4 kHz, gave one in 30 at 2400 bauds,
   tone-only pages to addresses never sent, and were set aside for that.
-- **Processor time on the new channel**: not settled. POCSAG and FLEX
-  together, the filter included, took 14.8% of one core, then 11.8%,
-  over the spike's rule of 10%, on a computer loaded to 4 to 8 by other
-  sessions: neither a pass nor a failure, to be measured again on an
-  idle one. Timed turn by turn, the former filter and the new one cost
-  the same, 8.0% and 8.2% under that load.
+- **Processor time on the new channel**, measured again on 2026-12-25
+  on roamer, whose two cores run four threads, at a load of 3 to 4: a
+  Radiolack that received took about a core, SDRplay's service and its
+  window two thirds of one more. POCSAG and FLEX together, the filter
+  included, took 11.0% of one core, the median of five runs of 60 s of
+  FLEX's busy channel (10.2 to 11.2%), over the spike's rule of 10%; the
+  former filter, block by block in turn, 11.5%. The spike's own code,
+  8.5% on 2026-12-18 on the same laptop otherwise idle, was then run in
+  turn with this one: 12.1, 12.8 and 11.7%, where this one took 12.0,
+  12.8 and 11.6%; then, as other tests began, 14.9 and 16.5%, and 15.0
+  and 16.5%. So it is the computer's other work, not the code, that goes
+  beyond the rule, which stands as it was: the code costs what it did
+  when it passed. Its 11.0% are 5.4 for the filter, 3.9 for POCSAG and
+  1.7 for FLEX.
 
 On 400 transmissions drawn at random, of both codes, at every rate and
 mode, each cut by one such event or by none, the former code gave 69

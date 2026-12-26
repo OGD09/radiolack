@@ -473,6 +473,38 @@ class OnlyTheseAddressesTest(unittest.TestCase):
         self.assertEqual([frame.line for output in outputs for frame in output.frames],
                          ["POCSAG512: Address: 1000014  Function: 0  Numeric: 0123456789"])
 
+    def test_new_settings_leave_the_pages_to_the_addresses_kept_alone(self):
+        outputs = decoded(PERIOD_S + 0.2)
+        shown = [message for output in outputs for message in output.messages]
+        for only, addresses in (("", None), ("1000003", ["1000003"]), ("7", []),
+                                ("1200004", ["1200004"]), ("0-2097151", None)):
+            with self.subTest(only=only):
+                left = [pagers.still_shown(message, {"only": only}) for message in shown]
+                if addresses is None:       # widened or emptied: nothing changes
+                    self.assertEqual(left, shown)
+                    continue
+                self.assertEqual([message["address"] for message in left if message is not None], addresses)
+                # As the decoder writes them with that setting, a group's capcodes kept alone.
+                self.assertEqual([message for message in left if message is not None],
+                                 [message for output in decoded(PERIOD_S + 0.2, {"only": only})
+                                  for message in output.messages])
+        entities = merged(outputs)
+        self.assertEqual({key for key, fields in entities.items()
+                          if pagers.still_shown(fields, {"only": "1000003, 1200005"}) == fields},
+                         {"1000003", "FLEX 1200005"})
+        self.assertEqual(sum(pagers.still_shown(fields, {"only": "1000003, 1200005"}) is None
+                             for fields in entities.values()), len(entities) - 2)
+
+    def test_the_counts_of_the_others_leave_with_them(self):
+        decoder = decoding(PERIOD_S + 0.2)[1]
+        self.assertGreater(len(decoder._heard), 2)
+        narrowed = pagers.PagersDecoder(pocsag.CHANNEL_RATE_HZ, {"only": "1000003, 1200005"})
+        narrowed.carry(decoder)
+        self.assertEqual(set(narrowed._heard), {"1000003", "FLEX 1200005"})
+        widened = pagers.PagersDecoder(pocsag.CHANNEL_RATE_HZ, {})
+        widened.carry(narrowed)
+        self.assertEqual(widened._heard, narrowed._heard)
+
     def test_the_setting_keeps_its_addresses_and_ranges_written_alike(self):
         only = pagers.ONLY
         self.assertEqual(only.checked(" 1000003 ,1000010 - 1000020,, 0, 2097151"),

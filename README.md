@@ -2888,7 +2888,10 @@ fails: a line under the tab's head counts them once there is one,
 "FLEX: 3 of 44 messages dropped, their check failed", whatever Only
 these addresses keeps, in amber beyond half. Nearly all of them dropped
 on a clear signal would mean that Radiolack misreads that network's
-checks: please report it.
+checks: please report it. FLEX's long addresses, of two words, and its
+network and information service addresses are not decoded: their
+messages do not show, nor does anything say or count that they came, so
+that a busy FLEX channel may show few messages, or none.
 A POCSAG page without a message shows only when its address came
 without an error, as nothing else confirms it.
 Addresses lists each address that receives a page, from 0 to 2097151,
@@ -2911,7 +2914,10 @@ keeps the addresses and ranges listed, separated by commas, such as
 `1000003, 1000010-1000020`, POCSAG's addresses and FLEX's capcodes
 alike: a page to another address is dropped where it is decoded, a
 group's FLEX message kept for its capcodes listed alone, and shows nowhere, neither in a saved journal nor in an
-output. **Save**, under Messages, saves the pages into the recordings
+output. Set while pages show, it also takes those to the other
+addresses off the screen, with their counts, in every interface; one
+widened or emptied takes nothing away and brings nothing back. What a
+saved journal's file already holds stays there. **Save**, under Messages, saves the pages into the recordings
 folder as multimon-ng's lines, each led by its time in UTC,
 `2026-12-17_14-30-00Z_pagers.txt`, so that pager programs such as
 PagerMon and BOSWatch read them once the time is cut:
