@@ -443,6 +443,30 @@ class DecoderTest(unittest.TestCase):
         self.assertEqual([message["fields"]["frame"] for message in run.results.since(0)[1]],
                          [sent.payload[len(APRS_PREFIX):].decode()])
 
+    def test_channels_that_come_and_go_during_a_frame_without_a_crc_leave_it_whole(self) -> None:
+        # Such a frame, a network's answer for instance, is left out where samples of its channel are missing: none is
+        # as others come beside it and leave.
+        sent = lora_modulator.Transmission(APRS_PREFIX + b"Q0AAA>APLRT1:>At sea, well off any coast", 9, 0.1, 10.0,
+                                           with_crc=False)
+        scene = lora_modulator.Scene((sent,), sent.end_s + 0.3, 4, self.RATE_HZ, (BAND_HZ - self.CENTRE_HZ,))
+        plan = [PLAN[0], (433_875_000, "Meshtastic LongFast")]
+        size = 16_384
+        run = PluginRun(PLUGIN, settings(), Changes(), queue_s=60.0, plan=lambda: plan)
+        self.addCleanup(run.join)
+        self.addCleanup(run.stop)
+        given, changes = settings(), ({"meshtastic": True}, FREE_SETTINGS, {"meshtastic": False})
+        turns = {round((0.1 + share * sent.seconds) * self.RATE_HZ / size): change
+                 for share, change in zip((0.3, 0.5, 0.7), changes)}
+        for number, samples in enumerate(scene.blocks(size)):
+            if number in turns:
+                eventually(lambda: not run._queue)
+                given = {**given, **turns[number]}
+                run.configure(given)
+            run.feed(samples, self.RATE_HZ, self.CENTRE_HZ, 1000.0 + (number + 1) * size / self.RATE_HZ)
+        eventually(lambda: not run._queue and run.results.since(0)[1])
+        self.assertEqual([message["fields"]["frame"] for message in run.results.since(0)[1]],
+                         [sent.payload[len(APRS_PREFIX):].decode()])
+
     def test_the_receivers_that_a_change_does_not_touch_go_on(self) -> None:
         wan = lora.channel(868_100_000.0, 125_000.0, "LoRaWAN")
         first = LoraDecoder(self.RATE_HZ, settings(**FREE_SETTINGS, lorawan=True))

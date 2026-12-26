@@ -182,7 +182,7 @@ class IsmDecoder:
         ticked += ism_described.protocols(str(settings.get(DESCRIBED.key, DESCRIBED.default)))
         self._chain = pulses.Chain(rate_hz, ticked) if ticked else None
         self._rate_hz = rate_hz
-        self._read_s = 0.0      # the samples that the chain took before the block, in seconds
+        self._read_s = 0.0      # the samples that the chain took, in seconds
         self._frames: dict[str, tuple[int, float]] = {}     # each sensor's frames and its latest's block time
 
     def carry(self, previous: IsmDecoder) -> None:
@@ -194,7 +194,6 @@ class IsmDecoder:
     def process(self, block: Block) -> Output | None:
         if self._chain is None:
             raise Waiting("no protocol is ticked in its settings")
-        before_s = self._read_s
         self._read_s += len(block.samples) / self._rate_hz
         frames = self._chain.process(np.asarray(block.samples, np.complex64))
         if not frames:
@@ -204,8 +203,8 @@ class IsmDecoder:
         output = Output()
         for frame in frames:
             self._read(frame, block.time_s, block.frequency_hz, output)
-            # The frame's time: the block's, moved by where the frame lies among the chain's samples.
-            time_s = block.time_s + frame.time_s - before_s
+            # The block's time is its last sample's: the frame's lies that far before it.
+            time_s = block.time_s - (self._read_s - frame.time_s)
             line = json_line(frame, time_s, block.frequency_hz)
             output.journal.append((time_s, line))
             output.frames.append(line)
