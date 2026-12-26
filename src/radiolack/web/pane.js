@@ -1169,7 +1169,7 @@ export class PluginsPane {
    */
   scheduleNotice() {
     const now = Date.now() / 1000;
-    const pass = noticedPass(this.#schedule, this.#shownRadio(), now);
+    const pass = noticedPass(this.#schedule, this.#shownRadio());
     return pass ? { text: noticeText(pass, now), pass } : null;
   }
 
@@ -2621,7 +2621,7 @@ export class PluginsPane {
       return { text: upText(held, radio.id, imaging), skip: null, follow: false,
         show: imaging && this.#entry('meteor') !== undefined };
     }
-    const pass = noticedPass(this.#schedule, shown, now);
+    const pass = noticedPass(this.#schedule, shown);
     return pass ? { text: bannerText(pass, now), skip: pass, show: false, follow: false } : null;
   }
 

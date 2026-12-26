@@ -45,7 +45,7 @@ from radiolack.elements import Kept
 from radiolack.plugins import lrpt_demod, meteor, pagers, swath
 from radiolack.plugins.core import Output
 from radiolack.satellites import checked_satellite
-from radiolack.schedule import Auto, plan
+from radiolack.schedule import Auto, Scheduler, plan
 from radiolack.sky import Sky, Tracker
 from radiolack.recordings import ChannelRecording, IQRecording, recording_name, wav_header
 from radiolack.remote import REMOTE_FILE, RemoteAccess
@@ -4635,7 +4635,13 @@ class BrowserTest(unittest.TestCase):
                         expect(downlink).to_have_value("137900000")
                         self.assertEqual(downlink.locator("option").all_inner_texts(),
                                          ["LRPT 137.900 OQPSK", "LRPT 137.100 OQPSK"])
+                        # Refused, the choice does not stay: the field shows what stands, and the note says why.
+                        with mock.patch.object(Scheduler, "configure", side_effect=ValueError("no such downlink")):
+                            downlink.select_option("137100000")
+                            expect(auto).to_contain_text("Refused: no such downlink.")
+                        expect(downlink).to_have_value("137900000")
                         downlink.select_option("137100000")
+                        expect(auto).not_to_contain_text("Refused")
                         page.reload()       # the engine keeps it
                         page.get_by_role("button", name="Satellites' settings").click()
                         expect(downlink).to_have_value("137100000")

@@ -135,7 +135,10 @@ function skippedWords(pass) {
  */
 export function passCard(name, pass, auto, scheduled, nowS) {
   const riseS = scheduled?.riseS ?? pass.riseS, setS = scheduled?.setS ?? pass.setS;
-  const highest = Math.round(scheduled?.highestDeg ?? pass.highestElevationDeg);
+  const highestDeg = scheduled?.highestDeg ?? pass.highestElevationDeg;
+  // A pass left out by less than a degree says so: "max 19.6°" under a minimum of 20°, never above what it is.
+  const highest = auto && scheduled?.state === 'unscheduled' && Math.round(highestDeg) >= auto.minElevationDeg
+    ? (Math.floor(10 * highestDeg) / 10).toFixed(1) : Math.round(highestDeg);
   const riseAz = scheduled?.riseAzimuthDeg ?? pass.riseAzimuthDeg, setAz = scheduled?.setAzimuthDeg ?? pass.setAzimuthDeg;
   const parts = [riseS === null ? (setS === null ? 'up now' : `until ${clockText(setS)}`)
     : setS === null ? `from ${clockText(riseS)}` : `${clockText(riseS)} to ${clockText(setS)}`,
@@ -156,28 +159,26 @@ export function passCard(name, pass, auto, scheduled, nowS) {
       action: gone ? null : 'skip' };
   }
   if (scheduled.state === 'skipped') {
-    // Skipped by hand or for an overlap, scheduled by hand; the others' reasons stand.
-    return { title: name, when, words: skippedWords(scheduled),
-      action: !gone && (scheduled.why === 'skipped' || scheduled.why === 'overlap') ? 'schedule' : null };
+    // Whatever left it out, scheduled by hand while it lasts: the engine gives it again, its receiver back or free.
+    return { title: name, when, words: skippedWords(scheduled), action: gone ? null : 'schedule' };
   }
-  return { title: name, when, words: `Below the minimum elevation of ${Math.round(auto.minElevationDeg)}°.`,
+  return { title: name, when, words: `Below the minimum elevation of ${auto.minElevationDeg}°.`,
     action: gone ? null : 'schedule' };
 }
 
 /**
- * The pass whose minute's notice runs on a radio: scheduled, taking the
- * receiver within the notice, the first to take it; null without one.
+ * The pass whose minute's notice runs on a radio, by the engine's clock,
+ * whatever this device's says, the first to take the receiver; null
+ * without one.
  * @param {ScheduleState} schedule
  * @param {number | null} radio
- * @param {number} nowS
  * @returns {SchedulePass | null}
  */
-export function noticedPass(schedule, radio, nowS) {
+export function noticedPass(schedule, radio) {
   if (radio === null) return null;
   let best = null;
   for (const one of schedule.passes) {
-    if (one.state !== 'scheduled' || one.radio !== radio || one.takesS <= nowS
-      || one.takesS > nowS + schedule.noticeS) continue;
+    if (!one.noticed || one.radio !== radio) continue;
     if (!best || one.takesS < best.takesS) best = one;
   }
   return best;
@@ -265,7 +266,7 @@ export function autoRows(schedule, satellites) {
  * @returns {number | null}
  */
 export function readElevation(text) {
-  const trimmed = text.trim().replace(/°$/, '').trim();
+  const trimmed = text.trim().replace(/°$/, '').trim().replace(',', '.');
   if (!/^\d+(\.\d+)?$/.test(trimmed)) return null;
   const value = Number(trimmed);
   return value >= MIN_ELEVATION_RANGE[0] && value <= MIN_ELEVATION_RANGE[1] ? value : null;

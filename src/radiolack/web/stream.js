@@ -1605,19 +1605,18 @@ export function decodeSatellites(message) {
  * @property {'skipped' | 'overlap' | 'receiver' | 'refused' | 'below' | null} why
  * @property {string | null} refused       the radio's refusal, with `why` "refused"
  * @property {boolean} added               by hand alone: below the minimum, or once the pass that overlaps it has set
- * @property {boolean} noticed             within its minute's notice
+ * @property {boolean} noticed             within its minute's notice, by the engine's clock
  */
 
 /**
  * The schedule: the satellites received automatically and their passes.
  * @typedef {object} ScheduleState
- * @property {number} noticeS
  * @property {ScheduleAuto[]} auto
  * @property {SchedulePass[]} passes
  */
 
 /** No schedule: what an engine without the scheduler gives. */
-export const NO_SCHEDULE = Object.freeze({ noticeS: 60, auto: [], passes: [] });
+export const NO_SCHEDULE = Object.freeze({ auto: [], passes: [] });
 
 const PASS_STATES = ['scheduled', 'skipped', 'unscheduled'];
 const PASS_WHYS = ['skipped', 'overlap', 'receiver', 'refused', 'below'];
@@ -1629,7 +1628,7 @@ const PASS_WHYS = ['skipped', 'overlap', 'receiver', 'refused', 'below'];
  * @returns {ScheduleState | null}
  */
 export function decodeSchedule(message) {
-  if (!Array.isArray(message.auto) || !Array.isArray(message.passes) || !isFiniteNumber(message.notice_s)) return null;
+  if (!Array.isArray(message.auto) || !Array.isArray(message.passes)) return null;
   /** @param {unknown} value */
   const radioOf = (value) => (Number.isInteger(value) && /** @type {number} */ (value) > 0
     ? /** @type {number} */ (value) : null);
@@ -1662,7 +1661,7 @@ export function decodeSchedule(message) {
       refused: typeof entry.refused === 'string' && entry.refused ? entry.refused : null,
       added: entry.added === true, noticed: entry.noticed === true });
   }
-  return { noticeS: message.notice_s, auto, passes };
+  return { auto, passes };
 }
 
 /**
