@@ -6561,7 +6561,8 @@ Pull request 6, the image on the plugin's map:
 
 - **The mesh** (`swath.Swath.mesh`, the core's `Mesh` and
   `Picture.mesh`, new): the latitude and longitude of the image's
-  pixels every 128 lines and the last, across 21 columns, of the image
+  pixels every 128 lines and the last, across 41 columns, a pixel between
+  two of them then within 8 km of its place, of the image
   as it stands, north up, 4,096 points at most
   (`MESH_POINTS_MAX`), sent with the `plugin_image` message of its first
   view alone, once a pass for each interface, rather than with every
@@ -6573,10 +6574,13 @@ Pull request 6, the image on the plugin's map:
   transform, clipped and widened by 0.6 px against the seams, drawn on
   a layer of their own, then laid at once at 0.9 over the background
   and under the marks; zoomed out, cells of several rows and columns,
-  24 px at least, from a copy 2,048 pixels tall; the longitudes taken
+  16 px at least, from a copy 2,048 pixels tall; the longitudes taken
   the shorter way, an image across the antimeridian whole, and copied a
   world's width away; the ground track, dashed, along the middle
-  column; the view fitted to the pass as a new one shows.
+  column; the view fitted to the pass as a new one shows. Around a pole,
+  each triangle's corners are brought together on their own
+  (`unrolled`), the one that holds the pole, which the map does not
+  show, is left out, and the view frames half a world at most.
 - **The tab**: Image | Map at its head, the map in place of the image;
   over the whole window, no switch, the map beside the image over
   Passes | Journal and the strip of passes, as the mock-ups had it.

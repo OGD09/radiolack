@@ -93,7 +93,7 @@ const DATA_RETRY_MS = 10000;  // the map's data that failed to load is asked for
 const DIMMED_ALPHA = 0.45;     // an aircraft on the ground, drawn fainter than those in the air, unless selected
 const SHAPE_FILL_ALPHA = 0.12; // an area that an entity carries, filled faintly under the map's other marks
 const RASTER_ALPHA = 0.9;      // an image laid on the map, over its background, which shows a little through it
-const RASTER_CELL_PX = 24;     // its cells drawn, each this wide at least: zoomed out, a few large ones
+const RASTER_CELL_PX = 16;     // its cells drawn, each this wide at least: zoomed out, a few large ones
 const RASTER_SMALL_PX = 2048;  // its copy for a map zoomed out, this tall at most
 // The map's colours, the screens' (palette.js).
 const COLOURS = {

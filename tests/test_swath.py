@@ -19,6 +19,7 @@ import numpy as np
 
 from radiolack.orbits import propagator
 from radiolack.plugins import msumr, swath
+from radiolack.plugins.core import MESH_POINTS_MAX
 from tests import satellite_sky
 
 HIGHEST_S = 1_900_000_000.0
@@ -149,6 +150,14 @@ class SwathTest(unittest.TestCase):
         lat, lon = self.swath.ground(np.repeat(rows, len(mesh.columns)), np.tile(mesh.columns, len(rows)))
         np.testing.assert_allclose(mesh.latitude.ravel(), lat)
         np.testing.assert_allclose(mesh.longitude.ravel(), lon)
+        # A pixel laid halfway between two of its points stays within 8 km of its place, at the edges too.
+        halves = (mesh.columns[:-1] + mesh.columns[1:]) / 2
+        lat, lon = self.swath.ground(np.repeat(rows, len(halves)), np.tile(halves, len(rows)))
+        points = swath.earth_fixed(mesh.latitude.ravel(), mesh.longitude.ravel()).reshape(len(rows), -1, 3)
+        strayed = np.linalg.norm((points[:, :-1] + points[:, 1:]).reshape(-1, 3) / 2 - swath.earth_fixed(lat, lon),
+                                 axis=1)
+        self.assertLess(strayed.max(), 8.0)
+        self.assertLessEqual(mesh.latitude.size, MESH_POINTS_MAX)
         # Turned half a turn, north up: its first row the last line, its first column the last, the grid the same.
         turned = self.swath.mesh(turned=True)
         self.assertEqual(turned.rows.tolist(), [LINES - 1 - row for row in reversed(mesh.rows.tolist())])
