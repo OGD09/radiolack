@@ -3016,6 +3016,10 @@ pass chosen in **Passes**, else what the plugin does, else the latest
 pass, large, with its satellite, time and view, Save and Download, and
 its views under it: **Colour** or **Infrared**, and each channel's
 number. Download gives the view shown under the name that Save writes.
+The gallery shows small images, and only the pass shown large comes
+whole, some 20 MB for one of 12 minutes: on a slow link, it takes a
+minute or so while the sound goes on, and stops when you close the tab or
+choose another pass.
 A pass is placed on the Earth from its lines' times, which the satellite
 sends, its orbital elements and the scan of its imager, 54° each side of
 its track: a pass that goes north is turned half a turn, north up, and

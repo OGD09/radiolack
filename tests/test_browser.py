@@ -42,7 +42,7 @@ import radiolack
 from radiolack import PROJECT_URL, __version__, drmlib, r82xx
 from radiolack.radio import Radio
 from radiolack.elements import Kept
-from radiolack.plugins import lrpt_demod, meteor, pagers, swath
+from radiolack.plugins import core, lrpt_demod, meteor, pagers, swath
 from radiolack.plugins.core import Output
 from radiolack.satellites import checked_satellite
 from radiolack.schedule import Auto, plan
@@ -526,7 +526,7 @@ MENU_OVERFLOW = """() => {
 }"""
 
 if ENABLED:     # without Playwright, the tests then fail instead of being skipped
-    from playwright.sync_api import Browser, Error as PlaywrightError, Locator, Page, expect, sync_playwright
+    from playwright.sync_api import Browser, Error as PlaywrightError, Locator, Page, Route, expect, sync_playwright
 
 
 def launch_options(name: str, environment: Mapping[str, str]) -> dict:
@@ -4025,15 +4025,11 @@ class BrowserTest(unittest.TestCase):
                 for page in (first, second):
                     expect(page.locator("#pane")).to_be_hidden()
 
-    @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
-    def test_meteor_m_s_tab_shows_a_pass_decoded_from_a_recording_in_each_of_its_views(self):
-        # Meteor-M on a channel recording of the LRPT test modulator's pass (plugins.md, Meteor-M's tab):
-        # once read whole and decoded, the gallery's pass shows large in its composite, with its info line,
-        # saved, every view as a file of its own; a press on a channel shows that view, which Download gives
-        # under the name that Save wrote; Passes | Journal at the foot. Its satellite listed with its elements
-        # and the antenna's position, the pass is placed (pull request 5): its coastlines and borders, here a
-        # meridian through the position at sea, drawn over every view while Borders is on, and over the
-        # composite saved.
+    def served_pass(self) -> Callable[[], tuple[str, Path]]:
+        """What serves a Radiolack whose recordings folder holds a channel recording of the LRPT test modulator's
+        pass, for Meteor-M's plugin: its address and that folder. The pass's satellite is listed with its elements,
+        and the antenna's position is set, so that the pass is placed; its coastlines and borders are a meridian
+        through that position, at sea."""
         FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
         # Short chunks for the demodulator, as test_meteor's: a few seconds' pass decodes in a few seconds.
         self.enterContext(mock.patch.object(lrpt_demod, "CHUNK_S", 0.15))
@@ -4050,7 +4046,8 @@ class BrowserTest(unittest.TestCase):
         satellite = checked_satellite({**satellite_sky.weather_entry(), "name": "Meteor-M N9-9"})
         kept = Kept()
         kept.take([satellite_sky.overhead(started + 3)], "file", [satellite.number], started)
-        for browser in BROWSERS:
+
+        def serve() -> tuple[str, Path]:
             folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
             directory = self.enterContext(tempfile.TemporaryDirectory())
             store = Store(directory)
@@ -4068,14 +4065,42 @@ class BrowserTest(unittest.TestCase):
             self.assertTrue(recording.join(10.0))
             url = self.serve(RtlSdrSource("meteor", program=FAKE_RTL_TCP, centre_hz=137_500_000,
                                           sample_rate_hz=1_024_000), store=store, recordings=folder)
+            return url, folder
+        return serve
+
+    def until(self, page: Page, condition: Callable[[], object]) -> None:
+        """Wait, the page running meanwhile, until a condition on what the test noted holds."""
+        for _ in range(200):
+            if condition():
+                return
+            page.wait_for_timeout(50)
+        self.fail("what the test waits for did not come")
+
+    @staticmethod
+    def decode_the_recording(page: Page) -> None:
+        """Meteor-M started from Decode on the one recording that it may decode."""
+        page.keyboard.press("Escape")       # the Receivers menu
+        page.keyboard.press("5")
+        line = page.locator('#decode-list li[data-plugin="meteor"]')
+        line.get_by_role("switch", name="Run Meteor-M").click()
+        line.get_by_role("button", name="On a recording…").click()
+        line.get_by_role("button", name="Decode the recording of", exact=False).first.click()
+        expect(page.locator("#pane")).to_be_visible()
+
+    @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
+    def test_meteor_m_s_tab_shows_a_pass_decoded_from_a_recording_in_each_of_its_views(self):
+        # Meteor-M on a channel recording of the LRPT test modulator's pass (plugins.md, Meteor-M's tab):
+        # once read whole and decoded, the gallery's pass shows large in its composite, with its info line,
+        # saved, every view as a file of its own; a press on a channel shows that view, which Download gives
+        # under the name that Save wrote; Passes | Journal at the foot. Its satellite listed with its elements
+        # and the antenna's position, the pass is placed (pull request 5): its coastlines and borders, here a
+        # meridian through the position at sea, drawn over every view while Borders is on, and over the
+        # composite saved.
+        serve = self.served_pass()
+        for browser in BROWSERS:
+            url, folder = serve()
             with self.subTest(browser=browser), self.interfaces(browser, url, 1) as [page]:
-                page.keyboard.press("Escape")       # the Receivers menu
-                page.keyboard.press("5")
-                line = page.locator('#decode-list li[data-plugin="meteor"]')
-                line.get_by_role("switch", name="Run Meteor-M").click()
-                line.get_by_role("button", name="On a recording…").click()
-                line.get_by_role("button", name="Decode the recording of", exact=False).first.click()
-                expect(page.locator("#pane")).to_be_visible()
+                self.decode_the_recording(page)
                 tab = page.locator("#pane-body .images-tab")
                 expect(tab.locator(".images-tune")).to_be_hidden()
                 expect(tab.get_by_role("button", name=re.compile(r"^Passes \(\d+\)$"))).to_have_attribute(
@@ -4170,6 +4195,71 @@ class BrowserTest(unittest.TestCase):
                 tab.get_by_role("button", name="Journal").click()
                 expect(tab.locator(".images-journal")).to_contain_text("72k, channels 1, 2, 3")
                 expect(tab.locator(".images-gallery")).to_be_hidden()
+
+    @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
+    def test_a_pass_s_files_come_by_http_and_through_the_stream_from_an_older_engine(self):
+        # Its thumbnail first, then the image shown large, once, which the sound does not wait for (plugins.md,
+        # Meteor-M's images over a slow link): the tab closed ends its download, shown again it is asked for again,
+        # and another view of the pass ends it too. An engine older than these files gives no thumbnail: the same
+        # interface then takes every file through the stream, as before.
+        serve = self.served_pass()
+        for browser in BROWSERS:
+            url, _ = serve()
+            with self.subTest(browser=browser), self.interfaces(browser, url, 1) as [page]:
+                asked: list[str] = []
+                ended: list[str] = []
+                held: list[Route] = []
+                page.on("request", lambda request, asked=asked: asked.append(request.url.rsplit("/", 1)[1])
+                        if "/plugin-images/" in request.url else None)
+                page.on("requestfailed", lambda request, ended=ended: ended.append(request.url.rsplit("/", 1)[1]))
+                page.route(re.compile(r"/plugin-images/.*/image$"),
+                           lambda route, _request, held=held: held.append(route))
+                self.decode_the_recording(page)
+                tab = page.locator("#pane-body .images-tab")
+                expect(tab.locator(".images-item img")).to_have_attribute("src", re.compile(r"^blob:"),
+                                                                          timeout=SSTV_WAIT_MS)
+                expect(tab.locator(".images-viewer")).to_contain_text("Asking for the image…")
+                self.until(page, lambda: held)
+                self.assertEqual(asked, ["thumbnail", "image"])
+                # The tab closed, then shown again.
+                page.get_by_role("button", name="Fold the decoders under the speaker").click()
+                expect(page.locator("#pane")).to_be_hidden()
+                self.until(page, lambda: ended == ["image"])
+                page.locator("#pane-handle").click()
+                self.until(page, lambda: len(held) == 2)
+                self.assertEqual(asked, ["thumbnail", "image", "image"])
+                # Another view, whose file comes, then its lines; back to the composite, once it comes too.
+                views = tab.get_by_role("group", name="View")
+                views.get_by_role("button", name="Channel 1").click()
+                expect(tab.locator(".images-picture")).to_have_attribute("src", re.compile(r"^blob:"))
+                expect(tab.locator(".images-overlay")).to_be_visible()
+                self.assertEqual((asked[3:], ended), (["ch1", "overlay"], ["image", "image"]))
+                page.unroute(re.compile(r"/plugin-images/.*/image$"))
+                channel = tab.locator(".images-picture").get_attribute("src")
+                views.get_by_role("button", name="Colour").click()
+                expect(tab.locator(".images-picture")).not_to_have_attribute("src", channel)
+                expect(tab.locator(".images-picture")).to_be_visible()
+                page.wait_for_timeout(1500)      # the results come again: nothing more is asked for
+                self.assertEqual(asked[5:], ["image"])
+                self.assertFalse([text for text in self.sent[page] if '"image"' in text and '"mesh"' not in text])
+        self.enterContext(mock.patch.object(core, "_thumbnail", return_value=None))
+        for browser in BROWSERS:
+            url, _ = serve()
+            with self.subTest(browser=browser, engine="older"), self.interfaces(browser, url, 1) as [page]:
+                asked = []
+                page.on("request", lambda request, asked=asked: asked.append(request.url)
+                        if "/plugin-images/" in request.url else None)
+                self.decode_the_recording(page)
+                tab = page.locator("#pane-body .images-tab")
+                expect(tab.locator(".images-item img")).to_have_attribute("src", re.compile(r"^blob:"),
+                                                                          timeout=SSTV_WAIT_MS)
+                expect(tab.locator(".images-picture")).to_have_attribute("src", re.compile(r"^blob:"))
+                colour = tab.locator(".images-picture").get_attribute("src")
+                tab.get_by_role("group", name="View").get_by_role("button", name="Channel 1").click()
+                expect(tab.locator(".images-picture")).not_to_have_attribute("src", colour)
+                expect(tab.locator(".images-picture")).to_be_visible()
+                expect(tab.locator(".images-overlay")).to_be_visible()
+                self.assertEqual(asked, [])
 
     def test_the_tabs_keep_their_place_and_stop_stops_the_tab_shown_alone(self):
         # APRS on receiver 1, then ADS-B on a receiver added: the tabs keep the order they opened in,

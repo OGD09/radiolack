@@ -162,7 +162,7 @@ class AisDecoder:
                              " to 48 kHz")
         self._receiver = ais_link.Receiver(rate_hz)
         self._rate_hz = rate_hz
-        self._read_s = 0.0      # the samples that the receiver took before the block, in seconds
+        self._read_s = 0.0      # the samples that the receiver took, in seconds
         self._heard: dict[str, tuple[int, float]] = {}     # each station's messages and its latest's block time
         self._looks: dict[str, tuple[str, str]] = {}       # each station's shape and colour on the map
         self._drawn: dict[str, None] = {}   # the area notices and routes, the one heard longest ago first
@@ -178,7 +178,6 @@ class AisDecoder:
         self._heard, self._looks, self._drawn = previous._heard, previous._looks, previous._drawn
 
     def process(self, block: Block) -> Output | None:
-        before_s = self._read_s
         self._read_s += len(block.samples) / self._rate_hz
         frames = self._receiver.process(np.asarray(block.samples, np.complex128))
         if not frames:
@@ -189,7 +188,8 @@ class AisDecoder:
         self._drawn = {key: None for key in self._drawn if key in self._heard}
         output = Output()
         for frame in frames:
-            time_s = block.time_s + frame.time_s - before_s
+            # The block's time is its last sample's: the frame's lies that far before it.
+            time_s = block.time_s - (self._read_s - frame.time_s)
             sentences = tuple(self._sentences.write(frame.data, frame.channel))
             output.journal.extend((time_s, aivdm.tagged(sentence, time_s)) for sentence in sentences)
             report = self._report(frame.data, block.time_s)

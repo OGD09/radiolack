@@ -57,6 +57,10 @@ receiver.
   comes back in ``DATAGRAMS_IN``. ``NAMES`` leaves them out too. Tests
   choose port 0 for every TCP output, and for a UDP output the ephemeral
   port of a socket of their own, never the declared ports.
+- ``LARGE`` ("probe_large") takes the receiver and gives one image, of
+  noise, whose PNG file weighs more than a message between a radio's
+  process and Radiolack's may (``radioproc.MAX_HEADER``), and which
+  no test runs but the one of that crossing.
 - ``IMAGING`` ("probe_imaging") takes the receiver and gives images,
   ``IMAGE_ROWS`` rows of ``IMAGE_WIDTH`` pixels each, a row every
   ``ROW_S`` by the clock, each pixel its image's number, which ends
@@ -414,6 +418,23 @@ IMAGING = Plugin(
     id="probe_imaging", name="Imaging probe", family="open", input="receiver", rates=(1e3, 1e8),
     make=_Imaging, views=("images", "journal"), images=IMAGES, save_images="save",
     settings=(Setting("save", "Save every image", "bool", False), Setting("lines", "Lines", "bool", False)))
+
+
+class _Large:
+    def __init__(self, rate_hz: float, settings: Mapping[str, Value]) -> None:
+        self._given = False
+
+    def process(self, block: Block) -> Output:
+        if self._given:
+            return Output()
+        self._given = True
+        pixels = np.random.default_rng(1).integers(0, 256, (2500, 2400, 3), np.uint8)
+        return Output(pictures=[Picture("large", block.time_s, "Large", pixels, len(pixels))])
+
+
+LARGE = Plugin(id="probe_large", name="Large image probe", family="open", input="receiver", rates=(1e3, 1e8),
+               make=_Large, views=("images", "journal"), images=1)
+
 
 class _SelfRecording:
     def __init__(self, rate_hz: float, settings: Mapping[str, Value]) -> None:

@@ -4243,8 +4243,9 @@ little; a second measure on an idle computer.
   without the common head, each line a frame's object alone, in a
   `.jsonl` file (`2026-12-14_14-30-00Z_ism.jsonl`), listed, downloaded
   and deleted as the other journals, as text; the object
-  (`ism.json_line`): `time`, the frame's, from its block's time and its
-  place among the chain's samples, `model`, `id`, as a text, the
+  (`ism.json_line`): `time`, the frame's, from its block's time, its last
+  sample's, and how far before it the frame lies (a block late, 33 ms, or
+  100 ms from a recording, until 2026-12-26), `model`, `id`, as a text, the
   protocols' own, and `channel` where it has one, then the protocol's
   fields as it read them, rtl_433's names where it has them, Radiolack's
   for the others, the meters' values among them, then `freq` in MHz and
@@ -4997,8 +4998,10 @@ static data, each carrier up to 1 kHz and each clock up to 50 ppm off.
   the sentences of one frame, the fill bits on the last, and NMEA
   4.10's tag block of its time, from the standards' layout. Every frame
   that passes its checks has its sentences, an addressed message's
-  included, as received. The saved journal (`.nmea`) leads each with its
-  tag block, without the common head, the core's `NMEA` format beside
+  included, as received. A frame's time is its first data bit's, counted
+  back from its block's last sample, whose time the block carries (a
+  block late, 33 ms, or 100 ms from a recording, until 2026-12-26). The
+  saved journal (`.nmea`) leads each with its tag block, without the common head, the core's `NMEA` format beside
   `JSON_LINES`, `recordings` naming a journal by its format's suffix;
   the NMEA output gives the bare sentences, ended by CR LF, on port
   10110; the JSON output, a line per message that reads, its `time`,
@@ -6807,6 +6810,70 @@ variants A and A, kept outside the repository:
   "Journal saving stopped: …". On one view the head's words take their
   own row above the buttons. The Record menu lists the channel's
   recording as it grows.
+
+### Meteor-M's images over a slow link (2026-12-25)
+
+A 12-minute pass's composite is a PNG file of about 20 MB. Sent through
+the stream, in base64, it held up the sound and the spectrum of a device
+on a slow link for as long as it took to send, and one through a second
+receiver never came, beyond what a message from its process may hold.
+
+- **The files by HTTP** (`server.py`, `/plugin-images/...`, protocol.md):
+  each read part by part (`Results.image_part`) from the one copy that
+  the plugin keeps, across a radio's process too
+  (`RadioProcess.plugin_image`), so that a client that reads slowly holds
+  32 KiB, not a file. Two at once to a client, six in all, eight more of
+  a client's waiting. An image that leaves the plugin meanwhile, a client
+  that takes nothing for 20 s, a device forgotten or remote access off
+  end the download; nothing logged names the image or the pass.
+- **The sound first**: TCP alone would fill the link's queue with the
+  image, the sound waiting behind it. What is on its way to a device of
+  an image, sent and not acknowledged, stays within what its link carries
+  in its round trip and 20 ms, both measured as it goes, 8 KiB at least
+  (`_Pace`, from Linux's sockets): the sound waits 20 ms behind it, and a
+  link with a long round trip carries it as fast.
+- **A thumbnail** (`THUMBNAIL_VIEW`), the first view averaged to 384
+  pixels on its longest side, made in the plugin's thread and counted in
+  the 256 MiB: three device pixels for each of the gallery's on a phone.
+  It goes by HTTP too: the 90 KB of a pass's would take longer on such a
+  link than the player's 150 ms.
+- **The mesh alone** (`MESH_VIEW`), for the map, through the stream.
+- **The stream still gives whole images**, to an interface that asks for
+  them so; one beyond a process's bound is now answered by an error.
+
+Measured on roamer, a device's link held to a rate by Linux's `tc`,
+four 12-minute passes in the tab, the sound through a model of the
+player, which holds 150 ms:
+
+| Link | Receiver | Before | Now |
+| --- | --- | --- | --- |
+| 0.5 MB/s | first | no sound nor spectrum for the 120 s measured, first image after 46 s | thumbnails in 0.8 s, the image in 45 s, the reserve 48 ms at least, 59 without images |
+| 0.5 MB/s | second | no image, the sound cut once | the same times, 35 ms, 57 without images |
+| 1 MB/s | first | no sound nor spectrum for 120 s, first image after 24 s | thumbnails in 0.4 s, the image in 22 s, 20 ms |
+| 1 MB/s | second | no image, the sound cut once | the same times, 50 ms |
+
+No frame of the sound was lost now, and the player never ran dry. The
+same with a round trip of 50 ms more at 0.5 MB/s: the image in 47 s, 56 ms.
+A real phone on Wi-Fi was not measured.
+
+The interface (`web/imagefiles.js`, `ImageFiles`) takes them this way,
+from an image that has a thumbnail:
+
+- **What it takes**: the thumbnails that the gallery lacks, the newest
+  first, then the image shown large alone, in its view, its lines while
+  Borders is on, and its composite for the map while the map shows; two
+  files at once, one large at most, each once. Until its file comes, the
+  large view says "Asking for the image…", as before.
+- **What ends it**: the tab closed or another shown, another pass or view
+  chosen, another receiver shown, or the connection lost ends the download
+  at once. A file that did not come is asked for again after 10 s.
+- **The mesh** comes alone through the stream.
+- **Other images**: a small one, without a thumbnail, such as Robot 36's,
+  and every image from an engine older than these files, come through
+  the stream as before.
+- **The tests**: `tests/test_imagefiles.py`, in Node;
+  `tests/test_browser.py`, a pass's files, the tab closed and another view
+  chosen meanwhile, and an engine that gives no thumbnail.
 
 ### Meteor-M's done when
 

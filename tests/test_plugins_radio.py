@@ -146,8 +146,14 @@ class PluginRadioTest(unittest.IsolatedAsyncioTestCase):
         waiting(follower)
         self.radio.configure_plugin({"id": "probe", "run": True})
         self.radio.configure_plugin({"results": ["probe"]}, follower)
-        # Unread for many intervals, the waiting results merge into one, the first's reset kept.
-        await asyncio.sleep(INTERVAL_S * 30)
+
+        async def sent_again(times: int) -> None:
+            """Wait until results with new messages went to the follower ``times`` times."""
+            for _ in range(times):
+                sequence = self.radio._plugins._followers[follower]["probe"][1]
+                await eventually(lambda: self.radio._plugins._followers[follower]["probe"][1] > sequence)
+        # Unread each time, the waiting results merge into one, the first's reset kept.
+        await sent_again(10)
         results = of_type(waiting(follower), "plugin_results")
         self.assertEqual(len(results), 1)
         self.assertTrue(results[0]["reset"])
@@ -155,7 +161,7 @@ class PluginRadioTest(unittest.IsolatedAsyncioTestCase):
         self.assertGreater(len(sequences), 8)
         self.assertEqual(sequences, list(range(sequences[0], sequences[0] + len(sequences))))
         # A stop that waits behind them wins: the client hears the reset.
-        await asyncio.sleep(INTERVAL_S * 3)
+        await sent_again(1)
         self.radio.configure_plugin({"id": "probe", "run": False})
         [stopped] = of_type(waiting(follower), "plugin_results")
         self.assertEqual((stopped["reset"], stopped["entities"], stopped["messages"]), (True, [], []))
@@ -233,11 +239,16 @@ class PluginRadioTest(unittest.IsolatedAsyncioTestCase):
         self.radio.configure_plugin({"id": "probe", "run": True})
         self.radio.configure_plugin({"results": ["probe"]}, follower)
         await results_where(follower, lambda message: bool(message["messages"]))
+        stopped = self.radio._plugins._runs["probe"]
         self.radio.configure_plugin({"id": "probe", "run": False})
         await results_where(follower, lambda message: message == {
             "type": "plugin_results", "id": "probe", "reset": True, "entities": [], "messages": []})
+        self.assertTrue(stopped.join(5.0))      # one still decoding its block refuses the start
         self.radio.configure_plugin({"id": "probe", "run": True})
-        message = await results_where(follower, lambda message: message["reset"] and message["messages"])
+        message = await results_where(follower, lambda message: True)
+        self.assertTrue(message["reset"])
+        if not message["messages"]:     # it may go out before the new run's first block is decoded
+            message = await results_where(follower, lambda message: bool(message["messages"]))
         self.assertEqual(message["messages"][0]["fields"], {"block": 1})
 
     async def test_settings_change_while_it_runs(self):
@@ -1472,6 +1483,8 @@ class ImageTest(RecordingCase):
         self.assertEqual((sent["view"], base64.b64decode(sent["data"])), ("", data))
         for changes, refusal in (({"id": "probe_imaging", "image": 1, "view": "ch1"},
                                   "^that image of Imaging probe has no such view$"),
+                                 ({"id": "probe_imaging", "image": 1, "view": "mesh"},
+                                  "^that image of Imaging probe has no such view$"),
                                  ({"id": "probe_imaging", "save": 1, "view": "ch1"},
                                   "^a view is named by its name, for an image asked for$"),
                                  ({"id": "probe_imaging", "image": 1, "view": 1},
@@ -1534,6 +1547,18 @@ class ImageTest(RecordingCase):
         radio.configure_plugin({"id": "probe_imaging", "image": image["number"]}, follower)
         first = await self.message_of(follower, "plugin_image")
         self.assertEqual(first["mesh"], probe_plugins.MESH)
+        # Or alone, for an interface that takes the file over HTTP, part by part.
+        radio.configure_plugin({"id": "probe_imaging", "image": image["number"], "view": "mesh"}, follower)
+        alone = await self.message_of(follower, "plugin_image")
+        self.assertEqual(alone, {"type": "plugin_image", "id": "probe_imaging", "number": image["number"],
+                                 "view": "mesh", "mesh": probe_plugins.MESH})
+        part = await engine.plugin_image(radio.id, "probe_imaging", image["number"], "image", 0, 8)
+        self.assertEqual(part, (image["bytes"], image["started_s"], base64.b64decode(first["data"])[:8]))
+        for where in ((radio.id + 1, "probe_imaging", image["number"], "image"), (radio.id, "probe", 1, "image"),
+                      (radio.id, "nothing", 1, "image"), (radio.id, "probe_imaging", 1000, "image"),
+                      (radio.id, "probe_imaging", image["number"], "ch1")):
+            with self.subTest(where=where):
+                self.assertIsNone(await engine.plugin_image(*where, 0, 8))
         width, rows = probe_plugins.IMAGE_WIDTH, probe_plugins.IMAGE_ROWS
         self.assertEqual(png_pixels(data, colour=0), (width, rows, bytes([255]) * width + bytes(width * (rows - 1))))
         radio.configure_plugin({"id": "probe_imaging", "save": image["number"]}, follower)
