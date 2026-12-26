@@ -4572,8 +4572,10 @@ class BrowserTest(unittest.TestCase):
                             "(pick) => { pick.textContent = 'A satellite under a long name'; }")
                         for width in (phone.viewport_size["width"], 375):
                             phone.set_viewport_size({"width": width, "height": phone.viewport_size["height"]})
-                            self.assertLessEqual(body.locator("table.sat-table").evaluate("(table) => table.scrollWidth"),
-                                                 width)
+                            # The pane takes the new width a frame after the window.
+                            table = body.locator("table.sat-table")
+                            self.until(phone, lambda table=table, width=width: table.evaluate(
+                                "(table) => table.scrollWidth") <= width)
                             for shown in (downlink, *body.locator("tr.sat-under .sat-follow").all()):
                                 box = shown.bounding_box()
                                 self.assertLessEqual(box["x"] + box["width"], width)
