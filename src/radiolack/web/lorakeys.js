@@ -3,6 +3,8 @@
 // ever sends, and the form that adds or replaces one, on the computer that
 // runs Radiolack alone. A key typed leaves the page's form with the message
 // that carries it, once kept, and as soon as the form or the settings close.
+// While the engine has not answered, the form stays open, and says so when
+// the connection was lost meanwhile.
 
 /** @typedef {import('./stream.js').LoraKeys} LoraKeys */
 /** @typedef {import('./stream.js').LoraKey} LoraKey */
@@ -46,6 +48,8 @@ export const KINDS = {
 const FIRST_KIND = 'meshtastic';
 export const ONCE_SAVED = 'Once saved, a key is never shown again.';
 export const ELSEWHERE = 'Keys are added and removed on the computer that runs Radiolack.';
+export const UNANSWERED = 'No answer: the connection was lost. Press Save again.';
+export const FORGOTTEN = 'The connection was lost before the latest key was answered: type it again.';
 
 /** @param {string} kind  a key's kind, as the list says it */
 export function kindName(kind) {
@@ -118,6 +122,20 @@ function field(id, label, hint, type) {
   return { row, input };
 }
 
+/**
+ * What Save sent: the key's name, and whether no key had it then.
+ * @typedef {{name: string, fresh: boolean}} Asked
+ */
+
+/**
+ * The form open: the key that it replaces, by its id and name, or null for
+ * a new one, its kind, its fields by their key, what Save sent until the
+ * engine answers, and what it sent before the connection was lost, until
+ * the next one gives the keys.
+ * @typedef {{replaced: {id: number, name: string} | null, kind: string, inputs: Map<string, HTMLInputElement>,
+ *   sent: Asked | null, unanswered: Asked | null}} Form
+ */
+
 /** The Keys part, one element kept across the settings' draws, so that what is typed stays. */
 export class KeysPart {
   /** @type {(change: Record<string, unknown>) => boolean} */
@@ -126,12 +144,9 @@ export class KeysPart {
   #state = { keys: [], limit: 0 };
   /** @type {boolean} */
   #remote = false;
-  /**
-   * The form open: the id of the key that it replaces, or null for a new
-   * one, its kind, its fields by their key, and the name that Save sent,
-   * until the engine answers.
-   * @type {{replaced: number | null, kind: string, inputs: Map<string, HTMLInputElement>, sent: string | null} | null}
-   */
+  /** @type {boolean} */
+  #heard = false;       // whether this connection gave the keys: their ids may be others once Radiolack starts again
+  /** @type {Form | null} */
   #form = null;
   /** @type {number | null} */
   #removing = null;     // the key whose Remove was pressed once
@@ -170,21 +185,25 @@ export class KeysPart {
 
   /** @param {LoraKeys} state  the engine's keys, by name and kind */
   setState(state) {
+    const again = !this.#heard;
+    this.#heard = true;
     this.#state = state;
     const form = this.#form;
-    if (form && form.sent !== null && state.keys.some((one) => one.name === form.sent)) {
+    if (form && this.#saved(form, again)) {
       this.#closeForm(true);
       return;
     }
-    if (form && form.replaced !== null && !state.keys.some((one) => one.id === form.replaced)) {
-      this.#closeForm(false);
-      this.#say('That key was removed.');
-      return;
+    if (form?.replaced) {
+      const { id, name } = form.replaced;
+      const key = state.keys.find((one) => (again ? one.name === name : one.id === id));
+      if (!key) {
+        this.#closeForm(false);
+        this.#say('That key was removed.');
+        return;
+      }
+      form.replaced = { id: key.id, name: key.name };
     }
-    if (form && form.sent !== null) {     // the stream came back without it
-      form.sent = null;
-      this.#say('Not saved: press Save again.');
-    }
+    if (form && again) form.unanswered = null;
     const focused = this.#list.contains(document.activeElement);
     this.#removing = null;
     this.#drawList();
@@ -193,16 +212,41 @@ export class KeysPart {
     if (focused) this.#foot.querySelector('button')?.focus();
   }
 
+  /**
+   * Whether the keys just received hold what the form sent. On the
+   * connection that carried it, they answer it. On the next one, a name
+   * that no key had shows that it was kept; a key replaced under its own
+   * name shows nothing.
+   * @param {Form} form
+   * @param {boolean} again  whether the connection is a new one
+   */
+  #saved({ replaced, sent, unanswered }, again) {
+    const asked = again ? unanswered : sent;
+    return !!asked && this.#state.keys.some((one) => one.name === asked.name
+      && (asked.fresh || (!again && one.id === replaced?.id)));
+  }
+
+  /** The connection was lost: what was sent may not have arrived, and the form keeps what was typed. */
+  lost() {
+    this.#heard = false;
+    if (!this.#form?.sent) return;
+    this.#form.unanswered = this.#form.sent;
+    this.#form.sent = null;
+    this.#say(UNANSWERED);
+  }
+
   /** @param {string} message  why the engine refused the latest change */
   refused(message) {
     if (this.#form) this.#form.sent = null;
     this.#say(`Refused: ${message}`);
   }
 
-  /** The settings close: what was typed is forgotten. */
+  /** The settings close: what was typed is forgotten, which the part says next if Save had no answer. */
   close() {
     this.#removing = null;
+    const forgotten = this.#form ? this.#form.unanswered : this.#status.textContent === FORGOTTEN;
     this.#closeForm(false);
+    if (forgotten) this.#say(FORGOTTEN);
   }
 
   #draw() {
@@ -287,7 +331,8 @@ export class KeysPart {
       }
     }
     form.append(...rows, ...(note ? [el('p', 'note', note)] : []), el('p', 'note', ONCE_SAVED), acts);
-    this.#form = { replaced: replaced?.id ?? null, kind, inputs, sent: null };
+    this.#form = { replaced: replaced && { id: replaced.id, name: replaced.name }, kind, inputs, sent: null,
+      unanswered: null };
     this.#foot.replaceChildren(form);
     (replaced ? /** @type {HTMLInputElement} */ (inputs.get(KINDS[kind].fields[1].key)) : name).focus();
   }
@@ -330,16 +375,18 @@ export class KeysPart {
     const form = this.#form;
     if (!form || form.sent !== null) return;
     const typed = Object.fromEntries([...form.inputs].map(([key, input]) => [key, input.value]));
-    const checked = keyChange(form.kind, typed, form.replaced);
+    const checked = keyChange(form.kind, typed, form.replaced?.id ?? null);
     if ('error' in checked) {
       this.#say(checked.error);
       return;
     }
-    if (!this.#send(checked.change)) {
+    if (!this.#heard || !this.#send(checked.change)) {
       this.#say('Not saved: Radiolack does not answer.');
       return;
     }
-    form.sent = typed.name.trim();
+    const name = typed.name.trim();
+    form.sent = { name, fresh: !this.#state.keys.some((one) => one.name === name) };
+    form.unanswered = null;
     this.#say('Saving…');
   }
 
@@ -352,6 +399,6 @@ export class KeysPart {
       /** @type {HTMLElement | null} */ (this.#list.querySelector(`[data-remove="${key.id}"]`))?.focus();
       return;
     }
-    if (!this.#send({ remove: key.id })) this.#say('Not removed: Radiolack does not answer.');
+    if (!this.#heard || !this.#send({ remove: key.id })) this.#say('Not removed: Radiolack does not answer.');
   }
 }

@@ -5549,6 +5549,93 @@ class BrowserTest(unittest.TestCase):
             server.stop()       # before the next browser's, as above
 
     @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
+    def test_a_key_that_got_no_answer_stays_in_its_form(self):
+        # The connection lost between Save and the engine's answer (plugins.md, LoRa's keys): a key replaced under its
+        # own name, whose message never arrived, stays typed, and Save sends it again; a new one that arrived closes
+        # the form once the connection is back. Closing the settings still forgets what was typed.
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
+        first, second = (base64.b64encode(bytes(range(start, start + 16))).decode() for start in (0x41, 0x61))
+        for browser in BROWSERS:
+            server = LocalServer(source=RtlSdrSource("lora-mesh", program=FAKE_RTL_TCP, centre_hz=434_100_000,
+                                                     sample_rate_hz=1_024_000))
+            server.start()
+            self.addCleanup(server.stop)
+            server.start_plugin("lora")
+            cut: list[bool] = []        # whether the next key's message reaches the engine before the connection goes
+
+            def route(socket, cut=cut) -> None:
+                engine = socket.connect_to_server()
+
+                def sent(message) -> None:
+                    lost = isinstance(message, str) and '"lora_keys"' in message and bool(cut)
+                    if not lost or cut[0]:
+                        engine.send(message)
+                    if lost:
+                        cut.clear()
+                        socket.close(code=1012)
+
+                socket.on_message(sent)
+
+            def held(server=server) -> list[str]:
+                assert server._engine is not None
+                return [bytes.fromhex(key["key"]).decode() for key in server._engine._lora_keys.stored()]
+
+            with self.subTest(browser=browser):
+                context = self.browsers[browser].new_context()
+                self.addCleanup(context.close)
+                errors: list[str] = []
+                page = self.watched_page(context, browser, errors)
+                page.route_web_socket(re.compile(r"/stream$"), route)
+                page.goto(server.url)
+                page.keyboard.press("Escape")       # the Receivers menu
+                page.locator("#plugin-chips .plugin-chip", has_text="LoRa").click()
+                page.get_by_role("button", name="LoRa's settings").click()
+                keys = page.locator("#pane-settings fieldset.lora-keys")
+                name, key = keys.get_by_label("Channel name"), keys.get_by_label("Key", exact=True)
+                save, said = keys.get_by_role("button", name="Save"), keys.get_by_role("status")
+                keys.get_by_role("button", name="Add a key\u2026").click()
+                name.fill("Boats")
+                key.fill(first)
+                cut.append(True)
+                save.click()        # it arrives, its answer does not: a name that no key had tells
+                expect(keys.locator(".key > div")).to_have_text(["BoatsMeshtastic channel"], timeout=20_000)
+                expect(key).to_have_count(0)
+                expect(said).to_be_hidden()
+                self.assertEqual(held(), ["ABCDEFGHIJKLMNOP"])
+                keys.get_by_role("button", name="Replace Boats").click()
+                key.fill(second)
+                cut.append(False)
+                save.click()
+                expect(said).to_have_text("No answer: the connection was lost. Press Save again.")
+                # Back: the form is as it was.
+                expect(page.locator("#status")).to_contain_text("1.024 MS/s", timeout=20_000)
+                expect(key).to_have_value(second)
+                expect(said).to_have_text("No answer: the connection was lost. Press Save again.")
+                self.assertEqual(held(), ["ABCDEFGHIJKLMNOP"])
+                save.click()
+                expect(key).to_have_count(0)
+                expect(said).to_be_hidden()
+                self.assertEqual(held(), ["abcdefghijklmnop"])
+                keys.get_by_role("button", name="Replace Boats").click()
+                key.fill(first)
+                cut.append(False)
+                save.click()
+                expect(said).to_contain_text("No answer")
+                page.get_by_role("button", name="LoRa's settings").click()
+                expect(page.locator("#pane-settings")).to_be_hidden()
+                expect(page.locator("#status")).to_contain_text("1.024 MS/s", timeout=20_000)
+                page.get_by_role("button", name="LoRa's settings").click()
+                expect(said).to_have_text("The connection was lost before the latest key was answered: type it again.")
+                keys.get_by_role("button", name="Replace Boats").click()
+                expect(key).to_have_value("")
+                expect(said).to_be_hidden()
+                for typed in (first, second):
+                    self.assertNotIn(typed, page.content())
+                self.assertEqual(errors, [])
+                context.close()
+            server.stop()       # before the next browser's, as above
+
+    @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
     def test_a_lorawan_device_reads_once_its_session_keys_are_typed(self):
         # LoRa's third format (plugins.md, Where LoRa stands, pull request 8a): unticked at first, then the devices by
         # their address, encrypted; one's session keys typed in the same form bring its name and its content.

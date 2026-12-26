@@ -841,6 +841,7 @@ const stream = new EngineStream({
     if (state === 'open') firstSearchAsked = false;     // asked again if the engine has still not searched
     if (state === 'open') { voiceControls.setDefaults(stream.voice); transmitSettings.setVoice(stream.voice); }
     if (state !== 'open') voiceCapture.stop();
+    if (state !== 'open') pane.connectionLost();
     if (state !== 'open') rtlListed = null;     // the engine may be another once the stream opens again
     if (state !== 'open') {
       radios = null;          // sent again once the stream opens, showing the first radio

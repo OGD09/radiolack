@@ -1699,8 +1699,9 @@ the history under the tag `v0.1.0`.
   satellite is seen, cut at the antimeridian, for the map) and
   `lorakeys.js` (the settings' Keys part, LoRa's: the keys by name and
   kind, the form that adds or replaces one, which forgets what was typed
-  as it closes, Remove's second press, and the names alone on a paired
-  device) and
+  as it closes and stays open while what Save sent has no answer, a
+  connection lost included, Remove's second press, and the names alone on
+  a paired device) and
   `satelliteform.js` (the satellites' settings: the satellites listed,
   the form that adds or changes one, its checks the engine's, Remove's
   second press, the elements' file, CelesTrak's option and the
