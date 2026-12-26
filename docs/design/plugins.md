@@ -198,6 +198,12 @@ now tells each decoder how much it missed, with each block:
   VFO is in a mode that it does not decode. And the samples that a
   channel's filter held when it is made again, for a new rate or centre
   frequency, one at least.
+- **Channels that come and go** beside a channel cost it nothing: its
+  filter goes on in the next ones', in phase (LoRa's audit, 2026-12-25). It
+  is made again, and the loss told, only where the filters, each on a
+  transform of its own for want of a common measure of their rates, come to
+  share one. A channel that leaves and comes back starts in a new filter,
+  and is told what it missed.
 - **What does not**: the VFO that moves, or changes mode, whose samples
   follow (`Block.frequency_hz` and `mode` tell it); and what nobody tells
   Radiolack: a receiver that loses samples without a word, a computer
@@ -1309,6 +1315,13 @@ Pull request 7a, the computer's half of 7 ([Interface](#interface)):
 - **The chips** after the receiver's, a green dot or the holder's amber
   lock, whose card says what the reservation holds, with Show and
   Release; a refused gesture, the interface's or the engine's, pulses it.
+- **A press holds what it lands on** (`#startPress`, 2026-12-25): a
+  button drawn again between a press and its release loses its click, so
+  that Decode's lines, the tabs, the head, the results, the settings, the
+  chips, the handle and the cards wait for the press's end, 3 s at most
+  (`PRESS_HOLD_MS`), then are drawn again. The click acts by what its
+  button showed, and does nothing once another tab, or another
+  receiver, took its place.
 - Departures, on the owner's choice (2026-12-04): the pane shows the
   plugins of the receiver shown only, where the design gave a tab to each
   plugin whichever receiver runs it, as the protocol's plugin message,
@@ -8533,7 +8546,10 @@ the formats:
   channels' receivers from the previous one, with the frames under way:
   the free channel alone starts again for another spreading factor, and
   the channels where LoRaWAN seeks inverted chirps when it is ticked or
-  unticked.
+  unticked. The core made every channel's filter again too when the list of
+  channels changed, which cut a frame without a CRC, a network's answer for
+  instance, on a channel that had not changed; that filter now goes on
+  (`core._Channels`).
 - **What the formats' lines show**. A Meshtastic text shows as sent
   (LORA-04): only control characters, line separators and the marks that
   turn the reading order become spaces, where an emoji newer than Python's

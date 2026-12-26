@@ -1394,6 +1394,7 @@ class _Channel:
         taps = lowpass(channel.width_hz / 2, transition_hz, rate_hz, CHANNEL_ATTENUATION_DB)
         self.filter = FftFilter(taps, rate_hz, up=up, down=down)
         self.rate_hz = self.filter.output_rate_hz
+        self.joined_s = 0.0         # the samples that waited in the filters it joined, which it filters too
         self.follow(0.0)
 
     @property
@@ -1412,15 +1413,26 @@ class _Channel:
 class _Channels:
     """A "channels" plugin's filters, one a channel, sharing one transform
     of the receiver's samples, made again when the channels, or the
-    receiver's centre or rate, change."""
+    receiver's centre or rate, change: a channel that ``before``, those
+    until then, had too goes on in its own filter, nothing of it missed."""
 
-    def __init__(self, channels: Sequence[ChannelInput], centre_hz: float, rate_hz: float, rate_scale: float) -> None:
+    def __init__(self, channels: Sequence[ChannelInput], centre_hz: float, rate_hz: float, rate_scale: float,
+                 before: _Channels | None = None) -> None:
         self.key = (tuple(channels), centre_hz, rate_hz, rate_scale)
-        self.channels = [_Channel(channel, centre_hz, rate_hz, rate_scale) for channel in channels]
+        running = {} if before is None else {each.key: each for each in before.channels}
+        self.channels = [running.get((channel, centre_hz, rate_hz, rate_scale))
+                         or _Channel(channel, centre_hz, rate_hz, rate_scale) for channel in channels]
         filters = [each.filter for each in self.channels]
         # Rates without a common measure would share a transform of many samples: each filter then runs its own.
         shared = math.lcm(*(each.down for each in filters)) <= MAX_SHARED_DOWN
+        if shared and not FilterBank.together(filters):
+            # They ran apart, and each holds samples of its own: made again, which ``_Missed`` tells.
+            self.channels = [_Channel(channel, centre_hz, rate_hz, rate_scale) for channel in channels]
+            filters = [each.filter for each in self.channels]
         self._banks = [FilterBank(filters)] if shared else [FilterBank([each]) for each in filters]
+        for each in self.channels:
+            if each.key not in running:
+                each.joined_s = each.held_s
 
     def process(self, samples: np.ndarray) -> list[np.ndarray]:
         """Each channel's samples, in the channels' order."""
@@ -1589,10 +1601,14 @@ class _Missed:
     @staticmethod
     def _reached(one: _Input, made: _Channel | None) -> _Input:
         """The block reaches an input through the filter ``made``: one made
-        again starts from silence, without the samples that the previous one
-        held, one missing at least."""
+        again starts without the samples that the previous one held, one
+        missing at least, but with those that waited in the filters it
+        joined."""
         if one.made is not None and one.made is not made:
-            one.missed_s += max(one.made.held_s, 1 / one.made.filter.rate_hz)
+            least_s = 1 / one.made.filter.rate_hz
+            one.missed_s += max(one.made.held_s, least_s)
+            if made is not None:
+                one.missed_s = max(one.missed_s - made.joined_s, least_s)
         one.made, one.reached = made, True
         return one
 
@@ -1994,7 +2010,7 @@ class PluginRun:
                         self._set_state("waiting", channels_wait(plugin, wanted_all, rate_hz))
                         continue
                     if filters is None or filters.key != (tuple(within), frequency_hz, rate_hz, queued.rate_scale):
-                        filters = _Channels(within, frequency_hz, rate_hz, queued.rate_scale)
+                        filters = _Channels(within, frequency_hz, rate_hz, queued.rate_scale, filters)
                     for made, one in zip(filters.channels, within):
                         made.follow(self._shift(one.frequency_hz))
                     pieces = [(piece, made.rate_hz, one.frequency_hz, one, made)
