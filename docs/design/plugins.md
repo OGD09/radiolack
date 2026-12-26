@@ -1309,6 +1309,13 @@ Pull request 7a, the computer's half of 7 ([Interface](#interface)):
 - **The chips** after the receiver's, a green dot or the holder's amber
   lock, whose card says what the reservation holds, with Show and
   Release; a refused gesture, the interface's or the engine's, pulses it.
+- **A press holds what it lands on** (`#startPress`, 2026-12-25): a
+  button drawn again between a press and its release loses its click, so
+  that Decode's lines, the tabs, the head, the results, the settings, the
+  chips, the handle and the cards wait for the press's end, 3 s at most
+  (`PRESS_HOLD_MS`), then are drawn again. The click acts by what its
+  button showed, and does nothing once another tab, or another
+  receiver, took its place.
 - Departures, on the owner's choice (2026-12-04): the pane shows the
   plugins of the receiver shown only, where the design gave a tab to each
   plugin whichever receiver runs it, as the protocol's plugin message,
@@ -6832,7 +6839,24 @@ No frame of the sound was lost now, and the player never ran dry. The
 same with a round trip of 50 ms more at 0.5 MB/s: the image in 47 s, 56 ms.
 A real phone on Wi-Fi was not measured.
 
-The interface takes the files this way in a pull request of its own.
+The interface (`web/imagefiles.js`, `ImageFiles`) takes them this way,
+from an image that has a thumbnail:
+
+- **What it takes**: the thumbnails that the gallery lacks, the newest
+  first, then the image shown large alone, in its view, its lines while
+  Borders is on, and its composite for the map while the map shows; two
+  files at once, one large at most, each once. Until its file comes, the
+  large view says "Asking for the image…", as before.
+- **What ends it**: the tab closed or another shown, another pass or view
+  chosen, another receiver shown, or the connection lost ends the download
+  at once. A file that did not come is asked for again after 10 s.
+- **The mesh** comes alone through the stream.
+- **Other images**: a small one, without a thumbnail, such as Robot 36's,
+  and every image from an engine older than these files, come through
+  the stream as before.
+- **The tests**: `tests/test_imagefiles.py`, in Node;
+  `tests/test_browser.py`, a pass's files, the tab closed and another view
+  chosen meanwhile, and an engine that gives no thumbnail.
 
 ### Meteor-M's done when
 

@@ -430,6 +430,9 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @property {string[]} views
  * @property {number[]} viewsBytes
  * @property {number} overlayBytes  its overlay's PNG file's size, the view `overlay`, 0 without one
+ * @property {number} thumbnailBytes  its thumbnail's, the view `thumbnail`: the engine then gives its files by HTTP
+ *   (imagefiles.js), 0 for a small image, or from an engine older than them
+ * @property {boolean} placed  whether it has a mesh, which the view `mesh` gives alone; false from an older engine
  */
 
 /**
@@ -479,12 +482,13 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
 /**
  * One of a plugin's images, its PNG file, which this interface asked for
  * (the `plugin_image` message), and the view asked for, or null for its
- * first, with its mesh, where an image placed on the Earth lies, or null.
+ * first, with its mesh, where an image placed on the Earth lies, or null;
+ * for the view `mesh`, its mesh alone, without a file.
  * @typedef {object} PluginImageFile
  * @property {string} id
  * @property {number} number
  * @property {string | null} view
- * @property {Uint8Array<ArrayBuffer>} png
+ * @property {Uint8Array<ArrayBuffer> | null} png
  * @property {ImageMesh | null} mesh
  */
 
@@ -2198,8 +2202,12 @@ export function decodePluginResults(message) {
       // Its overlay, which an engine older than it (2026-12-20) does not send: none.
       const overlayBytes = i.overlay_bytes ?? 0;
       if (!isCount(overlayBytes)) return null;
+      // Its thumbnail and whether it has a mesh, which an engine older than them (2026-12-25) does not send: neither.
+      const thumbnailBytes = i.thumbnail_bytes ?? 0;
+      if (!isCount(thumbnailBytes)) return null;
       images.push({ number: i.number, startedS: i.started_s, label: i.label, width: i.width, height: i.height,
-        fields: i.fields, bytes: i.bytes, saved: i.saved, views, viewsBytes, overlayBytes });
+        fields: i.fields, bytes: i.bytes, saved: i.saved, views, viewsBytes, overlayBytes,
+        thumbnailBytes, placed: i.mesh === true });
     }
   }
   const d = m.dropped;
@@ -2214,6 +2222,8 @@ const isCount = (n) => Number.isSafeInteger(n) && /** @type {number} */ (n) >= 0
 const VIEW_NAME = /^[a-z][a-z0-9]{0,15}$/;
 /** The name under which an image's overlay is asked for, no view's (plugins/core.py's OVERLAY_VIEW). */
 export const OVERLAY_VIEW = 'overlay';
+/** The name under which an image's mesh is asked for alone (plugins/core.py's MESH_VIEW). */
+export const MESH_VIEW = 'mesh';
 
 /**
  * Bytes from base64, or null when it is not base64.
@@ -2260,21 +2270,22 @@ export function decodePluginLive(message) {
 const PNG_SIGNATURE = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
 
 /**
- * Decode one of a plugin's images, or null when a field is missing or
- * malformed, or its bytes are no PNG file.
+ * Decode one of a plugin's images, or its mesh alone, or null when a
+ * field is missing or malformed, or its bytes are no PNG file.
  * @param {any} message  a parsed JSON message of type "plugin_image"
  * @returns {PluginImageFile | null}
  */
 export function decodePluginImage(message) {
   const m = message;
-  if (typeof m.id !== 'string' || !isCount(m.number) || m.number < 1 || typeof m.data !== 'string') return null;
+  if (typeof m.id !== 'string' || !isCount(m.number) || m.number < 1) return null;
   const view = m.view ?? null;
   if (view !== null && (typeof view !== 'string' || (view !== '' && !VIEW_NAME.test(view)))) return null;
-  const png = fromBase64(m.data);
-  if (!png || !PNG_SIGNATURE.every((byte, n) => png[n] === byte)) return null;
+  const alone = view === MESH_VIEW && m.data === undefined;
+  const png = typeof m.data === 'string' ? fromBase64(m.data) : null;
+  if (!alone && (!png || !PNG_SIGNATURE.every((byte, n) => png[n] === byte))) return null;
   // Its mesh, which an engine older than it (2026-12-20) does not send: none.
   const mesh = m.mesh === undefined ? null : decodeMesh(m.mesh);
-  if (mesh === undefined) return null;
+  if (mesh === undefined || (alone && !mesh)) return null;
   return { id: m.id, number: m.number, view, png, mesh };
 }
 

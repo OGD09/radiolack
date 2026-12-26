@@ -66,7 +66,7 @@ import { MapView } from './mapview.js';
 import { mapBackgroundOf } from './stream.js';
 import { DIMMING, trackSeconds } from './mapsettings.js';
 import { DEFAULT_UNITS } from './units.js';
-import { NO_FOLLOW, NO_SCHEDULE, OVERLAY_VIEW } from './stream.js';
+import { MESH_VIEW, NO_FOLLOW, NO_SCHEDULE, OVERLAY_VIEW } from './stream.js';
 import {
   autoCommand, autoOf, bannerText, noticeText, noticedPass, passCard, passCommand, passKind, scheduledPass,
   unfollowedText, upText,
@@ -83,7 +83,8 @@ import { PassTimeline, SkyPlot, groundTrack, passId, seenCircle, selectedSatelli
 import { hasPages, hasSlides } from './drmstate.js';
 import { DRM_TAB, back, columnCount, follow as followLink, serviceName } from './journaline.js';
 import { MIME, drmViews, slideName } from './slideshow.js';
-import { ASK_AGAIN_MS, ImagesView, keepChosen, receive, toAsk } from './imagesview.js';
+import { FIRST_VIEW, ImageFiles, THUMBNAIL_VIEW, byHttp, wantedFiles } from './imagefiles.js';
+import { ASK_AGAIN_MS, ImagesView, keepChosen, receive, shownImage, toAsk } from './imagesview.js';
 import { LINES_SETTING, PASSES_PLUGINS, activity, passView, shownPass } from './meteortab.js';
 
 /** @typedef {import('./mapview.js').MapBackground} MapBackground */
@@ -295,7 +296,9 @@ export class PluginsPane {
   #recordings = null;       // the recordings folder's, which this computer's interface asks for as Decode shows
   /** @type {string | null} */
   #pending = null;          // a plugin started or shown from here, whose tab opens once it runs
-  #pressTimer = 0;          // while a press on Decode's list or the results lasts, until its click: they wait
+  #pressTimer = 0;          // while a press on what the pane draws again lasts, until its click: its draws wait
+  /** @type {{tab: string | null, radio: number | null}} */
+  #pressOn = { tab: null, radio: null };    // the tab and receiver shown as it began
   #folded = ONE_VIEW.matches;   // on one view, the results come only when this interface asks for them
   #full = false;
   #widthPx = 0;             // 0: the default share of the window
@@ -403,12 +406,20 @@ export class PluginsPane {
   #live = new Map();        // what each plugin that gives images shows, the image being received among it
   /** @type {Map<string, Map<number, string>>} */
   #pngs = new Map();        // each plugin's images' PNG files held, as object URLs, by number
+  /** @type {Map<string, Map<number, string>>} */
+  #thumbnails = new Map();  // their thumbnails, likewise
+  /** @type {ImageFiles} */
+  #files = new ImageFiles((file, png) => {      // the files on their way by HTTP
+    if (file.radio !== this.#shownRadio()) return;
+    this.#holdImage(file.plugin, file.number, file.view === FIRST_VIEW ? '' : file.view, png);
+    if (file.plugin === this.#tab) this.#drawBody();
+  });
   /** @type {Map<string, Map<number, import('./stream.js').ImageMesh>>} */
-  #meshes = new Map();      // each plugin's images' meshes, which came with their first view, by number
+  #meshes = new Map();      // each plugin's images' meshes, by number
   /** @type {'image' | 'map'} */
   #passShows = 'image';     // Image | Map in Meteor-M's tab, while the map is not beside the image
   /** @type {Map<string, Map<number, number>>} */
-  #asked = new Map();       // the PNG files asked for, by plugin and number, with when
+  #asked = new Map();       // the PNG files asked for through the stream, by plugin and number, with when
   /** @type {Map<string, number | null>} */
   #chosen = new Map();      // the image chosen in each plugin's gallery, by number
   /** @type {Map<string, string | null>} */
@@ -416,7 +427,7 @@ export class PluginsPane {
   /** @type {Map<string, Map<string, string>>} */
   #viewPngs = new Map();    // the other views' PNG files of each plugin's pass shown, by "number:view"
   /** @type {Map<string, {key: string, at: number}>} */
-  #viewAsked = new Map();   // the view asked for last, by plugin, with when
+  #viewAsked = new Map();   // the view, or the mesh, asked for last through the stream, by plugin, with when
   /** @type {Map<string, boolean>} */
   #borders = new Map();     // Borders pressed in each plugin's tab, else as its setting Coastlines and borders says
   /** @type {'gallery' | 'journal'} */
@@ -450,15 +461,31 @@ export class PluginsPane {
     for (const tab of this.#decodeTabs) {
       tab.addEventListener('click', () => this.#showDecodeTab(tab.dataset.decodeTab ?? ''));
     }
-    // A button drawn again under a press loses it: Firefox and WebKit then send no click. Decode's lines, and the
-    // results' tables and journal, drawn again whole as results come every second, wait for the press's click,
-    // which the window sees first, its cancel, the turn after its release, which brings its click first, or
-    // PRESS_HOLD_MS.
-    this.#list.addEventListener('pointerdown', () => this.#startPress());
+    // A button drawn again under a press loses it: the browser then sends no click. Whatever the pane draws again
+    // as results and states come, its map aside, waits for the press's click, which the window sees first, its
+    // cancel, the turn after its release, which brings its click first, or PRESS_HOLD_MS.
+    for (const part of [this.#list, this.#tabs, this.#head, this.#panel, this.#handle, this.#chips, this.#card]) {
+      part.addEventListener('pointerdown', () => this.#startPress());
+    }
     this.#body.addEventListener('pointerdown', (event) => {
-      if (/** @type {Element} */ (event.target).closest('table.results, ol.journal')) this.#startPress();
+      if (/** @type {Element} */ (event.target).closest('table.results, ol.journal, button, a, input, select')) {
+        this.#startPress();
+      }
     });
-    for (const type of ['click', 'pointercancel']) window.addEventListener(type, () => this.#endPress(), true);
+    window.addEventListener('click', (event) => {
+      // Another receiver, or in the pane another tab, took the place of the one shown as the press began, whose
+      // controls it held: it would act on what it did not show.
+      const target = /** @type {Node} */ (event.target);
+      const tabParts = [this.#head, this.#body, this.#panel];
+      const gone = this.#pressOn.radio !== this.#shownRadio() ? [...tabParts, this.#list, this.#tabs, this.#chips]
+        : this.#pressOn.tab !== this.#tab ? tabParts : [];
+      if (this.#pressTimer && gone.some((part) => part.contains(target))) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      this.#endPress();
+    }, true);
+    window.addEventListener('pointercancel', () => this.#endPress(), true);
     window.addEventListener('pointerup', () => {
       const press = this.#pressTimer;     // this press, not one that would begin meanwhile
       if (press) window.setTimeout(() => { if (this.#pressTimer === press) this.#endPress(); }, 0);
@@ -647,40 +674,43 @@ export class PluginsPane {
   }
 
   /**
-   * One of a plugin's images, which this interface asked for, held while
-   * the plugin keeps it.
+   * One of a plugin's images, which this interface asked for through the
+   * stream, or its mesh alone, held while the plugin keeps it.
    * @param {PluginImageFile} file
    */
   setImage(file) {
-    const images = this.#results.get(file.id)?.images ?? [];
-    if (file.view) {
-      // Another view of a pass: held while that pass shows.
-      const key = `${file.number}:${file.view}`;
-      if (this.#viewAsked.get(file.id)?.key === key) this.#viewAsked.delete(file.id);
-      if (images.some((image) => image.number === file.number)) {
-        let urls = this.#viewPngs.get(file.id);
-        if (!urls) this.#viewPngs.set(file.id, urls = new Map());
-        const before = urls.get(key);
-        if (before) URL.revokeObjectURL(before);
-        urls.set(key, URL.createObjectURL(new Blob([file.png], { type: 'image/png' })));
-      }
-      if (file.id === this.#tab) this.#drawBody();
-      return;
+    const key = `${file.number}:${file.view}`;
+    if (this.#viewAsked.get(file.id)?.key === key) this.#viewAsked.delete(file.id);
+    if (!file.view) this.#asked.get(file.id)?.delete(file.number);
+    if (file.mesh && this.#results.get(file.id)?.images?.some((image) => image.number === file.number)) {
+      let meshes = this.#meshes.get(file.id);
+      if (!meshes) this.#meshes.set(file.id, meshes = new Map());
+      meshes.set(file.number, file.mesh);
     }
-    this.#asked.get(file.id)?.delete(file.number);
-    if (images.some((image) => image.number === file.number)) {
-      if (file.mesh) {
-        let meshes = this.#meshes.get(file.id);
-        if (!meshes) this.#meshes.set(file.id, meshes = new Map());
-        meshes.set(file.number, file.mesh);
-      }
-      let urls = this.#pngs.get(file.id);
-      if (!urls) this.#pngs.set(file.id, urls = new Map());
-      const before = urls.get(file.number);
-      if (before) URL.revokeObjectURL(before);
-      urls.set(file.number, URL.createObjectURL(new Blob([file.png], { type: 'image/png' })));
-    }
+    if (file.png) this.#holdImage(file.id, file.number, file.view ?? '', new Blob([file.png], { type: 'image/png' }));
     if (file.id === this.#tab) this.#drawBody();
+  }
+
+  /**
+   * An image's file held as an object URL while the plugin keeps the image.
+   * @param {string} id
+   * @param {number} number
+   * @param {string} view  its thumbnail, another view of a pass, held while that pass shows, or empty for its first
+   * @param {Blob} png
+   */
+  #holdImage(id, number, view, png) {
+    if (!this.#results.get(id)?.images?.some((image) => image.number === number)) return;
+    /** @param {Map<string, Map<any, string>>} files @param {string | number} key */
+    const hold = (files, key) => {
+      let urls = files.get(id);
+      if (!urls) files.set(id, urls = new Map());
+      const before = urls.get(key);
+      if (before) URL.revokeObjectURL(before);
+      urls.set(key, URL.createObjectURL(png));
+    };
+    if (view === THUMBNAIL_VIEW) hold(this.#thumbnails, number);
+    else if (view) hold(this.#viewPngs, `${number}:${view}`);
+    else hold(this.#pngs, number);
   }
 
   /**
@@ -691,9 +721,10 @@ export class PluginsPane {
    */
   #keepImages(id, images) {
     const kept = new Set(images.map((image) => image.number));
-    const urls = this.#pngs.get(id);
-    for (const [number, url] of urls ?? []) {
-      if (!kept.has(number)) { URL.revokeObjectURL(url); urls?.delete(number); }
+    for (const urls of [this.#pngs.get(id), this.#thumbnails.get(id)]) {
+      for (const [number, url] of urls ?? []) {
+        if (!kept.has(number)) { URL.revokeObjectURL(url); urls?.delete(number); }
+      }
     }
     for (const number of this.#asked.get(id)?.keys() ?? []) if (!kept.has(number)) this.#asked.get(id)?.delete(number);
     for (const number of this.#meshes.get(id)?.keys() ?? []) if (!kept.has(number)) this.#meshes.get(id)?.delete(number);
@@ -715,8 +746,11 @@ export class PluginsPane {
 
   /** Every plugin's images let go: another connection, or another receiver shown. */
   #dropImages() {
-    for (const urls of this.#pngs.values()) for (const url of urls.values()) URL.revokeObjectURL(url);
-    this.#pngs.clear();
+    this.#files.stop();
+    for (const files of [this.#pngs, this.#thumbnails]) {
+      for (const urls of files.values()) for (const url of urls.values()) URL.revokeObjectURL(url);
+      files.clear();
+    }
     this.#meshes.clear();
     this.#asked.clear();
     this.#live.clear();
@@ -729,12 +763,13 @@ export class PluginsPane {
   }
 
   /**
-   * Ask for the PNG files of a plugin's images that this interface lacks,
-   * newest first, a few at a time; one asked for long ago is asked again.
+   * Ask through the stream for the PNG files of a plugin's images that this
+   * interface lacks and that do not come by HTTP (byHttp), newest first, a
+   * few at a time; one asked for long ago is asked again.
    * @param {string} id
    */
   #askImages(id) {
-    const images = this.#results.get(id)?.images ?? [];
+    const images = (this.#results.get(id)?.images ?? []).filter((image) => !byHttp(image));
     let asked = this.#asked.get(id);
     if (!asked) this.#asked.set(id, asked = new Map());
     const now = Date.now();
@@ -796,12 +831,18 @@ export class PluginsPane {
     const viewChosen = this.#viewChosen.get(entry.id) ?? null;
     const borders = passes && this.#bordersShown(entry.id);
     if (passes) this.#askView(entry.id, chosen, viewChosen, borders, images, live?.fields ?? {});
+    const full = this.#full && !ONE_VIEW.matches;
+    const shown = passes ? shownPass(chosen, activity(live?.fields ?? {}), images)
+      : shownImage(chosen, live?.image ?? null, images);
+    this.#wantFiles(entry.id, images, shown.kind === 'chosen' || shown.kind === 'latest' ? { image: shown.image,
+      view: passView(shown.image, viewChosen), lines: borders, map: passes && (full || this.#passShows === 'map') } : null);
     const map = passes ? this.#passMap(entry, chosen, images, live?.fields ?? {}) : null;
     view.update({ pluginId: entry.id, images, live: live?.image ?? null, liveFields: live?.fields ?? {}, chosen,
-      urls: this.#pngs.get(entry.id) ?? new Map(), problem: this.#pluginState(entry.id)?.imageProblem ?? null,
+      urls: this.#pngs.get(entry.id) ?? new Map(), thumbnails: this.#thumbnails.get(entry.id) ?? new Map(),
+      problem: this.#pluginState(entry.id)?.imageProblem ?? null,
       problemNumber: this.#pluginState(entry.id)?.imageProblemNumber ?? null,
       foot: this.#imagesFoot, journal: this.#imagesJournal.element, passes, view: viewChosen, borders,
-      map: map ? map.element : null, full: this.#full && !ONE_VIEW.matches, shows: this.#passShows,
+      map: map ? map.element : null, full, shows: this.#passShows,
       viewUrls: new Map([...this.#viewPngs.get(entry.id) ?? []].map(([key, url]) => [key.split(':')[1], url])) });
   }
 
@@ -857,9 +898,25 @@ export class PluginsPane {
   }
 
   /**
-   * The view of the pass shown that this interface lacks, then its
-   * overlay while Borders is on, asked for, one at a time, again after a
-   * while; the other passes' views let go.
+   * The files that the tab wants by HTTP, those no longer wanted ended.
+   * @param {string} id
+   * @param {import('./stream.js').PluginImage[]} images
+   * @param {{image: import('./stream.js').PluginImage, view: string, lines: boolean, map: boolean} | null} shown
+   */
+  #wantFiles(id, images, shown) {
+    const radio = this.#shownRadio();
+    if (radio === null) return;       // an engine older than them
+    const files = wantedFiles(images, shown, (number, view) => (view === THUMBNAIL_VIEW
+      ? this.#thumbnails.get(id)?.has(number) : view === FIRST_VIEW ? this.#pngs.get(id)?.has(number)
+        : this.#viewPngs.get(id)?.has(`${number}:${view}`)) === true);
+    this.#files.want(files.map((file) => ({ radio, plugin: id, ...file })));
+  }
+
+  /**
+   * What the pass shown lacks, asked for through the stream, one at a
+   * time, again after a while: its mesh, for the map, when its files come by
+   * HTTP, else its view, then its overlay while Borders is on; the other
+   * passes' views let go.
    * @param {string} id
    * @param {number | null} chosen
    * @param {string | null} viewChosen
@@ -873,8 +930,9 @@ export class PluginsPane {
     this.#keepViews(id, (number) => number === image?.number);
     if (!image) return;
     const view = passView(image, viewChosen);
-    const wanted = [view && view !== image.views[0] ? view : '', borders && image.overlayBytes ? OVERLAY_VIEW : '']
-      .filter((name) => name && !this.#viewPngs.get(id)?.has(`${image.number}:${name}`));
+    const lacked = byHttp(image) ? [image.placed && !this.#meshes.get(id)?.has(image.number) ? MESH_VIEW : '']
+      : [view && view !== image.views[0] ? view : '', borders && image.overlayBytes ? OVERLAY_VIEW : ''];
+    const wanted = lacked.filter((name) => name && !this.#viewPngs.get(id)?.has(`${image.number}:${name}`));
     if (!wanted.length) return;
     const key = `${image.number}:${wanted[0]}`;
     const asked = this.#viewAsked.get(id);
@@ -1150,7 +1208,7 @@ export class PluginsPane {
     this.#schedule = schedule;
     this.#satSettings.auto.setSchedule(schedule);
     if (this.#tab === SATELLITES_ID) this.#drawBody();
-    if (!this.#card.hidden && this.#card.dataset.kind === 'pass') this.#fillPassCard();
+    this.#drawPassCard();
   }
 
   /**
@@ -1291,18 +1349,19 @@ export class PluginsPane {
 
   // Decode.
 
-  /** A press on Decode's list or the results began: what it lands on stays until it ends. */
+  /** A press on what the pane draws again began: what it lands on stays until it ends. */
   #startPress() {
     window.clearTimeout(this.#pressTimer);
+    this.#pressOn = { tab: this.#tab, radio: this.#shownRadio() };
     this.#pressTimer = window.setTimeout(() => this.#endPress(), PRESS_HOLD_MS);
   }
 
-  /** The press ended: Decode's lines and the results are drawn again, after its click's own drawing. */
+  /** The press ended: what waited for it is drawn again, after its click's own drawing. */
   #endPress() {
     if (!this.#pressTimer) return;
     window.clearTimeout(this.#pressTimer);
     this.#pressTimer = 0;
-    window.setTimeout(() => { this.#drawDecode(); this.#drawBody(); }, 0);
+    window.setTimeout(() => { this.#redraw(); this.#drawPassCard(); }, 0);
   }
 
   #drawDecode() {
@@ -1745,6 +1804,7 @@ export class PluginsPane {
   }
 
   #drawTabs() {
+    if (this.#pressTimer) return;     // drawn once the press ends (#endPress)
     const all = this.#tabList();
     const oneView = ONE_VIEW.matches;
     const key = JSON.stringify([all, this.#full, oneView]);
@@ -1842,6 +1902,10 @@ export class PluginsPane {
   #onTabsClick(event) {
     const target = /** @type {Element} */ (event.target);
     const tab = /** @type {HTMLElement | null} */ (target.closest('[data-tab]'));
+    // A tab held under the press (#startPress) may be gone.
+    if (tab && !this.#tabList().some(({ tab: own, other }) => (tab.dataset.radio
+      ? other !== null && other.id === tab.dataset.tab && String(other.radio) === tab.dataset.radio
+      : own !== null && own.id === tab.dataset.tab))) return;
     if (tab && tab.dataset.tab && tab.dataset.radio) {
       this.#showPlugin(tab.dataset.tab, Number(tab.dataset.radio));
       return;
@@ -1864,6 +1928,7 @@ export class PluginsPane {
   }
 
   #drawHead() {
+    if (this.#pressTimer) return;     // drawn once the press ends (#endPress)
     const id = this.#tab === DRM_TAB ? null : this.#tab;
     const entry = id === null ? undefined : this.#entry(id);
     const state = id === null ? undefined : this.#pluginState(id);
@@ -1893,7 +1958,7 @@ export class PluginsPane {
       state.lostS > 0 ? `${state.lostS.toFixed(1)} s of input lost` : null,
       journalStopText(state) || null, iqStopText(state) || null].filter(Boolean).join(' · ');
     const saves = [saveButton(entry, state), iqButton(entry, state)];
-    const ended = recording !== null && state.state === 'stopped';
+    const ended = this.#ended(state);
     // The saved files' sizes and the share read change in place: a head drawn
     // again would take the focus from its buttons every second.
     const key = JSON.stringify([entry.id, words, where, saves.map((save) => save && [save.pressed, save.label]),
@@ -1956,6 +2021,7 @@ export class PluginsPane {
     const stop = el('button', 'btn', ended ? 'Close' : 'Stop');
     stop.type = 'button';
     stop.dataset.act = 'stop';
+    stop.dataset.ended = String(ended);
     stop.setAttribute('aria-label', `${ended ? 'Close' : 'Stop'} ${entry.name}`);
     nodes.push(stop);
     if (entry.settings.length || entry.outputs.length) {
@@ -2260,6 +2326,14 @@ export class PluginsPane {
     }
   }
 
+  /**
+   * Whether a plugin has decoded its recording, to its end or an error, its results kept.
+   * @param {PluginState | undefined} state
+   */
+  #ended(state) {
+    return !!state && state.recording !== null && state.state === 'stopped';
+  }
+
   /** @param {Event} event */
   #onHeadClick(event) {
     const target = /** @type {HTMLElement | null} */ (/** @type {Element} */ (event.target).closest('[data-act]'));
@@ -2278,13 +2352,14 @@ export class PluginsPane {
       }
       return;
     }
-    if (act === 'stop') this.#stop(this.#tab);
-    else if (act === 'journal') {
-      this.#host.stream.sendPlugin(this.#tab, { journal: !this.#pluginState(this.#tab)?.journal });
+    // Each by what its button showed, which the press held (#startPress) while the state may have changed: Stop on
+    // a recording just read to its end would close its results.
+    const pressed = target?.getAttribute('aria-pressed') === 'true';
+    if (act === 'stop') {
+      if (target?.dataset.ended === String(this.#ended(this.#pluginState(this.#tab)))) this.#stop(this.#tab);
     }
-    else if (act === 'channel-iq') {
-      this.#host.stream.sendPlugin(this.#tab, { channel_iq: !this.#pluginState(this.#tab)?.channelIq });
-    }
+    else if (act === 'journal') this.#host.stream.sendPlugin(this.#tab, { journal: !pressed });
+    else if (act === 'channel-iq') this.#host.stream.sendPlugin(this.#tab, { channel_iq: !pressed });
     else if (act === 'again') {
       const name = this.#pluginState(this.#tab)?.recording?.name;
       if (name) this.#host.stream.sendPlugin(this.#tab, { run: true, recording: name });
@@ -2312,10 +2387,12 @@ export class PluginsPane {
   }
 
   #drawBody() {
+    if (this.#pressTimer) return;     // drawn once the press ends (#endPress)
     this.#mapShown = false;
-    if (this.#tab === DRM_TAB && !this.#pane.hidden) { this.#drawDrmBody(); return; }
+    if (this.#tab === DRM_TAB && !this.#pane.hidden) { this.#files.stop(); this.#drawDrmBody(); return; }
     const id = this.#tab;
     const entry = id === null ? undefined : this.#entry(id);
+    if (!entry?.views.includes('images') || this.#pane.hidden) this.#files.stop();
     if (this.#carded !== null && (!entry || this.#pane.hidden || entry.id !== this.#card.dataset.plugin)) {
       this.#closeCard();
     }
@@ -2485,7 +2562,6 @@ export class PluginsPane {
       }
       return;
     }
-    if (this.#pressTimer) return;     // drawn once the press ends (#endPress)
     this.#keys.body = key;
     const nodes = parts.map((part) => part());
     const scroll = scroller.scrollTop;
@@ -2935,8 +3011,10 @@ export class PluginsPane {
     this.#drawBody();
   }
 
-  /** The open pass's card drawn again as the schedule changes, its focus kept. */
-  #fillPassCard() {
+  /** The open pass's card, if any, drawn again as the schedule changes, its focus kept. */
+  #drawPassCard() {
+    if (this.#pressTimer) return;     // drawn once the press ends (#endPress)
+    if (this.#card.hidden || this.#card.dataset.kind !== 'pass') return;
     const before = document.activeElement instanceof HTMLElement && this.#card.contains(document.activeElement)
       ? document.activeElement.dataset.act : undefined;
     const body = this.#passCardBody();
@@ -3375,7 +3453,8 @@ export class PluginsPane {
       const rows = satelliteRows(kept ? kept.entities : [], this.#host.downlinkPicks(), this.#follow,
         Date.now() / 1000);
       const row = rows.find((one) => one.number === number);
-      if (!row) return;
+      // Follow began or ended under the press: the button showed the other.
+      if (!row || (row.follow === 'following') !== follow.classList.contains('on')) return;
       if (row.follow === 'following') this.#host.stream.stopFollow();
       else this.#host.stream.follow(number, row.downlinkHz);
       return;
@@ -3471,6 +3550,7 @@ export class PluginsPane {
   }
 
   #drawSettings() {
+    if (this.#pressTimer) return;     // drawn once the press ends (#endPress)
     const id = this.#tab;
     const entry = id === null ? undefined : this.#entry(id);
     const state = id === null ? undefined : this.#pluginState(id);
@@ -3830,6 +3910,7 @@ export class PluginsPane {
   }
 
   #drawHandle() {
+    if (this.#pressTimer) return;     // drawn once the press ends (#endPress)
     const active = this.#activeIds();
     const drm = this.#hasDrm();
     const show = (active.length > 0 || drm) && this.#folded;
@@ -3848,6 +3929,7 @@ export class PluginsPane {
   // The chips under the frequency.
 
   #drawChips() {
+    if (this.#pressTimer) return;     // drawn once the press ends (#endPress)
     const list = chips(this.#entries, this.#state);
     // The band plan's entries, and the downlink that Follow holds the VFO on, such as an ISS event's SSTV.
     const decoded = [...this.#decoded, ...followedEntries(this.#follow, this.#satellites)];
@@ -3970,6 +4052,8 @@ export class PluginsPane {
     const chip = /** @type {HTMLElement | null} */ (target.closest('[data-plugin]'));
     const id = chip?.dataset.plugin;
     if (!chip || !id) return;
+    // A chip held under the press (#startPress) may be gone, its plugin stopped or its receiver released.
+    if (chip.classList.contains('lock') ? this.#state?.holder !== id : !isActive(this.#pluginState(id))) return;
     if (!chip.classList.contains('lock')) {
       this.#showPlugin(id);
       return;
