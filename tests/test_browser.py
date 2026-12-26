@@ -6082,8 +6082,9 @@ class BrowserTest(unittest.TestCase):
     def test_a_press_on_decode_never_acts_on_the_receiver_that_takes_the_place_of_the_one_shown(self):
         # The receiver shown is removed from another interface under a press on SSTV's switch: receiver 1 comes in
         # its place, and the press starts nothing there.
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program and the radio's process import from
         for browser in BROWSERS:
-            server = LocalServer(more_sources=[SyntheticBand()])
+            server = LocalServer(more_sources=[RtlSdrSource("pagers", program=FAKE_RTL_TCP, centre_hz=145_000_000)])
             server.start()
             self.addCleanup(server.stop)
             with self.subTest(browser=browser), self.interfaces(browser, server.url, 2) as [page, other]:
