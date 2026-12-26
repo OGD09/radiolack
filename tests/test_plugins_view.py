@@ -455,7 +455,9 @@ console.log(JSON.stringify({
     entity('m', { latitude: 1, longitude: 2, altitude_ft: 1500, on_ground: false }),
     entity('n', { latitude: 1, longitude: 2, on_ground: 'yes' }),
     entity('o', { latitude: -41, longitude: 179, name: 'Caution: divers down', shape: 'obstacle', colour: 'default',
-      geometry: [{ kind: 'line', points: [[-41, 179], [-41, -179]] }] })]),
+      geometry: [{ kind: 'line', points: [[-41, 179], [-41, -179]] }] }),
+    entity('p', { latitude: 1, longitude: 2, name: 'Boat', outlined: true, position_within_km: 3.6,
+      geometry: [{ kind: 'area', points: [[0, 1], [0, 3], [2, 3], [2, 1]] }] })]),
   names_of: [entity('a', { callsign: 'TWO', address: 'B' }), entity('b', { name: 'Ship', address: 'B' }),
     entity('c', { callsign: '', address: 'C' }), entity('d', { address: 7 })].map(v.entityName),
   details: v.entityDetails(sky[0], v.columns(sky), 130.4),
@@ -1205,7 +1207,11 @@ class PluginsViewTest(unittest.TestCase):
             {"key": "o", "latitude": -41, "longitude": 179, "directionDeg": None, "label": "Caution: divers down",
              "detail": "", "shape": "obstacle", "colour": "default", "outlined": False, "dimmed": False,
              "shapes": [{"kind": "line", "points": [[-41, 179], [-41, 181]]},
-                        {"kind": "line", "points": [[-41, -181], [-41, -179]]}]}])
+                        {"kind": "line", "points": [[-41, -181], [-41, -179]]}]},
+            # A rounded position, LoRa's Meshtastic nodes': its cell while it is selected alone.
+            {"key": "p", "latitude": 1, "longitude": 2, "directionDeg": None, "label": "Boat", "detail": "",
+             "shape": None, "colour": None, "outlined": True, "dimmed": False, "shapesWhenSelected": True,
+             "shapes": [{"kind": "area", "points": [[0, 1], [0, 3], [2, 3], [2, 1]]}]}])
 
     def test_a_plugin_s_possessive(self):
         # A name ending in a lowercase s takes the apostrophe alone; an acronym keeps 's.

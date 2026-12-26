@@ -62,6 +62,7 @@ import { HALO, SCREEN, font, rgba } from './palette.js';
  * @property {boolean} outlined            drawn hollow: an APRS object or item, which a station places
  * @property {boolean} dimmed              drawn fainter, unless selected: an aircraft on the ground
  * @property {MapShape[]} [shapes]         drawn under it, in its colour: an AIS area notice's or route's outline
+ * @property {boolean} [shapesWhenSelected]  its shapes drawn while it is selected alone: a rounded position's cell
  */
 
 /** @typedef {{layers: MapLayer[], places: MapPlace[], airports: MapPlace[]}} MapData */
@@ -1377,12 +1378,14 @@ export class MapView {
   /**
    * The shapes that entities carry, under their marks, each in its entity's
    * colour over a halo, an area faintly filled, the selected entity's last,
-   * in the selection's colour; a press selects them by their marks.
+   * in the selection's colour; a press selects them by their marks. A
+   * rounded position's cell is drawn for the selected entity alone.
    * @param {CanvasRenderingContext2D} ctx
    * @param {(wx: number, wy: number) => number[]} at
    */
   #drawShapes(ctx, at) {
-    const order = this.#aircraft.filter((one) => one.shapes?.length)
+    const order = this.#aircraft
+      .filter((one) => one.shapes?.length && (!one.shapesWhenSelected || one.key === this.#selected))
       .sort((a, b) => Number(a.key === this.#selected) - Number(b.key === this.#selected));
     for (const one of order) {
       const colour = one.key === this.#selected ? COLOURS.selected : colourOf(one.colour);

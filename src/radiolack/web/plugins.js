@@ -1394,7 +1394,9 @@ const ALTITUDES = ['altitude_ft', 'altitude_m'];
  * colour that its plugin names, whether it is drawn hollow, as an APRS
  * object or a virtual aid to navigation is, and the shapes that its
  * `geometry` field gives, an AIS area notice's or route's, copied across
- * the antimeridian (map.js `shapeCopies`).
+ * the antimeridian (map.js `shapeCopies`), those of a rounded position,
+ * LoRa's Meshtastic nodes', while it is selected alone: the cells of
+ * several nodes would cover one another.
  * @param {PluginEntity[]} entities
  * @param {Units} [units]
  * @returns {import('./mapview.js').MapAircraft[]}
@@ -1414,7 +1416,8 @@ export function mapAircraft(entities, units = DEFAULT_UNITS) {
       detail: altitudeKey !== undefined ? cellText(altitudeKey, fields[altitudeKey], units) : onGround ? 'ground' : '',
       shape: typeof fields.shape === 'string' ? fields.shape : null,
       colour: typeof fields.colour === 'string' ? fields.colour : null, outlined: fields.outlined === true,
-      dimmed: onGround, shapes: shapeCopies(fields.geometry) });
+      dimmed: onGround, shapes: shapeCopies(fields.geometry),
+      ...(number(fields.position_within_km) !== null ? { shapesWhenSelected: true } : {}) });
   }
   return out;
 }

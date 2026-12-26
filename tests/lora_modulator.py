@@ -376,21 +376,29 @@ def mesh_content(port: int, payload: bytes) -> bytes:
     return number_field(1, port) + bytes_field(2, payload)
 
 
-def mesh_position(latitude: float, longitude: float, altitude_m: int = 0, speed: int = 0, track: int = 0) -> bytes:
-    return (fixed_field(1, round(latitude * 1e7)) + fixed_field(2, round(longitude * 1e7)) + number_field(3, altitude_m)
-            + number_field(15, speed) + number_field(16, track * 100_000))
+def mesh_position(latitude: float, longitude: float, altitude_m: int = 0, speed: int = 0, track: int = 0,
+                  precision: int = 0) -> bytes:
+    """A position; for a ``precision`` under 32 bits, the middle of the cell
+    that keeps as many of each coordinate."""
+    places = [round(latitude * 1e7), round(longitude * 1e7)]
+    if 0 < precision < 32:
+        size = 2 ** (32 - precision)
+        places = [math.floor(place / size) * size + size // 2 for place in places]
+    return (fixed_field(1, places[0]) + fixed_field(2, places[1]) + number_field(3, altitude_m)
+            + number_field(15, speed) + number_field(16, track * 100_000)
+            + (number_field(23, precision) if precision else b""))
 
 
 def mesh_packet(sender: int, packet_id: int, content: bytes, *, to: int = MESH_ALL, hops_left: int = 3,
                 hops_first: int = 3, channel: str = "LongFast", key: bytes = MESH_PUBLISHED_KEY,
-                authenticated: bool = False) -> bytes:
+                authenticated: bool = False, via_internet: bool = False) -> bytes:
     """A packet: its header, then ``content`` under the channel's key, in
     counter mode or authenticated by CCM, or in the clear for no key."""
     channel_hash = 0xAE if authenticated else 0
     for byte in channel.encode() + key:
         channel_hash ^= byte
     header = (to.to_bytes(4, "little") + sender.to_bytes(4, "little") + packet_id.to_bytes(4, "little")
-              + bytes([hops_left + hops_first * 32, channel_hash, 0, 0]))
+              + bytes([hops_left + 16 * via_internet + hops_first * 32, channel_hash, 0, 0]))
     if key:
         from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
         from cryptography.hazmat.primitives.ciphers.aead import AESCCM
@@ -403,21 +411,25 @@ def mesh_packet(sender: int, packet_id: int, content: bytes, *, to: int = MESH_A
     return header + content
 
 
-BUOY, BOAT, HIDDEN = 0x0BADF00D, 0x0C0FFEE1, 0x0DEC0DE5      # the nodes' numbers
+BUOY, BOAT, HIDDEN, HARBOUR = 0x0BADF00D, 0x0C0FFEE1, 0x0DEC0DE5, 0x0B5E55ED        # the nodes' numbers
+HARBOUR_NAME = b"Harbour at the far end of the long bays"     # as long as the firmware lets one be
 
 
 def mesh() -> list[Transmission]:
     """A mesh's packets on ``MESH_HZ``, in the order sent, in the default
-    preset: a buoy's name, its position at sea, its battery and a text to
-    all on the default channel, and another node's packet on a channel of
-    its own."""
+    preset: a buoy's name, its position at sea, rounded to 13 bits, its
+    battery and a text to all on the default channel, another node's packet
+    on a channel of its own, and a harbour's name and position, which came
+    through the internet."""
     sent = [mesh_packet(BUOY, 1, mesh_content(4, bytes_field(2, b"Buoy north") + bytes_field(3, b"BN"))),
-            mesh_packet(BUOY, 2, mesh_content(3, mesh_position(-46.35, -123.1, 2))),
+            mesh_packet(BUOY, 2, mesh_content(3, mesh_position(-46.35, -123.1, 2, precision=13))),
             mesh_packet(BUOY, 3, mesh_content(67, fixed_field(1, 0) + bytes_field(2, number_field(1, 81)))),
             mesh_packet(BUOY, 4, mesh_content(1, b"Sea calm, all well")),
-            mesh_packet(BOAT, 5, mesh_content(1, b"Made up"), channel="Boats", key=MESH_KEY)]
+            mesh_packet(BOAT, 5, mesh_content(1, b"Made up"), channel="Boats", key=MESH_KEY),
+            mesh_packet(HARBOUR, 6, mesh_content(4, bytes_field(2, HARBOUR_NAME)), via_internet=True),
+            mesh_packet(HARBOUR, 7, mesh_content(3, mesh_position(-30.2, -110.4, 5)), via_internet=True)]
     return [Transmission(payload, 11, 0.0, 0.0, bandwidth_hz=250_000.0, sync_word=MESH_SYNC_WORD, ppm=ppm,
-                         carrier_hz=MESH_HZ) for payload, ppm in zip(sent, (3.0, 3.0, 3.0, 3.0, -5.0))]
+                         carrier_hz=MESH_HZ) for payload, ppm in zip(sent, (3.0, 3.0, 3.0, 3.0, -5.0, 1.0, 1.0))]
 
 
 WAN_SYNC_WORD, WAN_HZ = 0x34, 868_100_000.0

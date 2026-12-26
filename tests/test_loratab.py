@@ -70,7 +70,9 @@ console.log(JSON.stringify({
     t.channelsLine(state({ recording: { name: 'r' } }), SPAN)],
   columns: [t.loraColumns(false, false), t.loraColumns(true, false), t.loraColumns(true, true)],
   rows: [t.loraRow(car, METRIC).fields, t.loraRow(raw).fields],
-  nodes: [buoy, node({}), node({ encrypted: false })].map((one) => t.loraRow(one, METRIC).fields)
+  nodes: [buoy, node({}), node({ encrypted: false }),
+    node({ name: 'Harbour', encrypted: false, heard: 'via the internet' }), node({ heard: 'via the internet' })]
+    .map((one) => t.loraRow(one, METRIC).fields)
     .map(({ name, what, frames, latest }) => [name, what, frames, latest]),
   devices: [device({}), device({ name: 'Tide', encrypted: false, size_bytes: 1 }),
     device({ port: undefined, size_bytes: 0 }), joining, joined].map((one) => t.loraRow(one, METRIC).fields)
@@ -196,7 +198,9 @@ class LoraTabTest(unittest.TestCase):
     def test_a_meshtastic_node_by_its_name_or_its_number(self):
         self.assertEqual(self.found["nodes"], [["Buoy north", "!0badf00d", 5, "battery 81%"],
                                                ["!0badf00d", "encrypted", 5, "channel 0x5E"],
-                                               ["!0badf00d", "", 5, "channel 0x5E"]])
+                                               ["!0badf00d", "", 5, "channel 0x5E"],
+                                               ["Harbour", "via the internet", 5, "channel 0x5E"],
+                                               ["!0badf00d", "encrypted", 5, "channel 0x5E"]])
 
     def test_the_latest_that_a_station_said(self):
         self.assertEqual(self.found["latest"], ["LoRa iGate", "Calm", "", "12 m", "14 °C, 50%", ""])
