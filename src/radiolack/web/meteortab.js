@@ -33,9 +33,18 @@ export const LINES_SETTING = 'lines';
  * a recording of the folder read, a pass decoded, or nothing.
  * @typedef {{kind: 'recording', satellite: string, recordedS: number, locked: boolean, lineDb: number | null,
  *   elevationDeg: number | null, short: string | null, decoding: {satellite: string, progress: number} | null}
- *   | {kind: 'reading', recordedS: number}
+ *   | {kind: 'reading', recordedS: number, short: string | null}
  *   | {kind: 'decoding', satellite: string, progress: number, queued: number}} Activity
  */
+
+/** Why what is kept of a channel stopped after 20 minutes (meteor.py's TOO_LONG), said in words of its own. */
+export const TOO_LONG = 'it lasted longer than 20 minutes';
+
+/**
+ * Why what is kept of a channel stopped short, or null.
+ * @param {Record<string, unknown>} fields
+ */
+const shortOf = (fields) => (typeof fields.short === 'string' && fields.short ? fields.short : null);
 
 /** @param {unknown} value */
 const finite = (value) => typeof value === 'number' && Number.isFinite(value);
@@ -45,6 +54,23 @@ const finite = (value) => typeof value === 'number' && Number.isFinite(value);
  * @param {number} timeS  seconds since 1970
  */
 const utcMinute = (timeS) => utcTime(timeS, false);
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/**
+ * A pass's time in UTC, to the minute, after its day unless it is today:
+ * "09:12", "24 Dec 09:12", and, `withYear`, "24 Dec 2025 09:12" for
+ * another year's.
+ * @param {number} timeS  seconds since 1970
+ * @param {number} nowS
+ * @param {boolean} withYear
+ */
+export function passTime(timeS, nowS, withYear) {
+  const at = new Date(timeS * 1000), now = new Date(nowS * 1000);
+  if (at.toISOString().slice(0, 10) === now.toISOString().slice(0, 10)) return utcMinute(timeS);
+  const year = withYear && at.getUTCFullYear() !== now.getUTCFullYear() ? ` ${at.getUTCFullYear()}` : '';
+  return `${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]}${year} ${utcMinute(timeS)}`;
+}
 
 /**
  * A view's name as its button says it: the composite's, Colour or
@@ -100,10 +126,11 @@ export function activity(fields) {
       recordedS: finite(fields.recorded_s) ? /** @type {number} */ (fields.recorded_s) : 0,
       locked: fields.locked === true, lineDb: finite(fields.line_db) ? /** @type {number} */ (fields.line_db) : null,
       elevationDeg: finite(fields.elevation_deg) ? /** @type {number} */ (fields.elevation_deg) : null,
-      short: typeof fields.short === 'string' && fields.short ? fields.short : null, decoding };
+      short: shortOf(fields), decoding };
   }
   if (fields.state === 'reading') {
-    return { kind: 'reading', recordedS: finite(fields.recorded_s) ? /** @type {number} */ (fields.recorded_s) : 0 };
+    return { kind: 'reading', recordedS: finite(fields.recorded_s) ? /** @type {number} */ (fields.recorded_s) : 0,
+      short: shortOf(fields) };
   }
   if (decoding) {
     return { kind: 'decoding', ...decoding, queued: finite(fields.queued) ? /** @type {number} */ (fields.queued) : 0 };
@@ -115,13 +142,16 @@ export function activity(fields) {
 const percent = (share) => `${Math.floor(100 * share)}%`;
 
 /**
- * The next pass that the plugin names, in words, or null.
+ * The next pass that the plugin names, in words, or null, one whose rise
+ * has gone by included: its engine names another at its next look.
  * @param {Record<string, unknown>} fields
+ * @param {number} [nowS]
  */
-export function nextPass(fields) {
+export function nextPass(fields, nowS = Date.now() / 1000) {
   const next = /** @type {Record<string, unknown> | null} */ (fields.next && typeof fields.next === 'object'
     ? fields.next : null);
-  if (!next || typeof next.satellite !== 'string' || !finite(next.rise_s)) return null;
+  if (!next || typeof next.satellite !== 'string' || !finite(next.rise_s)
+    || /** @type {number} */ (next.rise_s) <= nowS) return null;
   return { satellite: next.satellite, time: utcMinute(/** @type {number} */ (next.rise_s)) };
 }
 
@@ -151,6 +181,10 @@ export function activityInfo(doing, fields) {
   } else if (doing?.kind === 'reading') {
     parts.push({ text: 'Reading the recording', strong: true }, { text: `${duration(doing.recordedS)} read` },
       { text: 'decoded once read whole' });
+    if (doing.short) {
+      parts.push({ text: doing.short === TOO_LONG ? 'only its first 20 minutes are kept'
+        : `stopped short: ${doing.short}`, warn: true });
+    }
   } else if (doing?.kind === 'decoding') {
     parts.push({ text: `Decoding ${doing.satellite}`, strong: true }, { text: percent(doing.progress) });
     if (doing.queued > 0) parts.push({ text: `${doing.queued} more waiting` });
@@ -164,17 +198,18 @@ export function activityInfo(doing, fields) {
 
 /**
  * The info line of a pass decoded (plugins.md, Meteor-M's tab): the
- * satellite, its time and highest elevation, the rate, the channels, the
+ * satellite, its day and time and highest elevation, the rate, the channels, the
  * lines and those lost, and why it was not saved.
  * @param {PluginImage} image
- * @param {string | null} problem  why the latest image was not saved
+ * @param {string | null} problem  why it was not saved
+ * @param {number} [nowS]
  * @returns {InfoPart[]}
  */
-export function passInfo(image, problem) {
+export function passInfo(image, problem, nowS = Date.now() / 1000) {
   const { fields } = image;
   const satellite = typeof fields.satellite === 'string' ? fields.satellite : image.label;
   /** @type {InfoPart[]} */
-  const parts = [{ text: satellite, strong: true }, { text: `pass of ${utcMinute(image.startedS)} UTC` }];
+  const parts = [{ text: satellite, strong: true }, { text: `pass of ${passTime(image.startedS, nowS, true)} UTC` }];
   if (finite(fields.elevation_deg)) parts.push({ text: `max ${Math.round(/** @type {number} */ (fields.elevation_deg))}°` });
   if (typeof fields.mode === 'string') parts.push({ text: fields.mode });
   if (Array.isArray(fields.channels) && fields.channels.length) {
@@ -186,8 +221,15 @@ export function passInfo(image, problem) {
     parts.push({ text: `${lines.toLocaleString('en')} lines` });
     if (lost > 0 && lines > 0) parts.push({ text: `${Math.max(1, Math.round(100 * lost / lines))}% lost`, warn: true });
   }
+  const short = shortOf(fields);
+  if (short) {
+    parts.push({ text: short === TOO_LONG ? 'Only the first 20 minutes decoded' : `Stopped short: ${short}`,
+      warn: true });
+  }
   if (fields.placed === false && typeof fields.unplaced === 'string') {
     parts.push({ text: `Not placed: ${fields.unplaced}` });
+  } else if (finite(fields.elements_days)) {
+    parts.push({ text: `Placed roughly: orbital elements ${fields.elements_days} days away`, warn: true });
   }
   if (image.saved) parts.push({ text: 'Saved' });
   if (problem) parts.push({ text: `Not saved: ${problem}`, warn: true });
@@ -277,24 +319,27 @@ export function pendingItem(doing, fields) {
 }
 
 /**
- * A pass's caption in the gallery: its time, to the minute, the
- * satellite in short, its highest elevation, and whether lines were lost
- * and whether it was saved.
+ * A pass's caption in the gallery: its day and time, to the minute,
+ * without the year, which a thumbnail has no room for, the satellite in
+ * short, its highest elevation, and whether lines were lost and whether
+ * it was saved.
  * @param {PluginImage} image
+ * @param {number} [nowS]
  */
-export function passCaption(image) {
+export function passCaption(image, nowS = Date.now() / 1000) {
   const { fields } = image;
-  return { time: utcMinute(image.startedS), label: image.label,
+  return { time: passTime(image.startedS, nowS, false), label: image.label,
     max: finite(fields.elevation_deg) ? `${Math.round(/** @type {number} */ (fields.elevation_deg))}°` : '',
     incomplete: fields.complete === false, saved: image.saved };
 }
 
 /**
- * The label over a pass shown large: its satellite, time and view.
+ * The label over a pass shown large: its satellite, day and time, and view.
  * @param {PluginImage} image
  * @param {string} view
+ * @param {number} [nowS]
  */
-export function shownLabel(image, view) {
+export function shownLabel(image, view, nowS = Date.now() / 1000) {
   const satellite = typeof image.fields.satellite === 'string' ? image.fields.satellite : image.label;
-  return `${satellite} · ${utcMinute(image.startedS)} UTC${view ? ` · ${viewWords(view)}` : ''}`;
+  return `${satellite} · ${passTime(image.startedS, nowS, true)} UTC${view ? ` · ${viewWords(view)}` : ''}`;
 }

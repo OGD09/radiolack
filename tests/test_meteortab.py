@@ -26,6 +26,7 @@ const t = await import(process.argv[1]);
 const v = await import(process.argv[2]);
 const p = await import(process.argv[3]);
 const STARTED = STARTED_S, RISE = RISE_S;
+Date.now = () => 1000 * (STARTED + 3600);     // an hour after the passes' start, the same day
 const pass = (number, fields = {}, more = {}) => ({ number, startedS: STARTED + 60 * number, label: 'N2-4', width: 1568,
   height: 1200, fields: { satellite: 'Meteor-M N2-4', mode: '72k', channels: [1, 2, 3], lines: 1200, lines_lost: 0,
     complete: true, elevation_deg: 61.4, ...fields }, bytes: 1000, saved: false,
@@ -50,7 +51,8 @@ console.log(JSON.stringify({
   passInfo: [t.passInfo(pass(1), null), t.passInfo(pass(1, { lines_lost: 150, complete: false, elevation_deg: null,
     channels: [4, 5] }, { saved: true }), 'the disk is full'), t.passInfo(pass(1, { satellite: 3, mode: null,
     channels: 'x', lines: null }), null), t.passInfo(pass(1, { placed: false,
-    unplaced: "its satellite's orbital elements are not known" }), null)],
+    unplaced: "its satellite's orbital elements are not known" }), null),
+  t.passInfo(pass(1, { placed: true, elements_days: 14 }), null)],
   notes: [recording, decoding, waiting, reading, {}].map((fields) => t.viewerNote(doing(fields), fields)),
   pending: [recording, decoding, waiting, reading, {}].map((fields) => t.pendingItem(doing(fields), fields)),
   shown: [t.shownPass(2, doing(recording), passes), t.shownPass(null, doing(recording), passes),
@@ -64,6 +66,14 @@ console.log(JSON.stringify({
     t.backLabel(t.shownPass(null, null, passes), null, passes)],
   captions: [t.passCaption(pass(1)), t.passCaption(pass(1, { complete: false, elevation_deg: 'x' }, { saved: true }))],
   shownLabels: [t.shownLabel(pass(1), 'ch2'), t.shownLabel(pass(1), 'colour'), t.shownLabel(pass(1), '')],
+  times: [0, 11 * 3600, 16 * 3600, -10 * 3600, 20 * 86400, -360 * 86400].map((after) => [false, true]
+    .map((withYear) => t.passTime(STARTED, STARTED + after, withYear))),
+  stopped: [t.TOO_LONG, t.activityInfo(doing({ ...reading, short: t.TOO_LONG }), {}),
+    t.activityInfo(doing({ ...reading, short: 'the disk is full' }), {}),
+    t.passInfo(pass(1, { short: t.TOO_LONG }), null), t.passInfo(pass(1, { short: 'the disk is full' }), null)],
+  next: [t.nextPass(waiting, RISE - 1), t.nextPass(waiting, RISE), t.activityInfo(null, { next: { satellite: 'N', rise_s: 5 } })],
+  later: [t.passInfo(pass(1), null, STARTED + 86400)[1].text, t.passCaption(pass(1), STARTED + 20 * 86400).time,
+    t.shownLabel(pass(1), 'colour', STARTED + 20 * 86400)],
   names: ['colour', 'ch1', ''].map((view) => v.imageName('meteor', pass(0), view)),
   plugins: t.PASSES_PLUGINS,
   lines: [t.LINES_SETTING, v.lineThickness(1), v.lineThickness(0.5), v.lineThickness(0.3), v.lineThickness(0.01),
@@ -103,7 +113,7 @@ class MeteorTabTest(unittest.TestCase):
                           stopped["decoding"]),
                          (False, None, None, "the disk is full", {"satellite": "Meteor-M N2-3", "progress": 1}))
         self.assertEqual(decoding, {"kind": "decoding", "satellite": "Meteor-M N2-3", "progress": 0.4672, "queued": 1})
-        self.assertEqual(reading, {"kind": "reading", "recordedS": 64.2})
+        self.assertEqual(reading, {"kind": "reading", "recordedS": 64.2, "short": None})
         self.assertEqual([waiting, nothing, malformed], [None, None, None])
         self.assertEqual(bare, {"kind": "recording", "satellite": "a pass", "recordedS": 0, "locked": False,
                                 "lineDb": None, "elevationDeg": None, "short": None, "decoding": None})
@@ -124,7 +134,7 @@ class MeteorTabTest(unittest.TestCase):
         self.assertEqual(nothing, [{"text": "Waiting for a pass", "strong": True}])
 
     def test_the_info_line_of_a_pass(self):
-        whole, cut, odd, unplaced = self.found["passInfo"]
+        whole, cut, odd, unplaced, rough = self.found["passInfo"]
         self.assertEqual([part["text"] for part in whole], [
             "Meteor-M N2-4", "pass of 09:13 UTC", "max 61°", "72k", "channels 1, 2, 3", "1,200 lines"])
         self.assertEqual(cut[2:], [
@@ -133,6 +143,15 @@ class MeteorTabTest(unittest.TestCase):
         # Fields the engine did not send left out, the label standing for the satellite.
         self.assertEqual([part["text"] for part in odd], ["N2-4", "pass of 09:13 UTC", "max 61°"])
         self.assertEqual(unplaced[-1], {"text": "Not placed: its satellite's orbital elements are not known"})
+        self.assertEqual(rough[-1], {"text": "Placed roughly: orbital elements 14 days away", "warn": True})
+
+    def test_what_was_kept_of_a_channel_stopped_short(self):
+        too_long, reading, disk, passed, on_disk = self.found["stopped"]
+        self.assertEqual(too_long, meteor.TOO_LONG)
+        self.assertEqual(reading[-1], {"text": "only its first 20 minutes are kept", "warn": True})
+        self.assertEqual(disk[-1], {"text": "stopped short: the disk is full", "warn": True})
+        self.assertEqual(passed[-1], {"text": "Only the first 20 minutes decoded", "warn": True})
+        self.assertEqual(on_disk[-1], {"text": "Stopped short: the disk is full", "warn": True})
 
     def test_the_large_view_while_it_shows_no_pass(self):
         self.assertEqual(self.found["notes"], [
@@ -165,6 +184,18 @@ class MeteorTabTest(unittest.TestCase):
             {"time": "09:13", "label": "N2-4", "max": "", "incomplete": True, "saved": True}])
         self.assertEqual(self.found["shownLabels"], ["Meteor-M N2-4 · 09:13 UTC · Channel 2",
                                                      "Meteor-M N2-4 · 09:13 UTC · Colour", "Meteor-M N2-4 · 09:13 UTC"])
+
+    def test_a_next_pass_gone_by_is_no_longer_named(self):
+        self.assertEqual(self.found["next"], [{"satellite": "Meteor-M N2-4", "time": "11:12"}, None,
+                                              [{"text": "Waiting for a pass", "strong": True}]])
+
+    def test_a_pass_of_another_day_says_which(self):
+        # The same day, the time alone, whichever the hour; else the day, and the year where there is room for it.
+        self.assertEqual(self.found["times"], [
+            ["09:12", "09:12"], ["09:12", "09:12"], ["19 Dec 09:12", "19 Dec 09:12"], ["19 Dec 09:12", "19 Dec 09:12"],
+            ["19 Dec 09:12", "19 Dec 2025 09:12"], ["19 Dec 09:12", "19 Dec 2025 09:12"]])
+        self.assertEqual(self.found["later"], ["pass of 19 Dec 09:13 UTC", "19 Dec 09:13",
+                                               "Meteor-M N2-4 · 19 Dec 2025 09:13 UTC · Colour"])
 
     def test_download_gives_each_view_the_name_that_save_writes(self):
         label = image_label("N2-4")
