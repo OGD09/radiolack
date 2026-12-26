@@ -1314,7 +1314,8 @@ Pull request 7a, the computer's half of 7 ([Interface](#interface)):
   that Decode's lines, the tabs, the head, the results, the settings, the
   chips, the handle and the cards wait for the press's end, 3 s at most
   (`PRESS_HOLD_MS`), then are drawn again. The click acts by what its
-  button showed, and does nothing once another tab took its place.
+  button showed, and does nothing once another tab, or another
+  receiver, took its place.
 - Departures, on the owner's choice (2026-12-04): the pane shows the
   plugins of the receiver shown only, where the design gave a tab to each
   plugin whichever receiver runs it, as the protocol's plugin message,

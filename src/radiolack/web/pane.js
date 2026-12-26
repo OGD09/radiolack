@@ -296,7 +296,8 @@ export class PluginsPane {
   /** @type {string | null} */
   #pending = null;          // a plugin started or shown from here, whose tab opens once it runs
   #pressTimer = 0;          // while a press on what the pane draws again lasts, until its click: its draws wait
-  #pressOn = '';            // the tab and receiver shown as it began (#showing)
+  /** @type {{tab: string | null, radio: number | null}} */
+  #pressOn = { tab: null, radio: null };    // the tab and receiver shown as it began
   #folded = ONE_VIEW.matches;   // on one view, the results come only when this interface asks for them
   #full = false;
   #widthPx = 0;             // 0: the default share of the window
@@ -463,11 +464,13 @@ export class PluginsPane {
       }
     });
     window.addEventListener('click', (event) => {
-      // Another plugin's tab, or another receiver's, took the place of the one pressed, which still showed: the
-      // press would act on what it did not show.
+      // Another receiver, or in the pane another tab, took the place of the one shown as the press began, whose
+      // controls it held: it would act on what it did not show.
       const target = /** @type {Node} */ (event.target);
-      if (this.#pressTimer && this.#pressOn !== this.#showing()
-        && [this.#head, this.#body, this.#panel].some((part) => part.contains(target))) {
+      const tabParts = [this.#head, this.#body, this.#panel];
+      const gone = this.#pressOn.radio !== this.#shownRadio() ? [...tabParts, this.#list, this.#tabs, this.#chips]
+        : this.#pressOn.tab !== this.#tab ? tabParts : [];
+      if (this.#pressTimer && gone.some((part) => part.contains(target))) {
         event.preventDefault();
         event.stopPropagation();
       }
@@ -1305,15 +1308,10 @@ export class PluginsPane {
 
   // Decode.
 
-  /** The tab shown and its receiver, which a press on the pane acts on. */
-  #showing() {
-    return JSON.stringify([this.#tab, this.#shownRadio()]);
-  }
-
   /** A press on what the pane draws again began: what it lands on stays until it ends. */
   #startPress() {
     window.clearTimeout(this.#pressTimer);
-    this.#pressOn = this.#showing();
+    this.#pressOn = { tab: this.#tab, radio: this.#shownRadio() };
     this.#pressTimer = window.setTimeout(() => this.#endPress(), PRESS_HOLD_MS);
   }
 

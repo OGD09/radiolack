@@ -6079,6 +6079,32 @@ class BrowserTest(unittest.TestCase):
                 expect(tabs).to_have_count(1)
             server.stop()
 
+    def test_a_press_on_decode_never_acts_on_the_receiver_that_takes_the_place_of_the_one_shown(self):
+        # The receiver shown is removed from another interface under a press on SSTV's switch: receiver 1 comes in
+        # its place, and the press starts nothing there.
+        for browser in BROWSERS:
+            server = LocalServer(more_sources=[SyntheticBand()])
+            server.start()
+            self.addCleanup(server.stop)
+            with self.subTest(browser=browser), self.interfaces(browser, server.url, 2) as [page, other]:
+                for shown in (page, other):
+                    shown.locator('#radio-cards button[aria-label^="Show receiver"]').click()
+                    expect(shown.locator("#radio-cards > li.shown")).not_to_have_attribute("aria-label", "Receiver 1")
+                self.open_menu(page, "decode")
+                switch = page.locator('#menu li[data-plugin="sstv"] [data-action="toggle"]')
+                expect(switch).to_have_attribute("aria-checked", "false")
+                box = switch.bounding_box()
+                page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+                page.mouse.down()
+                other.locator("#radio-remove").click()
+                expect(other.locator("#radio-cards > li")).to_have_count(1)
+                page.wait_for_timeout(500)      # the state has come to this interface too
+                page.mouse.up()
+                page.wait_for_timeout(500)      # what a click would have started would show
+                expect(switch).to_have_attribute("aria-checked", "false")
+                expect(switch).to_have_attribute("aria-expanded", "false")
+            server.stop()
+
     def test_a_vessel_s_card_stays_open_while_another_plugin_starts(self):
         # The chips under the frequency change as SSTV starts; the card of a vessel being named stays, with what
         # was typed in it: only the chips' own cards, the lock's and a suggestion's, go with their chip.
