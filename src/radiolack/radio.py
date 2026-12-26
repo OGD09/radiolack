@@ -180,7 +180,7 @@ from .fine import REMOTE_FINE_BINS, FineSpectrum, encode_fine
 from .keptscans import KeptScan, KeptScans, checked_name
 from .orbits import SPEED_OF_LIGHT_KM_S, PredictionError
 from .pllcheck import LOST, MAX_MOVE_HZ, Point, choose_points, identify
-from .plugins.core import HEADLESS_JOURNALS, JSON_LINES, NMEA, Plugin, Value, channel_rate
+from .plugins.core import HEADLESS_JOURNALS, JSON_LINES, NMEA, ImagePart, Plugin, Value, channel_rate
 from .plugins.host import PluginHost
 from .recordings import (JOURNAL_SUFFIX, JSON_LINES_SUFFIX, NMEA_SUFFIX, WAV_HEADER, AudioRecording, ChannelRecording,
                          IQReader, IQRecording, JournalRecording, Recording, meta_name, save_image)
@@ -808,6 +808,11 @@ class Radio:
         if changes.get("run") is True or changes.get("reserve") is True:
             self._plugins.kept_by_client(str(changes["id"]))
 
+    async def plugin_image(self, plugin_id: str, number: int, view: str, offset: int, length: int) -> ImagePart | None:
+        """Some of a plugin's image's PNG file, for the server's download
+        (``Results.image_part``); None for one that is not kept."""
+        return self._plugins.image_part(plugin_id, number, view, offset, length)
+
     def plan_changed(self) -> None:
         """The band plan in use changed: the plugins' settings that it
         gives follow it."""
@@ -1263,7 +1268,7 @@ class Radio:
         """What to say at the set of ``taken`` when the receiver gave no
         sample since its rise, as one unplugged, to Meteor-M or the audio
         recording that waited for them; None otherwise."""
-        if taken["heard"] or time.time() < taken["set_s"] or not (taken["imaging"] or taken["record_audio"]):
+        if taken["heard"] or not _has_set(taken) or not (taken["imaging"] or taken["record_audio"]):
             return None
         why = self.source.describe()["detail"]
         return f"{taken['name']}'s pass brought nothing: its receiver gave no samples" + (f" ({why})" if why else "")
@@ -1322,7 +1327,7 @@ class Radio:
             log.info("%s's pass ends: its audio recording stops", taken["name"])
             self._stop_recording("audio", None)
         if not taken["imaging"]:
-            self._end_follow("set" if time.time() >= taken["set_s"] else "stopped")
+            self._end_follow("set" if _has_set(taken) else "stopped")
         vfo = taken.get("vfo")
         if vfo is not None and (self._demod.mode, self._demod.bandwidth_hz) != (vfo.mode, vfo.bandwidth_hz):
             self._demod = dataclasses.replace(self._demod, mode=vfo.mode, bandwidth_hz=vfo.bandwidth_hz)
@@ -3543,6 +3548,12 @@ def may_read(reopen: Mapping[str, Any], receiver: str) -> bool:
         return False
     args = parse_args(reopen["args"])
     return not args.get("serial") and receiver.startswith(f"soapy {args['driver']} ")
+
+
+def _has_set(taken: Mapping[str, Any]) -> bool:
+    """Whether the pass ``taken`` has set, to EDGE_S: planned again since, its
+    set may lie that much sooner, where the scheduler takes it back."""
+    return time.time() >= taken["set_s"] - orbits.EDGE_S
 
 
 def _checked_pass(described: Mapping[str, object]) -> dict[str, Any]:

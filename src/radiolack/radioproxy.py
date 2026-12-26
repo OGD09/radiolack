@@ -21,6 +21,7 @@ import sys
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+from .plugins.core import ImagePart
 from .plugins.lorakeys import from_joined_copy
 from .radio import may_read, source_summary
 from .radioproc import CALLS, CLOSE_S, Channel
@@ -34,6 +35,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 KILLED_S = 5.0      # for a killed process to end
+IMAGE_S = 10.0      # for a process to answer with a part of an image's file
 
 
 class _SourceMirror:
@@ -73,6 +75,8 @@ class RadioProcess:
                        "frame_rate": frame_rate}
         self._waiting: list[tuple[dict[str, Any], bytes]] = []     # what to send once the process runs
         self._channel: Channel | None = None
+        self._parts: dict[int, asyncio.Future[ImagePart | None]] = {}     # the parts of images asked for, by number
+        self._parts_asked = 0
         self._process: asyncio.subprocess.Process | None = None
         self._task: asyncio.Future[None] | None = None
         self._closed = False
@@ -191,6 +195,23 @@ class RadioProcess:
     def configure_follow(self, changes: Mapping[str, object], subscription: Subscription | None = None) -> None:
         self._call("configure_follow", "follow", changes, subscription=subscription)
 
+    async def plugin_image(self, plugin_id: str, number: int, view: str, offset: int, length: int) -> ImagePart | None:
+        """Some of a plugin's image's file, asked from the radio's process:
+        a part at a time, so that the sound crosses between two of them."""
+        if self._closed or self._channel is None:
+            return None
+        self._parts_asked += 1
+        asked = self._parts_asked
+        part = self._parts[asked] = asyncio.get_running_loop().create_future()
+        self._post({"op": "image", "asked": asked, "id": plugin_id, "number": number, "view": view,
+                    "offset": offset, "length": length})
+        try:
+            return await asyncio.wait_for(part, IMAGE_S)
+        except asyncio.TimeoutError:
+            return None
+        finally:
+            self._parts.pop(asked, None)
+
     def take_pass(self, described: Mapping[str, object]) -> None:
         """The scheduler's pass, for the radio's process, whose refusal
         comes later (``Scheduler.refused``)."""
@@ -300,6 +321,9 @@ class RadioProcess:
             self._process.kill()
         finally:
             channel.close()
+            for part in self._parts.values():
+                if not part.done():
+                    part.set_result(None)
         await self._process.wait()
         if not self._closed:
             self._fail(self.failure or f"its process ended ({self._process.returncode})")
@@ -331,6 +355,11 @@ class RadioProcess:
                 subscription = self._client(client_id)
                 if put is not None and subscription is not None:
                     getattr(subscription, put)(data)
+        elif op == "image":
+            part = self._parts.get(header.get("asked", 0))
+            if part is not None and not part.done():
+                size = header.get("size")
+                part.set_result(None if size is None else ImagePart(size, header["started_s"], data))
         elif op == "states":
             self._states.update(header["states"])
             for kind, ids in header.get("clients", {}).items():

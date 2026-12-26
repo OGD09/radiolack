@@ -6790,6 +6790,53 @@ variants A and A, kept outside the repository:
   own row above the buttons. The Record menu lists the channel's
   recording as it grows.
 
+### Meteor-M's images over a slow link (2026-12-25)
+
+A 12-minute pass's composite is a PNG file of about 20 MB. Sent through
+the stream, in base64, it held up the sound and the spectrum of a device
+on a slow link for as long as it took to send, and one through a second
+receiver never came, beyond what a message from its process may hold.
+
+- **The files by HTTP** (`server.py`, `/plugin-images/...`, protocol.md):
+  each read part by part (`Results.image_part`) from the one copy that
+  the plugin keeps, across a radio's process too
+  (`RadioProcess.plugin_image`), so that a client that reads slowly holds
+  32 KiB, not a file. Two at once to a client, six in all, eight more of
+  a client's waiting. An image that leaves the plugin meanwhile, a client
+  that takes nothing for 20 s, a device forgotten or remote access off
+  end the download; nothing logged names the image or the pass.
+- **The sound first**: TCP alone would fill the link's queue with the
+  image, the sound waiting behind it. What is on its way to a device of
+  an image, sent and not acknowledged, stays within what its link carries
+  in its round trip and 20 ms, both measured as it goes, 8 KiB at least
+  (`_Pace`, from Linux's sockets): the sound waits 20 ms behind it, and a
+  link with a long round trip carries it as fast.
+- **A thumbnail** (`THUMBNAIL_VIEW`), the first view averaged to 384
+  pixels on its longest side, made in the plugin's thread and counted in
+  the 256 MiB: three device pixels for each of the gallery's on a phone.
+  It goes by HTTP too: the 90 KB of a pass's would take longer on such a
+  link than the player's 150 ms.
+- **The mesh alone** (`MESH_VIEW`), for the map, through the stream.
+- **The stream still gives whole images**, to an interface that asks for
+  them so; one beyond a process's bound is now answered by an error.
+
+Measured on roamer, a device's link held to a rate by Linux's `tc`,
+four 12-minute passes in the tab, the sound through a model of the
+player, which holds 150 ms:
+
+| Link | Receiver | Before | Now |
+| --- | --- | --- | --- |
+| 0.5 MB/s | first | no sound nor spectrum for the 120 s measured, first image after 46 s | thumbnails in 0.8 s, the image in 45 s, the reserve 48 ms at least, 59 without images |
+| 0.5 MB/s | second | no image, the sound cut once | the same times, 35 ms, 57 without images |
+| 1 MB/s | first | no sound nor spectrum for 120 s, first image after 24 s | thumbnails in 0.4 s, the image in 22 s, 20 ms |
+| 1 MB/s | second | no image, the sound cut once | the same times, 50 ms |
+
+No frame of the sound was lost now, and the player never ran dry. The
+same with a round trip of 50 ms more at 0.5 MB/s: the image in 47 s, 56 ms.
+A real phone on Wi-Fi was not measured.
+
+The interface takes the files this way in a pull request of its own.
+
 ### Meteor-M's done when
 
 Meteor-M's step is done when the owner, with an antenna for 137 MHz on

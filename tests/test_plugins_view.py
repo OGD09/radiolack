@@ -127,7 +127,7 @@ console.log(JSON.stringify({
     .map((views) => s.decodePluginResults(results({ images: [{ ...image({}), ...views }] }))?.images)
     .map((images) => images && [images[0].views, images[0].viewsBytes]),
   overlays: [{ overlay_bytes: 480 }, {}, { overlay_bytes: -1 }, { overlay_bytes: 'x' },
-    { views: ['colour', 'overlay'], views_bytes: [1, 1] }]
+    { views: ['colour', 'overlay'], views_bytes: [1, 1] }, { overlay_bytes: 480, thumbnail_bytes: 93000, mesh: true }]
     .map((more) => s.decodePluginResults(results({ images: [{ ...image({}), ...more }] }))?.images)
     .map((images) => images && images[0].overlayBytes),
   problems: [state({ image_problem: 'the disk is full' }), state({ image_problem: '' }), state({ image_problem: 3 }),
@@ -810,7 +810,8 @@ class PluginsViewTest(unittest.TestCase):
                                         None, None])
         # Its overlay's size, none from an older engine, and no results from a malformed size or a view named as
         # the overlay is asked for.
-        self.assertEqual(out["overlays"], [480, 0, None, None, None])
+        # The last from an engine that gives its images over HTTP: read as before without knowing its fields.
+        self.assertEqual(out["overlays"], [480, 0, None, None, None, 480])
         # Why its latest image was not saved; none from an empty or malformed field, or an older engine.
         self.assertEqual(out["problems"], ["the disk is full", None, None, None])
         # The recording it decodes and its channel's recording; none from a malformed field or an older engine.

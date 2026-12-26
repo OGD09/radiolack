@@ -10,6 +10,7 @@ import http.cookies
 import json
 import socket
 import ssl
+import sys
 import tempfile
 import time
 import unittest
@@ -20,12 +21,14 @@ import aiohttp
 from aiohttp.abc import AbstractResolver
 
 from radiolack import __version__, voice
+from radiolack.engine import Engine
+from radiolack.plugins.core import ImagePart
 from radiolack.radio import REMOTE_BINS
 from radiolack.plugins import adsb, ais, aprs, ft8plugin, ism, lora, meteor, pagers, satellites, sstvplugin
 from radiolack.fine import FRAME_KIND_FINE, REMOTE_FINE_BINS
 from radiolack.recordings import wav_header
 from radiolack.remote import REMOTE_FILE, SESSION_COOKIE
-from radiolack.server import CLOSE_MOVING, CLOSE_NOT_PAIRED, CLOSE_REMOTE_OFF, LocalServer, _limit_unsent
+from radiolack.server import CLOSE_MOVING, CLOSE_NOT_PAIRED, CLOSE_REMOTE_OFF, LocalServer, _limit_unsent, _Pace
 from radiolack.spectrum import FRAME_HEADER, FRAME_KIND_SPECTRUM
 from radiolack.store import Store
 from tests.test_tiles import PNG as TILE_PNG, StandInTileServer
@@ -437,6 +440,51 @@ class RemoteAccessTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(seen, {"type": "map_tiles", **shown, "maps": {"adsb": shown, "aprs": shown, "satellites": shown, "ism": shown,
                                                     "ais": shown, "meteor": shown, "ft8": shown, "lora": shown}})
 
+    async def test_a_paired_device_gets_a_plugin_s_image_until_it_is_forgotten(self):
+        part = ImagePart(1024 * 1024, 1.0, bytes(1024))
+        asked: list[tuple] = []
+
+        async def plugin_image(_engine, *where) -> ImagePart:
+            asked.append(where)
+            await asyncio.sleep(0.02)       # 20 s for the whole
+            return part
+
+        self.enterContext(mock.patch.object(Engine, "plugin_image", plugin_image))
+        await self.turn_on()
+        path = "plugin-images/2/meteor/7/colour"
+        self.assertEqual((await self.get(self.device(), path))[0], 403)     # not paired
+        self.assertEqual(asked, [])
+        device = self.device()
+        await self.pair(device)
+        [paired] = (await self.next_remote(lambda state: state["devices"]))["devices"]
+        self.assertEqual((await self.get(device, path, headers={"Sec-Fetch-Site": "cross-site"}))[0], 403)
+        self.assertEqual(asked, [])
+        async with device.get(f"{self.base}{path}") as response:
+            self.assertEqual((response.status, response.headers["Content-Type"], response.headers["Cache-Control"],
+                              response.headers["X-Content-Type-Options"]), (200, "image/png", "no-store", "nosniff"))
+            await response.content.readexactly(2048)
+            self.assertEqual(asked[1][:5], (2, "meteor", 7, "colour", 1024))
+            await self.local.send_json({"type": "remote", "forget": paired["id"]})
+            with self.assertRaises(aiohttp.ClientPayloadError):
+                await asyncio.wait_for(response.content.read(), WAIT_S)
+        self.assertLess(len(asked), 1024)
+        self.assertEqual((await self.get(device, path))[0], 403)
+
+    async def test_a_device_that_leaves_an_image_on_its_way_logs_nothing(self):
+        async def plugin_image(_engine, *where) -> ImagePart:
+            return ImagePart(1 << 28, 1.0, bytes(where[-1]))
+
+        self.enterContext(mock.patch.object(Engine, "plugin_image", plugin_image))
+        await self.turn_on()
+        device = self.device()
+        await self.pair(device)
+        with self.assertNoLogs(level="WARNING"):        # closing the images' tab is no error
+            async with device.get(f"{self.base}plugin-images/2/meteor/7/colour") as response:
+                await response.content.readexactly(2048)
+                await asyncio.sleep(0.3)        # it reads no more: what is on its way waits
+                response.close()
+            await asyncio.sleep(0.3)
+
     async def test_a_paired_device_records_and_downloads_but_does_not_choose_the_folder(self):
         await self.turn_on()
         folder = self.directory.parent / "recordings"
@@ -731,6 +779,47 @@ class UnsentLimitTest(unittest.IsolatedAsyncioTestCase):
             sock = server_side.transport.get_extra_info("socket")
             self.assertEqual(sock.getsockopt(socket.IPPROTO_TCP, socket.TCP_NOTSENT_LOWAT), 16 * 1024)
         _limit_unsent(None)     # a request whose connection already closed
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux's sockets tell what is not acknowledged")
+    async def test_an_image_waits_for_what_is_on_its_way_to_be_acknowledged(self):
+        with socket.socket() as listening:
+            listening.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)     # little taken unread
+            listening.bind(("127.0.0.1", 0))
+            listening.listen(1)
+            sending = socket.create_connection(listening.getsockname())
+            sending.setblocking(False)
+            device, _ = listening.accept()
+        with sending, device:
+            transport = mock.Mock(spec=asyncio.WriteTransport)
+            transport.get_extra_info.return_value = sending
+            self.enterContext(mock.patch("radiolack.server._IMAGE_AHEAD_LEAST", 4096))     # less than waits unread
+            pace = _Pace(transport)
+            await asyncio.wait_for(pace.sent(0), 5)
+            self.assertTrue(0 < pace._round_trip_s() < 1)
+            left = sending.send(bytes(32 * 1024))
+            waits = asyncio.ensure_future(pace.sent(left))
+            self.assertEqual(await asyncio.wait({waits}, timeout=0.3), (set(), {waits}))
+            device.settimeout(5)
+            while left:
+                left -= len(await asyncio.to_thread(device.recv, left))
+            await asyncio.wait_for(waits, 5)
+        await pace.sent(1)      # its socket closed: nothing to wait for
+        await _Pace(None).sent(1)
+
+    def test_an_image_s_pace_follows_what_the_link_carries(self):
+        now_s = 100.0
+        with mock.patch("radiolack.server.time.monotonic", lambda: now_s):
+            pace = _Pace(None)
+            self.assertEqual(pace._bound, 8 * 1024)
+            for rate, round_trip_s, bound in ((1e6, 0.0, 20_000), (1e6, 0.05, 70_000), (5e5, 0.03, 25_000),
+                                              (1e4, 0.05, 8 * 1024), (1e9, 0.05, 1024 * 1024)):
+                with (self.subTest(rate=rate, round_trip_s=round_trip_s),
+                      mock.patch.object(pace, "_round_trip_s", return_value=round_trip_s)):
+                    now_s += 0.2
+                    pace._measure(pace._measured[1] + int(rate * 0.2))
+                    self.assertAlmostEqual(pace._bound, bound, delta=1)
+                    pace._measure(pace._measured[1])        # too soon to measure
+                    self.assertAlmostEqual(pace._bound, bound, delta=1)
 
 
 if __name__ == "__main__":
