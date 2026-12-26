@@ -8097,6 +8097,21 @@ Each block apart from the plugin and tested alone, in
   `tools/watch_plugin.py` never hold one; a test looks for a made-up key
   in each. The interface forgets what was typed as soon as the key is
   kept, or its form or the settings close.
+- **Never lost without a word**: the form closes once the engine answers
+  what Save sent. When the connection is lost before that, it stays open
+  with what was typed, even as the pane comes back, and asks to press
+  Save again; on the next connection, only a name that no key had before
+  shows that the key arrived. When LoRa stopped meanwhile, or another
+  receiver shows, the settings close and forget what was typed, which the
+  Keys part says when they next open. A connection begins on the first
+  receiver, so on any other the form does not last over it.
+- **A password field**, though an ordinary browser's password manager may
+  offer to keep a key, which README.md tells the user to decline;
+  Radiolack's window has none. A text field shown as dots
+  (`-webkit-text-security`), tried on 2026-12-26 in its place, brings no
+  such offer but hides the key less: under X11, Firefox gives a selection
+  of it in the clear to a middle click, and Chrome gives its value in the
+  clear to screen readers, where a password field gives dots.
 
 ### LoRa's results
 

@@ -303,6 +303,8 @@ export class PluginsPane {
   #full = false;
   #widthPx = 0;             // 0: the default share of the window
   #settingsOpen = false;
+  /** @type {boolean} */
+  #reopening = false;       // the connection is back, its plugins' state not yet received
   #settingsSkipped = false; // the settings' draw waits for the text field typed in to lose the focus
   /** @type {string | null} */
   #focusChoices = null;     // the plugin whose switch opened its choices, the first of which takes the focus
@@ -587,6 +589,8 @@ export class PluginsPane {
   reset() {
     this.#entries = this.#host.stream.plugins;
     this.#state = null;
+    this.#reopening = true;
+    this.#keys.settings = '';
     this.#follow = NO_FOLLOW;
     this.#results.clear();
     this.#tracks.clear();
@@ -620,6 +624,7 @@ export class PluginsPane {
       // Its plugins' state comes after this message, once its process can send it: until then, nothing runs
       // on it that the pane would show, rather than the former receiver's plugins as its own.
       this.#state = null;
+      this.#reopening = false;      // nor the former receiver's settings
     }
     this.#radios = radios;
     this.#satSettings.auto.setRadios(radios.radios, this.#host.radioLabel);
@@ -630,6 +635,7 @@ export class PluginsPane {
   /** @param {PluginsState} state */
   setState(state) {
     this.#state = state;
+    this.#reopening = false;
     const active = this.#tabIds();
     // A plugin started here, or one that the user asked to see, opens its tab once it runs.
     if (this.#pending !== null && active.includes(this.#pending)) {
@@ -1013,6 +1019,11 @@ export class PluginsPane {
     // The outputs' note alone: the settings drawn again would take the focus from the keys' buttons.
     const note = /** @type {HTMLElement | null} */ (this.#panel.querySelector('#pane-keys-note'));
     if (note) note.hidden = !this.#loraKeys.held;
+  }
+
+  /** The connection was lost: the keys' form tells it, if it waited for an answer. */
+  connectionLost() {
+    this.#loraKeys.lost();
   }
 
   /** @param {string} message  why the engine refused a key's change */
@@ -3552,6 +3563,8 @@ export class PluginsPane {
 
   #drawSettings() {
     if (this.#pressTimer) return;     // drawn once the press ends (#endPress)
+    // The settings open stay, with what is typed in the keys' form, until the plugins' state tells of them.
+    if (this.#reopening && this.#settingsOpen) return;
     const id = this.#tab;
     const entry = id === null ? undefined : this.#entry(id);
     const state = id === null ? undefined : this.#pluginState(id);
