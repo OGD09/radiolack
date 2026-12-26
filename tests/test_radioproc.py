@@ -941,10 +941,14 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((seen["1000003"]["type"], seen["1000003"]["message"]), ("alphanumeric",
                                                                                  "TEST PAGE AT 1200 BAUDS"))
         self.assertEqual((seen["1000014"]["protocol"], seen["1000014"]["message"]), ("POCSAG 512", "0123456789"))
-        # Only these addresses: one address kept, the others' pages dropped.
+        # Only these addresses: one address kept, the others' pages dropped, and those shown leave at once.
         radio.configure_plugin({"id": "pagers", "settings": {"only": " 1000014 "}}, subscription)
         await message_where(subscription, state("plugins", lambda message: any(
             entry["id"] == "pagers" and entry["settings"]["only"] == "1000014" for entry in message["plugins"])))
+        left = await message_where(subscription, lambda message: isinstance(message, dict)
+                                   and message.get("type") == "plugin_results" and message["reset"])
+        self.assertEqual([entity["key"] for entity in left["entities"]], ["1000014"])
+        self.assertEqual({each["fields"]["address"] for each in left["messages"]}, {"1000014"})
         after: list[str] = []      # two rounds of the fake band, POCSAG's and FLEX's, take about 43 s
 
         def two_pages_of_1000014(message: object) -> bool:

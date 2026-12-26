@@ -871,7 +871,12 @@ class Plugin:
     (report.py). ``keys``, for one that decrypts with the keys that the
     user types, LoRa's (lorakeys.py): its blocks carry them, and its
     settings show their list. ``no_channels`` is why a "channels" plugin
-    waits while its settings and the band plan give it none."""
+    waits while its settings and the band plan give it none.
+    ``still_shown``, for a plugin whose settings choose what it shows,
+    the pagers' Only these addresses, takes the fields of an entity or a
+    message kept and the settings, and gives those that these settings
+    still show, None for one that they do not: new settings then take the
+    others out of the results at once, from every interface."""
 
     id: str
     name: str
@@ -912,6 +917,7 @@ class Plugin:
     unreported: bool = False
     keys: bool = False
     no_channels: str = "the band plan names none of its channels"
+    still_shown: Callable[[Mapping[str, Any], Mapping[str, Value]], Mapping[str, Any] | None] | None = None
 
     def __post_init__(self) -> None:
         if not self.id.isascii() or not self.id.replace("_", "").isalnum() or not self.id[:1].isalpha():
@@ -1163,7 +1169,9 @@ class Results:
     check made it drop and those checked (``Output.dropped``), None while it
     counts none. ``version`` grows at each change of the entities, the
     messages, that count and the images that ended, ``live_version`` at
-    each change of what it shows."""
+    each change of what it shows. ``withdrawn`` is the version of the
+    latest ``withdraw`` that took a message out: an interface that heard
+    an older one receives them all again, as it adds to those it has."""
 
     def __init__(self, entity_s: float = DEFAULT_ENTITY_S, messages: int = DEFAULT_MESSAGES,
                  images: int = 0, entities: int = ENTITIES_MAX, name: str = "a plugin") -> None:
@@ -1178,6 +1186,7 @@ class Results:
         self._sequence = 0      # the latest message's
         self.dropped: tuple[int, int] | None = None
         self.version = 0
+        self.withdrawn = 0
         self._images: collections.deque[dict[str, Any]] = collections.deque(maxlen=max(images, 1))
         self._number = 0        # the latest image's
         self._live_fields: dict[str, Any] = {}
@@ -1232,6 +1241,24 @@ class Results:
                 del self._entities[key]
             if gone:
                 self.version += 1
+
+    def withdraw(self, still_shown: Callable[[Mapping[str, Any]], Mapping[str, Any] | None]) -> None:
+        """Keep of the entities and the messages the fields that
+        ``still_shown`` gives, those for which it gives None leaving
+        (``Plugin.still_shown``)."""
+        with self._lock:
+            entities = {key: {**entity, "fields": dict(fields)} for key, entity in self._entities.items()
+                        if (fields := still_shown(entity["fields"])) is not None}
+            messages = [{**message, "fields": dict(fields)} for message in self._messages
+                        if (fields := still_shown(message["fields"])) is not None]
+            fewer = messages != list(self._messages)
+            if not fewer and entities == self._entities:
+                return
+            self._entities = entities
+            self.version += 1
+            if fewer:
+                self._messages = collections.deque(messages, maxlen=self._messages.maxlen)
+                self.withdrawn = self.version
 
     def since(self, sequence: int) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int]:
         """Every entity, the messages kept after ``sequence``, and the
@@ -1680,6 +1707,13 @@ class PluginRun:
             self._settings = dict(settings)
             self._settings_changed = True
 
+    def withdraw(self, settings: Mapping[str, Value]) -> None:
+        """Take out of the results what ``settings`` no longer show
+        (``Plugin.still_shown``), whether it runs, waits or stopped."""
+        still_shown = self.plugin.still_shown
+        if still_shown is not None:
+            self.results.withdraw(lambda fields: still_shown(fields, settings))
+
     def feed(self, samples: np.ndarray, rate_hz: float, frequency_hz: float, time_s: float,
              rate_scale: float = 1.0, mode: str | None = None, vfo_hz: float | None = None,
              lost_s: float = 0.0) -> None:
@@ -1875,6 +1909,8 @@ class PluginRun:
         if output.learned and not plugin.keys:
             raise TypeError("a plugin that takes no keys returned one")
         self.results.add(output, time_s)
+        if self._settings_changed:      # decoded with the settings before those that withdrew the others
+            self.withdraw(self._settings)
         self._save(output)
         self._publish(output)
         if output.learned and self.recording is None:

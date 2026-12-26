@@ -583,6 +583,31 @@ class ResultsTest(unittest.TestCase):
         self.assertEqual(latest, 5)
         self.assertEqual([message["fields"]["n"] for message in results.since(4)[1]], [4])
 
+    def test_withdraws_what_is_no_longer_shown(self) -> None:
+        results = Results(entity_s=60.0, messages=3)
+        results.add(Output(entities={"a": {"x": 1}, "b": {"x": 2}}, messages=[{"x": 1}, {"x": 2}]), 100.0)
+        version = results.version
+        results.withdraw(lambda fields: fields)
+        self.assertEqual((results.version, results.withdrawn), (version, 0))       # nothing left: nothing to tell
+        results.withdraw(lambda fields: fields if fields["x"] == 2 else None)
+        entities, messages, latest = results.since(0)
+        self.assertEqual([entity["key"] for entity in entities], ["b"])
+        self.assertEqual([(each["sequence"], each["fields"]) for each in messages], [(2, {"x": 2})])
+        self.assertEqual((latest, results.version, results.withdrawn), (2, version + 1, version + 1))
+        # The messages go on after it, its bound of messages kept; fields changed are told too.
+        results.add(Output(messages=[{"x": 2}] * 3), 101.0)
+        self.assertEqual([each["sequence"] for each in results.since(0)[1]], [3, 4, 5])
+        results.withdraw(lambda fields: {"x": 3})
+        self.assertEqual([each["fields"] for each in results.since(0)[1]], [{"x": 3}] * 3)
+        self.assertEqual(results.withdrawn, results.version)
+
+    def test_an_entity_alone_withdrawn_leaves_the_messages_as_they_were_told(self) -> None:
+        results = Results(entity_s=60.0, messages=3)
+        results.add(Output(entities={"a": {"x": 1}}), 100.0)
+        version = results.version
+        results.withdraw(lambda fields: None)
+        self.assertEqual((results.since(0)[0], results.version, results.withdrawn), ([], version + 1, 0))
+
     def test_keeps_its_bound_of_entities_those_without_news_the_longest_leaving(self) -> None:
         results = Results(entity_s=3600.0, entities=3, name="Probe")
         results.add(Output(entities={"a": {}, "b": {}, "c": {}}), 1.0)
@@ -756,6 +781,18 @@ class RunTest(unittest.TestCase):
     def entity(self, run: PluginRun, key: str) -> dict:
         eventually(lambda: any(entity["key"] == key for entity in run.results.since(0)[0]))
         return next(entity for entity in run.results.since(0)[0] if entity["key"] == key)
+
+    def test_what_was_decoded_with_the_settings_before_leaves_with_the_others(self) -> None:
+        # Held in its block by the test, its decoder returns what the settings given meanwhile no longer show.
+        plugin = dataclasses.replace(probe_plugins.HELD, still_shown=lambda fields, settings: None)
+        run, _ = self.start(plugin)
+        run.feed(tone(8192, 1000.0), RATE_HZ, CENTRE_HZ, 1000.0)
+        eventually(lambda: probe_plugins.MADE)
+        run.configure({"changed": True})
+        run.withdraw({"changed": True})
+        probe_plugins.RELEASE.set()
+        eventually(lambda: run.results.withdrawn)       # added, then withdrawn
+        self.assertEqual(run.results.since(0)[1], [])
 
     def test_decodes_the_receiver_s_blocks(self) -> None:
         run, _ = self.start(probe_plugins.PLUGIN, {"every": 2, "label": "two", "fail": False})

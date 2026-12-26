@@ -5290,11 +5290,24 @@ class BrowserTest(unittest.TestCase):
                 first = body.locator("ol.journal li", has_text="LoRa APRS").first
                 expect(first.locator(".who")).to_have_text("Q3LMN-10")
 
+    def selection_pixels(self, page) -> int:
+        """The pixels of the pane's map in the selection's blue, blended with the map under them."""
+        return page.locator("#pane-body .map canvas").evaluate("""(canvas) => {
+            const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+            let n = 0;
+            for (let i = 0; i < data.length; i += 4) {
+              if (data[i + 2] - data[i] >= 12 && data[i + 2] - data[i + 1] >= 5) n += 1;
+            }
+            return n;
+          }""")
+
     @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
     def test_meshtastic_shows_encrypted_until_its_default_channel_is_ticked(self):
         # LoRa's second format (plugins.md, Where LoRa stands, pull request 7a): unticked at first under the line on
         # private correspondence, then its nodes by their number, encrypted; its default channel's box brings the
-        # buoy's name, its position on the map and its text, the other node's channel staying encrypted.
+        # buoy's name, its position on the map and its text, the other node's channel staying encrypted. Its position is
+        # rounded: its cell is drawn once it is selected, and its card says how far it may be. A harbour that came
+        # through the internet says so and has no place on the map, its long name cut but in its card.
         FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
         for browser in BROWSERS:
             server = LocalServer(source=RtlSdrSource("lora-mesh", program=FAKE_RTL_TCP, centre_hz=434_100_000,
@@ -5326,12 +5339,46 @@ class BrowserTest(unittest.TestCase):
                 expect(buoy).to_contain_text("battery 81%", timeout=40_000)
                 expect(boat).to_contain_text("encrypted")
                 page.get_by_role("button", name="LoRa's settings").click()
+                name = "Harbour at the far end of the long bays"
+                harbour = body.locator("tbody tr", has_text="Harbour")
+                expect(harbour).to_contain_text("via the internet", timeout=40_000)
+                pick = harbour.locator(".pick")
+                expect(pick).to_have_attribute("aria-label", f"{name}: select it on the map, its details")
+                self.assertTrue(pick.evaluate("node => node.scrollWidth > node.clientWidth"))
+                pick.click()
+                card = page.locator("#plugin-card")
+                expect(card.locator("h3")).to_have_text(name)
+                expect(card).to_contain_text("Heardvia the internet")
+                expect(card).not_to_contain_text("Latitude")
+                self.assertTrue(card.locator("h3").evaluate("node => node.scrollWidth <= node.clientWidth"))
+                page.keyboard.press("Escape")
+                buoy.locator(".pick").click()
+                expect(card).to_contain_text(re.compile("Position within1.9 NM"))
+                page.keyboard.press("Escape")
+                expect(card).to_be_hidden()
+                for _ in range(3):
+                    body.get_by_role("button", name="Zoom in").click()
+                    page.wait_for_timeout(500)      # the glide ends
+                chosen = self.selection_pixels(page)
+                pick.click()        # the harbour, which the map does not draw
+                page.keyboard.press("Escape")
+                page.wait_for_timeout(500)
+                self.assertGreater(chosen, self.selection_pixels(page) + 5_000)
                 body.get_by_role("button", name="Journal", exact=True).click()
                 said = body.locator("ol.journal li", has_text='Text to all: "Sea calm, all well"').first
                 expect(said).to_be_visible(timeout=40_000)
                 # By its number while its name has not been read.
                 expect(said.locator(".who")).to_have_text(re.compile("^(Buoy north|!0badf00d)$"))
                 expect(body.locator("ol.journal")).not_to_contain_text("Made up")
+                expect(body.locator("ol.journal li", has_text="within 1.9 NM").first).to_be_visible(timeout=40_000)
+                far = body.locator("ol.journal li", has_text="Position -30.20000").first
+                expect(far).to_contain_text("via the internet", timeout=40_000)
+                self.assertLessEqual(far.locator(".who").bounding_box()["width"], 181)
+                # A name that fits shows whole however long its line is, on a phone's width too.
+                page.set_viewport_size({"width": 390, "height": 700})
+                placed = body.locator("ol.journal li", has_text="within 1.9 NM").first.locator(".who")
+                expect(placed).to_be_visible()
+                self.assertTrue(placed.evaluate("node => node.scrollWidth <= node.clientWidth + 1"))
             # Before the next browser's: three at once on one computer lose the frames that this waits for.
             server.stop()
 
@@ -5688,6 +5735,28 @@ class BrowserTest(unittest.TestCase):
         expect(whole).to_have_text(text)
         self.assertTrue(whole.evaluate(fits))
         self.assertGreater(whole.bounding_box()["height"], 60)       # over several lines
+        # Another interface narrows Only these addresses: the other address leaves, with its page, and the card open
+        # on the one kept stays, with the name being typed.
+        page.keyboard.press("Escape")
+        other = {**fields, "address": "1000014", "message": "OTHER PAGE"}
+        outputs.append(Output(entities={"1000014": {**other, "pages": 1, "name_key": "1000014"}},
+                              messages=[{"says": "1000014, POCSAG 1200, function 3, alphanumeric: OTHER PAGE", **other}]))
+        rows = page.locator("#pane-body table.results tbody tr")
+        expect(rows).to_have_count(2)
+        rows.filter(has_text="1000003").locator(".pick").click()
+        name = page.get_by_role("dialog").get_by_label("Name")
+        name.fill("Half ty")
+        assert server._loop is not None and server._engine is not None
+        server._loop.call_soon_threadsafe(server._engine.radios[0].configure_plugin,
+                                          {"id": "pagers", "settings": {"only": "1000003"}})
+        expect(rows).to_have_count(1)
+        expect(name).to_have_value("Half ty")
+        expect(whole).to_have_text(text)
+        page.keyboard.press("Escape")
+        page.locator('#pane-body [data-shows="journal"]').click()
+        expect(journal).to_contain_text("X" * 150)
+        expect(journal).not_to_contain_text("OTHER PAGE")
+        expect(line).to_have_text("FLEX: 44 of 80 messages dropped, their check failed")
 
     @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
     def test_each_plugin_s_tab_keeps_the_view_chosen_in_it(self):

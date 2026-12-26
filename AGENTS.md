@@ -705,7 +705,9 @@ the history under the tag `v0.1.0`.
   block read from a recording marked (`Block.recorded`), its channel's
   recording asked for by the decoder itself (`Output.record`,
   `PluginRun.record_asked`), the counts of ADS-B, APRS, ISM, AIS and the
-  pagers, whose receivers go on too, its image being received cleared, one that may
+  pagers, whose receivers go on too, its image being received cleared, what new settings no longer show
+  taken out of its results, from every interface (`Plugin.still_shown`,
+  `Results.withdraw`), one that may
   reserve its receiver waiting while it does not
   hold it and its frequency lies outside the span, a channel's filter in its thread, the
   blocks of an input no longer chosen left out, a plugin without input
@@ -1166,7 +1168,8 @@ the history under the tag `v0.1.0`.
   alphanumeric message's control characters written by their names
   (`shown`); Only these addresses, a text setting of addresses and
   ranges written alike (`address_ranges`, `addresses_text`), the others'
-  pages dropped where they are decoded; an entity per address, its
+  pages dropped where they are decoded, and those shown before taken out
+  (`still_shown`); an entity per address, its
   latest page and count, kept an hour, as many as the results keep, named by its address
   (`NAME_KEY_FIELD`), a message per page (`says`), shown as Messages |
   Addresses, the messages first (`journal_name`); its saved journal
@@ -1462,8 +1465,10 @@ the history under the tag `v0.1.0`.
   (`default_channels`), its published key (`DEFAULT_KEY`), the one key that
   Radiolack ships, a key as typed (`channel_key`), a small reader of Protocol Buffers (`parse`), a
   content shown only where it reads whole (`message_of`, `read`), a text as
-  sent but for what would turn or break its line (`_text`), and
-  the nodes, a packet repeated told once (`Nodes`); `lorawan`, LoRaWAN
+  sent but for what would turn or break its line (`_text`), a rounded
+  position's cell and how far it reaches (`_cell`), and
+  the nodes, a packet repeated told once, a position that came through the
+  internet told and never placed (`Nodes`); `lorawan`, LoRaWAN
   1.0's frames, from the LoRa Alliance's TS001-1.0.4 and RP002-1.0.5:
   the header in the clear, its direction's chirps and CRC checked
   (`frame_of`), a device's session keys (`Device`), the MIC checked

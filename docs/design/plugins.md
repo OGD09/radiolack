@@ -683,6 +683,10 @@ route's waypoints.
   round, so that a shape across the antimeridian goes on past ±180°,
   copied 360° back to show its other part at the map's other edge
   (`map.js`'s `shapeCopies`). The table leaves the field out.
+- **A rounded position's cell** is drawn while its entity is selected
+  alone: one whose `position_within_km` field says how far from its mark
+  it may be, LoRa's Meshtastic nodes (LoRa's audit). Several nodes share a
+  cell, and their areas laid over one another would tell nothing.
 - **The mark selects**, as any entity's, by a press or a finger's tap
   (24 px), and the list that asks which when a tap covers several: a
   shape is never a target of its own, so that a large area never hides
@@ -5806,6 +5810,16 @@ far, each measured on the test modulators' transmissions:
   messages as, made the decoder again and lost the page, the fragments
   and the groups being received, which no setting changes: the next
   decoder takes the receivers from the one before it (`carry`).
+- **What Only these addresses leaves on the screen** (PAGERS-13). It
+  dropped the others' pages as they were decoded, but those received
+  before stayed shown, and went to any device that opened the tab, up to
+  a thousand messages. As the owner decided on 2026-12-25, new settings
+  now take them away at once, addresses and counts included, from every
+  interface, whether the plugin runs, waits or stopped by itself
+  (`Plugin.still_shown`, `Results.withdraw`, the results sent again with
+  `reset`); a group's FLEX message keeps the capcodes that remain. A
+  filter widened or emptied takes nothing away. A saved journal's file
+  keeps what it holds, as do the programs that read the outputs.
 - **FLEX's empty messages and checksums** (PAGERS-03, PAGERS-05). A vector that gives an alphanumeric message
   no word stopped the plugin (IndexError), and an idle block's words, all
   0 and all 1, both valid codewords, read as one after a loss. Such a
@@ -5864,6 +5878,14 @@ far, each measured on the test modulators' transmissions:
   38.4 kS/s to 38.4 kS/s: its input comes at 38.2653 kS/s". It now says
   what to change (`core.rate_waits`): "its channel needs 38.4 kS/s:
   choose another sample rate than 2.34568 MS/s".
+- **The addresses left out** (PAGERS-12). `flex.phase_pages` reads
+  FLEX's short addresses, and the temporary ones of its groups, alone:
+  not the long addresses, of two words, nor the network and information
+  service ones (ITU-R M.584-2, Annex 2, 1.4.2.3), as multimon-ng for the
+  long ones. A message to one of them goes without a word, neither shown
+  nor counted, on a channel that is plainly active. The owner chose on
+  2026-12-25 to say so in README.md rather than to decode them, as no
+  real signal is at hand to check their decoding on.
 - **Long messages** (PAGERS-11), on the same mock-ups. A line of a
   journal keeps its spaces and cuts a word too long for it, every
   plugin's: a long page went out of the pane. In Addresses, the message
@@ -5937,12 +5959,20 @@ far, each measured on the test modulators' transmissions:
   to 10 kHz off gives a wrong page about once in 2,000, as before.
   Steeper edges, 18 kHz with 4 kHz, gave one in 30 at 2400 bauds,
   tone-only pages to addresses never sent, and were set aside for that.
-- **Processor time on the new channel**: not settled. POCSAG and FLEX
-  together, the filter included, took 14.8% of one core, then 11.8%,
-  over the spike's rule of 10%, on a computer loaded to 4 to 8 by other
-  sessions: neither a pass nor a failure, to be measured again on an
-  idle one. Timed turn by turn, the former filter and the new one cost
-  the same, 8.0% and 8.2% under that load.
+- **Processor time on the new channel**, measured again on 2026-12-25
+  on roamer, whose two cores run four threads, at a load of 3 to 4: a
+  Radiolack that received took about a core, SDRplay's service and its
+  window two thirds of one more. POCSAG and FLEX together, the filter
+  included, took 11.0% of one core, the median of five runs of 60 s of
+  FLEX's busy channel (10.2 to 11.2%), over the spike's rule of 10%; the
+  former filter, block by block in turn, 11.5%. The spike's own code,
+  8.5% on 2026-12-18 on the same laptop otherwise idle, was then run in
+  turn with this one: 12.1, 12.8 and 11.7%, where this one took 12.0,
+  12.8 and 11.6%; then, as other tests began, 14.9 and 16.5%, and 15.0
+  and 16.5%. So it is the computer's other work, not the code, that goes
+  beyond the rule, which stands as it was: the code costs what it did
+  when it passed. Its 11.0% are 5.4 for the filter, 3.9 for POCSAG and
+  1.7 for FLEX.
 
 On 400 transmissions drawn at random, of both codes, at every rate and
 mode, each cut by one such event or by none, the former code gave 69
@@ -8443,7 +8473,10 @@ LoRaWAN frame has been received with it yet.
   to `transmit.request`, counted for LoRa. JSON on port 8439: `time`,
   `format`, `frequency_hz`, `spreading_factor`, `bandwidth_hz`, `coding`,
   `sync_word`, `snr_db`, `level_dbfs`, `crc`, `sender`, `address`,
-  `encrypted`, `repeat`, `text` and `payload`, the bytes as received;
+  `encrypted`, `repeat`, `text` and `payload`, the bytes as received; for
+  Meshtastic alone, `via_mqtt`, whether the packet came through the
+  internet before a gateway sent it, and `precision_bits`, the bits that a
+  node kept of each coordinate of its position, 32 for all, where it says;
   `address`, `encrypted` and `repeat` for Meshtastic and LoRaWAN alone, no
   `sender` for a raw frame, null for a join's answer that names nobody. Once a key is typed, the settings say that
   what it decrypts is written there in the clear, as the mock-ups show.
@@ -8527,6 +8560,27 @@ the formats:
   than the latest one's says "counter back from 57". A session completed
   in the block that the plugin decodes as it is stopped is kept. JSON gives
   a join's answer a null `sender` and `address`.
+- **Meshtastic's rounded positions** (LORA-01, the owner's choice on
+  mock-ups, 2026-12-25). A node may cut its latitude and longitude to a few
+  bits and send the middle of the cell that is left, a rectangle, 5.8 km
+  high at 13 bits, and says so (`precision_bits`,
+  PositionPrecision.cpp); it showed as an exact point. Its mark is now
+  hollow (`outlined`), its line and its card say "within", the distance to
+  the cell's furthest corner, rounded up to a tenth of a kilometre, in the
+  unit chosen, and the map draws its cell while it is selected. Under
+  0.1 km nothing is said; a cell of less than 4 bits is told and not drawn.
+- **What came through the internet** (LORA-03, likewise): the header's
+  `via_mqtt`, which a gateway sets, was not read, and such a node, which
+  may be on another continent, showed as if the antenna had heard it there.
+  Its line ends with "via the internet", and a node of which every packet
+  came so says it under What and in its card (`heard`), until the antenna
+  hears it once. A position that
+  came so is told and never placed, nor its speed and altitude kept; one
+  heard by radio places the node, and stays.
+- **Meshtastic's names** (LORA-12, likewise) are cut to the bytes that the
+  firmware lets them have, 39 and 4 for the short one, never within a
+  character. LoRa's table and journal cut a long name with an ellipsis; its
+  card shows it whole.
 - **KISS** (LORA-10) leaves out LoRa APRS's packets sent without a CRC,
   counted with those that AX.25 does not carry.
 - **Saved keys that do not read** (LORA-08), of a later version's kind,

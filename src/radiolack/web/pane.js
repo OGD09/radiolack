@@ -3231,7 +3231,7 @@ export class PluginsPane {
         if (press && index === 0) {
           // The first cell's button selects the row's entity, or opens its card: a press anywhere on the row
           // does it too.
-          const td = el('td');
+          const td = el('td', groups ? 'who' : '');
           const pick = el('button', 'pick', cell);
           pick.type = 'button';
           // A row without a first cell's value, such as an aircraft without its call sign yet, is named by its key.
