@@ -716,6 +716,8 @@ class MeteorDecoder:
         none may be received, from ``sky``: the one whose pass holds the
         receiver alone, if any; else the one whose pass is under way, which
         keeps it until its set, or the highest."""
+        if sky is not self._sky:
+            self._next = None       # other satellites, elements or position: the next rise is another
         self._sky, self._up, self._why, self._holder = sky, None, None, None
         if not isinstance(sky, Sky):
             self._why = "the satellites are not known yet"

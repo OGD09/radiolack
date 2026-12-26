@@ -618,6 +618,17 @@ class DecoderTest(unittest.TestCase):
         self.assertEqual(rose.messages[0]["says"], "Meteor-M N9-9 rose: recording its pass")
         decoder.cancel()
 
+    def test_the_next_rise_follows_the_satellites_at_once(self) -> None:
+        silence, before_s = np.zeros(5000, np.complex64), HIGHEST_S - 3600
+        decoder = meteor.MeteorDecoder(RATE_HZ, SETTINGS)
+        self.assertRegex(self.outputs(decoder, Block(silence, RATE_HZ, DOWNLINK_HZ, before_s, None, sky())),
+                         "^next pass: Meteor-M N9-9 at ")
+        # Its elements replaced by another satellite's a moment later: no longer the pass first found.
+        other = Sky([SECOND], {SECOND.number: dataclasses.replace(satellite_sky.overhead(HIGHEST_S + 1800),
+                                                                  number=SECOND.number)}, satellite_sky.POSITION)
+        self.assertRegex(self.outputs(decoder, Block(silence, RATE_HZ, DOWNLINK_HZ, before_s + 1, None, other)),
+                         "^next pass: Meteor-M N9-8 at ")
+
     def test_what_is_no_number_counts_as_silence(self) -> None:
         samples = modulator.Pass(seconds=0.1, level_db=10, seed=3).samples(0, 5000).astype(np.complex64)
         damaged = samples.copy()
