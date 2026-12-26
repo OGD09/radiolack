@@ -1463,8 +1463,10 @@ the history under the tag `v0.1.0`.
   (`default_channels`), its published key (`DEFAULT_KEY`), the one key that
   Radiolack ships, a key as typed (`channel_key`), a small reader of Protocol Buffers (`parse`), a
   content shown only where it reads whole (`message_of`, `read`), a text as
-  sent but for what would turn or break its line (`_text`), and
-  the nodes, a packet repeated told once (`Nodes`); `lorawan`, LoRaWAN
+  sent but for what would turn or break its line (`_text`), a rounded
+  position's cell and how far it reaches (`_cell`), and
+  the nodes, a packet repeated told once, a position that came through the
+  internet told and never placed (`Nodes`); `lorawan`, LoRaWAN
   1.0's frames, from the LoRa Alliance's TS001-1.0.4 and RP002-1.0.5:
   the header in the clear, its direction's chirps and CRC checked
   (`frame_of`), a device's session keys (`Device`), the MIC checked

@@ -141,7 +141,10 @@ preferences apart from this computer's.
    numbers; the plugins' core stops a plugin that gives any other
    (plugins.md, An entity's geometry). The interface draws a step
    between two points as the shorter way round, across the antimeridian
-   where it is shorter, and an entity is still selected by its mark. An
+   where it is shorter, and an entity is still selected by its mark. One
+   whose `position_within_km` says how far from its mark it may be, a
+   Meshtastic node that rounds its position (LoRa's), has its `geometry`,
+   the cell that holds it, drawn while it is selected alone. An
    interface leaves out a view it does not know. `entity_names` says what
    its entities are called, one and several, ADS-B's `aircraft`, APRS's
    `station` and `stations`, and `track_s` how many seconds of their
