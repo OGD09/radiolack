@@ -146,8 +146,14 @@ class PluginRadioTest(unittest.IsolatedAsyncioTestCase):
         waiting(follower)
         self.radio.configure_plugin({"id": "probe", "run": True})
         self.radio.configure_plugin({"results": ["probe"]}, follower)
-        # Unread for many intervals, the waiting results merge into one, the first's reset kept.
-        await asyncio.sleep(INTERVAL_S * 30)
+
+        async def sent_again(times: int) -> None:
+            """Wait until results with new messages went to the follower ``times`` times."""
+            for _ in range(times):
+                sequence = self.radio._plugins._followers[follower]["probe"][1]
+                await eventually(lambda: self.radio._plugins._followers[follower]["probe"][1] > sequence)
+        # Unread each time, the waiting results merge into one, the first's reset kept.
+        await sent_again(10)
         results = of_type(waiting(follower), "plugin_results")
         self.assertEqual(len(results), 1)
         self.assertTrue(results[0]["reset"])
@@ -155,7 +161,7 @@ class PluginRadioTest(unittest.IsolatedAsyncioTestCase):
         self.assertGreater(len(sequences), 8)
         self.assertEqual(sequences, list(range(sequences[0], sequences[0] + len(sequences))))
         # A stop that waits behind them wins: the client hears the reset.
-        await asyncio.sleep(INTERVAL_S * 3)
+        await sent_again(1)
         self.radio.configure_plugin({"id": "probe", "run": False})
         [stopped] = of_type(waiting(follower), "plugin_results")
         self.assertEqual((stopped["reset"], stopped["entities"], stopped["messages"]), (True, [], []))
@@ -233,11 +239,16 @@ class PluginRadioTest(unittest.IsolatedAsyncioTestCase):
         self.radio.configure_plugin({"id": "probe", "run": True})
         self.radio.configure_plugin({"results": ["probe"]}, follower)
         await results_where(follower, lambda message: bool(message["messages"]))
+        stopped = self.radio._plugins._runs["probe"]
         self.radio.configure_plugin({"id": "probe", "run": False})
         await results_where(follower, lambda message: message == {
             "type": "plugin_results", "id": "probe", "reset": True, "entities": [], "messages": []})
+        self.assertTrue(stopped.join(5.0))      # one still decoding its block refuses the start
         self.radio.configure_plugin({"id": "probe", "run": True})
-        message = await results_where(follower, lambda message: message["reset"] and message["messages"])
+        message = await results_where(follower, lambda message: True)
+        self.assertTrue(message["reset"])
+        if not message["messages"]:     # it may go out before the new run's first block is decoded
+            message = await results_where(follower, lambda message: bool(message["messages"]))
         self.assertEqual(message["messages"][0]["fields"], {"block": 1})
 
     async def test_settings_change_while_it_runs(self):

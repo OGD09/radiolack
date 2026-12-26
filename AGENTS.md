@@ -497,7 +497,8 @@ the history under the tag `v0.1.0`.
   (display FFT with NumPy, in double precision, noise estimate around the
   VFO, or beyond a WFM channel), `dsp` (FIR design and overlap-save FFT
   filters that shift and resample, several of them on the same samples
-  sharing one transform (`FilterBank`), their segments gathered from the
+  sharing one transform (`FilterBank`), which filters that run go on into,
+  in phase, their segments gathered from the
   samples straight into double precision, which NumPy 2 transforms faster
   than single, a few samples among zeros filtered alone, the ratio from
   one rate to another, near (`rate_ratio`, the VFO's) or exact
@@ -639,7 +640,8 @@ the history under the tag `v0.1.0`.
   WSPR's pull request 3), named from its settings and the band plan's
   known frequencies and unshown channels that name it, read at each block,
   those within the span filtered a filter each, one transform shared
-  (`_Channels`), and handed in turn to one decoder by
+  (`_Channels`), a channel's going on while others come and go, and handed
+  in turn to one decoder by
   `Block.channel`, labelled, of one rate, or each of its own
   (`Plugin.several_rates`), `MAX_CHANNELS` named and
   `MAX_DECODED` decoded at most, the first that the plugin names, each

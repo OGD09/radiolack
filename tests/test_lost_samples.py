@@ -20,14 +20,15 @@ import tempfile
 import threading
 import time
 import unittest
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from unittest import mock
 
 import numpy as np
 
 from radiolack.engine import Engine, Source
-from radiolack.plugins.core import Block, Plugin, PluginRun
+from radiolack.plugins import core
+from radiolack.plugins.core import Block, ChannelInput, Plugin, PluginRun
 from radiolack.radio import Radio
 from radiolack.radioproxy import RadioProcess
 from radiolack.sources import Sources
@@ -80,7 +81,8 @@ class Carrying(Keeping):
 
 
 class LostSamplesCase(unittest.TestCase):
-    def start(self, plugin: Plugin, kind: type[Keeping] = Keeping, queue_s: float = 60.0, **settings) -> PluginRun:
+    def start(self, plugin: Plugin, kind: type[Keeping] = Keeping, queue_s: float = 60.0,
+              plan: Sequence[tuple[int, str]] = PLAN, **settings) -> PluginRun:
         """``plugin`` running with ``settings``, its decoder keeping its
         blocks, on a timeline of its own."""
         self.blocks: list[Block] = []
@@ -89,7 +91,8 @@ class LostSamplesCase(unittest.TestCase):
         self.at = 0             # the next sample's number on the span's timeline
         blocks, gate = self.blocks, self.gate
         plugin = dataclasses.replace(plugin, make=lambda rate_hz, chosen: kind(blocks, gate))
-        run = PluginRun(plugin, {**plugin.defaults(), **settings}, lambda: None, queue_s=queue_s, plan=lambda: PLAN)
+        run = PluginRun(plugin, {**plugin.defaults(), **settings}, lambda: None, queue_s=queue_s,
+                        plan=lambda: tuple(plan))
         self.addCleanup(lambda: (gate.set(), run.stop(), self.assertTrue(run.join(5.0))))
         self.run_ = run
         return run
@@ -253,6 +256,48 @@ class AwayTest(LostSamplesCase):
         self.assert_told(two, [0, 0, self.held(2 * BLOCK), 0, 0, self.held(3 * BLOCK), 0])
         self.assert_follows(one)
         self.assert_follows(two)
+
+    def test_a_channel_misses_nothing_while_others_come_and_go(self) -> None:
+        plan = [PLAN[0]]
+        run = self.start(probe_plugins.CHANNELS, plan=plan)
+        for wanted in ([PLAN[0]], list(PLAN), [PLAN[1], PLAN[0]], [PLAN[0]], list(PLAN)):
+            eventually(lambda: not run._queue)          # noqa: SLF001 - the plan changes between two blocks
+            time.sleep(0.05)
+            plan[:] = wanted
+            self.feed()
+            self.feed()
+        blocks = self.given(2)
+        one, two = ([block for block in blocks if block.channel.label == name] for name in ("one", "two"))
+        self.assert_told(one, [0] * 10)
+        self.assert_follows(one)
+        # The other left, then came back in a new filter: what it missed is told, less the samples that waited in the
+        # first one's, which it takes too.
+        self.assert_told(two, [0, 0, 0, 0, 2 * BLOCK + self.held(6 * BLOCK) - self.held(8 * BLOCK), 0])
+        self.assert_follows(two)
+
+    def test_filters_that_ran_apart_are_made_again_to_share_and_tell_it(self) -> None:
+        # A rate without a common measure with the others' has each filter run its own transform, each holding samples
+        # of its own; once it leaves, the others share one from a new start.
+        rates = {"one": 25_000.0, "two": 100_000.0, "odd": 24_917.0}
+        plugin = dataclasses.replace(
+            probe_plugins.RATES, channels=lambda settings, planned: [
+                ChannelInput(float(hz), 10_000.0, rates[name], label=name) for hz, name in planned])
+        plan = [*PLAN, (144_900_000, "odd")]
+        filters = core._Channels(plugin.channels({}, plan), CENTRE_HZ, RATE_HZ, 1.0)    # noqa: SLF001
+        self.assertEqual(len(filters._banks), 3)        # noqa: SLF001
+        run = self.start(plugin, plan=plan)
+        self.feed()
+        self.feed()
+        eventually(lambda: not run._queue)              # noqa: SLF001
+        time.sleep(0.05)
+        plan.pop()
+        self.feed()
+        self.feed()
+        blocks = self.given(2)
+        for name, down in (("one", 256), ("two", 64)):
+            channel = [block for block in blocks if block.channel.label == name]
+            self.assert_told(channel, [0, 0, 2 * BLOCK % down, 0])
+            self.assert_follows(channel)
 
     def test_a_filter_made_again_misses_one_sample_at_least(self) -> None:
         self.start(probe_plugins.CHANNEL, frequency_hz=CHANNEL_HZ)

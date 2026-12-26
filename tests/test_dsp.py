@@ -256,6 +256,24 @@ class FftFilterTest(unittest.TestCase):
         summed = filter_.process(base) + copy.process_sparse(len(extra), at, extra[at])
         np.testing.assert_allclose(summed, whole.process(base + extra), rtol=0, atol=1e-5)
 
+    def test_other_taps_keep_the_output_s_phase(self):
+        # What comes out at 0 Hz stays where it was, the segments' size changing or not, the shift between two bins.
+        shift, rate = 123_456.7, 2.4e6
+        carrier = np.exp(2j * np.pi * (shift * np.arange(2_000_000) / rate % 1.0)).astype(np.complex64)
+        filter_ = FftFilter(lowpass(6e3, 4e3, rate), rate, up=1, down=50)
+        filter_.set_shift(shift)
+        sizes, settled = [], []
+        designs = (None, (8e3, 1e3), (14e3, 9e3), (2.5e3, 600.0), (2.6e3, 600.0), (6e3, 4e3))
+        for design, part in zip(designs, np.array_split(carrier, len(designs))):
+            if design is not None:
+                filter_.set_taps(lowpass(*design, rate))
+            sizes.append(filter_._size)
+            settled.append(filter_.process(part)[-500:])
+        self.assertGreater(len(set(sizes)), 2)
+        self.assertEqual(sizes[3], sizes[4])
+        for output in settled[1:]:
+            np.testing.assert_allclose(output, settled[0][-1], atol=1e-4)
+
     def test_refuses_raising_the_rate_and_empty_filters(self):
         with self.assertRaises(ValueError):
             FftFilter(np.ones(3), 1.0, up=2, down=1)
@@ -317,6 +335,46 @@ class FilterBankTest(unittest.TestCase):
         self.assertGreater(np.abs(moved[0] - kept[0]).max(), 0.01)
         for one, other in zip(moved[1:], kept[1:]):
             np.testing.assert_array_equal(one, other)
+
+    def test_the_filters_of_an_earlier_bank_go_on_in_the_next(self):
+        # Others join and leave, whose segments differ: each gives what it gives alone since it joined.
+        narrow = FftFilter(lowpass(3e3, 600.0, 2.4e6), 2.4e6, up=1, down=125)
+        narrow.set_shift(-77_777.7)
+        made = [*self.filters(), narrow]
+        sets = ([0, 3], [0, 1, 3], [1, 0, 3, 4], [0, 2, 3], [3, 0])
+        chunks = iter(np.split(complex_noise(600_000), np.cumsum([40_000, 7, 30_001, 25_000] * 6)[:19]))
+        fed: dict[int, list[np.ndarray]] = {}
+        given: dict[int, list[np.ndarray]] = {}
+        sizes = []
+        for channels in sets:
+            for number in [each for each in given if each not in channels]:
+                del fed[number], given[number]          # it left: one that comes back is a new filter
+                made[number] = [*self.filters(), narrow][number]
+            bank = FilterBank([made[number] for number in channels])
+            sizes.append(bank.filters[0]._size)
+            for _ in range(4):
+                chunk = next(chunks)
+                for number, part in zip(channels, bank.process(chunk)):
+                    fed.setdefault(number, []).append(chunk)
+                    given.setdefault(number, []).append(part)
+        self.assertGreater(len(set(sizes)), 1)
+        self.assertEqual(sizes[0], sizes[-1])           # nothing kept of those that left
+        for number in (0, 3):
+            with self.subTest(number=number):
+                self.assertEqual(len(given[number]), 20)
+                output = np.concatenate(given[number])
+                wanted = [*self.filters(), narrow][number].process(np.concatenate(fed[number]))
+                self.assertGreater(len(output), 0.98 * len(wanted))
+                np.testing.assert_allclose(output, wanted[:len(output)], atol=1e-3)
+
+    def test_refuses_filters_at_two_points_of_the_samples(self):
+        filters = self.filters()
+        filters[0].process(complex_noise(5_000))
+        self.assertTrue(FilterBank.together(filters))       # the others have taken none: they join it
+        filters[1].process(complex_noise(4_000))
+        self.assertFalse(FilterBank.together(filters))
+        with self.assertRaises(ValueError):
+            FilterBank(filters)
 
     def test_refuses_no_filter_and_two_input_rates(self):
         with self.assertRaises(ValueError):
