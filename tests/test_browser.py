@@ -5688,6 +5688,28 @@ class BrowserTest(unittest.TestCase):
         expect(whole).to_have_text(text)
         self.assertTrue(whole.evaluate(fits))
         self.assertGreater(whole.bounding_box()["height"], 60)       # over several lines
+        # Another interface narrows Only these addresses: the other address leaves, with its page, and the card open
+        # on the one kept stays, with the name being typed.
+        page.keyboard.press("Escape")
+        other = {**fields, "address": "1000014", "message": "OTHER PAGE"}
+        outputs.append(Output(entities={"1000014": {**other, "pages": 1, "name_key": "1000014"}},
+                              messages=[{"says": "1000014, POCSAG 1200, function 3, alphanumeric: OTHER PAGE", **other}]))
+        rows = page.locator("#pane-body table.results tbody tr")
+        expect(rows).to_have_count(2)
+        rows.filter(has_text="1000003").locator(".pick").click()
+        name = page.get_by_role("dialog").get_by_label("Name")
+        name.fill("Half ty")
+        assert server._loop is not None and server._engine is not None
+        server._loop.call_soon_threadsafe(server._engine.radios[0].configure_plugin,
+                                          {"id": "pagers", "settings": {"only": "1000003"}})
+        expect(rows).to_have_count(1)
+        expect(name).to_have_value("Half ty")
+        expect(whole).to_have_text(text)
+        page.keyboard.press("Escape")
+        page.locator('#pane-body [data-shows="journal"]').click()
+        expect(journal).to_contain_text("X" * 150)
+        expect(journal).not_to_contain_text("OTHER PAGE")
+        expect(line).to_have_text("FLEX: 44 of 80 messages dropped, their check failed")
 
     @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
     def test_each_plugin_s_tab_keeps_the_view_chosen_in_it(self):
