@@ -1773,10 +1773,13 @@ the history under the tag `v0.1.0`.
   image being received filled from its rows, the image that the large
   view shows, the chosen one staying while another comes, the info
   line, the captions, the name that Download gives, Save's, the tuning
-  indicator and the PNG files asked for, a few at a time, and the view
+  indicator and the PNG files asked for through the stream, a few at a time, and the view
   that `pane.js` shows for a plugin whose views name `images`, Meteor-M's
   passes among them, each in the view chosen under it, the other views'
-  PNG files asked for as one shows), `meteortab.js` (plugins.md,
+  PNG files asked for as one shows), `imagefiles.js` (plugins.md,
+  Meteor-M's images over a slow link: the images' files by HTTP, the
+  thumbnails first, then the image shown large alone, once, ended when the
+  tab closes or shows another, `ImageFiles`, `wantedFiles`), `meteortab.js` (plugins.md,
   Meteor-M's tab: the plugins whose images are passes, `PASSES_PLUGINS`,
   the views' names, what the plugin does from its live fields, the info
   line for it or for a pass, the pass that the large view shows and its
@@ -1872,6 +1875,7 @@ the history under the tag `v0.1.0`.
   `tests/test_journaline_view.py` `journaline.js` on the engine's pages,
   `tests/test_slideshow_view.py` `slideshow.js` on the engine's answers,
   `tests/test_imagesview.py` `imagesview.js`, its names against the engine's,
+  `tests/test_imagefiles.py` `imagefiles.js`, on stand-in downloads,
   `tests/test_meteortab.py` `meteortab.js`, in UTC, its views' names against the
   engine's, `tests/test_ft8tab.py` `ft8tab.js`, in UTC, its constants against
   the plugin's, `tests/test_loratab.py` `loratab.js`, its constants against

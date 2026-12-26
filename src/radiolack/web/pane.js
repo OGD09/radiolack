@@ -66,7 +66,7 @@ import { MapView } from './mapview.js';
 import { mapBackgroundOf } from './stream.js';
 import { DIMMING, trackSeconds } from './mapsettings.js';
 import { DEFAULT_UNITS } from './units.js';
-import { NO_FOLLOW, NO_SCHEDULE, OVERLAY_VIEW } from './stream.js';
+import { MESH_VIEW, NO_FOLLOW, NO_SCHEDULE, OVERLAY_VIEW } from './stream.js';
 import {
   autoCommand, autoOf, bannerText, noticeText, noticedPass, passCard, passCommand, passKind, scheduledPass,
   unfollowedText, upText,
@@ -83,7 +83,8 @@ import { PassTimeline, SkyPlot, groundTrack, passId, seenCircle, selectedSatelli
 import { hasPages, hasSlides } from './drmstate.js';
 import { DRM_TAB, back, columnCount, follow as followLink, serviceName } from './journaline.js';
 import { MIME, drmViews, slideName } from './slideshow.js';
-import { ASK_AGAIN_MS, ImagesView, keepChosen, receive, toAsk } from './imagesview.js';
+import { FIRST_VIEW, ImageFiles, THUMBNAIL_VIEW, byHttp, wantedFiles } from './imagefiles.js';
+import { ASK_AGAIN_MS, ImagesView, keepChosen, receive, shownImage, toAsk } from './imagesview.js';
 import { LINES_SETTING, PASSES_PLUGINS, activity, passView, shownPass } from './meteortab.js';
 
 /** @typedef {import('./mapview.js').MapBackground} MapBackground */
@@ -405,12 +406,20 @@ export class PluginsPane {
   #live = new Map();        // what each plugin that gives images shows, the image being received among it
   /** @type {Map<string, Map<number, string>>} */
   #pngs = new Map();        // each plugin's images' PNG files held, as object URLs, by number
+  /** @type {Map<string, Map<number, string>>} */
+  #thumbnails = new Map();  // their thumbnails, likewise
+  /** @type {ImageFiles} */
+  #files = new ImageFiles((file, png) => {      // the files on their way by HTTP
+    if (file.radio !== this.#shownRadio()) return;
+    this.#holdImage(file.plugin, file.number, file.view === FIRST_VIEW ? '' : file.view, png);
+    if (file.plugin === this.#tab) this.#drawBody();
+  });
   /** @type {Map<string, Map<number, import('./stream.js').ImageMesh>>} */
-  #meshes = new Map();      // each plugin's images' meshes, which came with their first view, by number
+  #meshes = new Map();      // each plugin's images' meshes, by number
   /** @type {'image' | 'map'} */
   #passShows = 'image';     // Image | Map in Meteor-M's tab, while the map is not beside the image
   /** @type {Map<string, Map<number, number>>} */
-  #asked = new Map();       // the PNG files asked for, by plugin and number, with when
+  #asked = new Map();       // the PNG files asked for through the stream, by plugin and number, with when
   /** @type {Map<string, number | null>} */
   #chosen = new Map();      // the image chosen in each plugin's gallery, by number
   /** @type {Map<string, string | null>} */
@@ -418,7 +427,7 @@ export class PluginsPane {
   /** @type {Map<string, Map<string, string>>} */
   #viewPngs = new Map();    // the other views' PNG files of each plugin's pass shown, by "number:view"
   /** @type {Map<string, {key: string, at: number}>} */
-  #viewAsked = new Map();   // the view asked for last, by plugin, with when
+  #viewAsked = new Map();   // the view, or the mesh, asked for last through the stream, by plugin, with when
   /** @type {Map<string, boolean>} */
   #borders = new Map();     // Borders pressed in each plugin's tab, else as its setting Coastlines and borders says
   /** @type {'gallery' | 'journal'} */
@@ -665,40 +674,43 @@ export class PluginsPane {
   }
 
   /**
-   * One of a plugin's images, which this interface asked for, held while
-   * the plugin keeps it.
+   * One of a plugin's images, which this interface asked for through the
+   * stream, or its mesh alone, held while the plugin keeps it.
    * @param {PluginImageFile} file
    */
   setImage(file) {
-    const images = this.#results.get(file.id)?.images ?? [];
-    if (file.view) {
-      // Another view of a pass: held while that pass shows.
-      const key = `${file.number}:${file.view}`;
-      if (this.#viewAsked.get(file.id)?.key === key) this.#viewAsked.delete(file.id);
-      if (images.some((image) => image.number === file.number)) {
-        let urls = this.#viewPngs.get(file.id);
-        if (!urls) this.#viewPngs.set(file.id, urls = new Map());
-        const before = urls.get(key);
-        if (before) URL.revokeObjectURL(before);
-        urls.set(key, URL.createObjectURL(new Blob([file.png], { type: 'image/png' })));
-      }
-      if (file.id === this.#tab) this.#drawBody();
-      return;
+    const key = `${file.number}:${file.view}`;
+    if (this.#viewAsked.get(file.id)?.key === key) this.#viewAsked.delete(file.id);
+    if (!file.view) this.#asked.get(file.id)?.delete(file.number);
+    if (file.mesh && this.#results.get(file.id)?.images?.some((image) => image.number === file.number)) {
+      let meshes = this.#meshes.get(file.id);
+      if (!meshes) this.#meshes.set(file.id, meshes = new Map());
+      meshes.set(file.number, file.mesh);
     }
-    this.#asked.get(file.id)?.delete(file.number);
-    if (images.some((image) => image.number === file.number)) {
-      if (file.mesh) {
-        let meshes = this.#meshes.get(file.id);
-        if (!meshes) this.#meshes.set(file.id, meshes = new Map());
-        meshes.set(file.number, file.mesh);
-      }
-      let urls = this.#pngs.get(file.id);
-      if (!urls) this.#pngs.set(file.id, urls = new Map());
-      const before = urls.get(file.number);
-      if (before) URL.revokeObjectURL(before);
-      urls.set(file.number, URL.createObjectURL(new Blob([file.png], { type: 'image/png' })));
-    }
+    if (file.png) this.#holdImage(file.id, file.number, file.view ?? '', new Blob([file.png], { type: 'image/png' }));
     if (file.id === this.#tab) this.#drawBody();
+  }
+
+  /**
+   * An image's file held as an object URL while the plugin keeps the image.
+   * @param {string} id
+   * @param {number} number
+   * @param {string} view  its thumbnail, another view of a pass, held while that pass shows, or empty for its first
+   * @param {Blob} png
+   */
+  #holdImage(id, number, view, png) {
+    if (!this.#results.get(id)?.images?.some((image) => image.number === number)) return;
+    /** @param {Map<string, Map<any, string>>} files @param {string | number} key */
+    const hold = (files, key) => {
+      let urls = files.get(id);
+      if (!urls) files.set(id, urls = new Map());
+      const before = urls.get(key);
+      if (before) URL.revokeObjectURL(before);
+      urls.set(key, URL.createObjectURL(png));
+    };
+    if (view === THUMBNAIL_VIEW) hold(this.#thumbnails, number);
+    else if (view) hold(this.#viewPngs, `${number}:${view}`);
+    else hold(this.#pngs, number);
   }
 
   /**
@@ -709,9 +721,10 @@ export class PluginsPane {
    */
   #keepImages(id, images) {
     const kept = new Set(images.map((image) => image.number));
-    const urls = this.#pngs.get(id);
-    for (const [number, url] of urls ?? []) {
-      if (!kept.has(number)) { URL.revokeObjectURL(url); urls?.delete(number); }
+    for (const urls of [this.#pngs.get(id), this.#thumbnails.get(id)]) {
+      for (const [number, url] of urls ?? []) {
+        if (!kept.has(number)) { URL.revokeObjectURL(url); urls?.delete(number); }
+      }
     }
     for (const number of this.#asked.get(id)?.keys() ?? []) if (!kept.has(number)) this.#asked.get(id)?.delete(number);
     for (const number of this.#meshes.get(id)?.keys() ?? []) if (!kept.has(number)) this.#meshes.get(id)?.delete(number);
@@ -733,8 +746,11 @@ export class PluginsPane {
 
   /** Every plugin's images let go: another connection, or another receiver shown. */
   #dropImages() {
-    for (const urls of this.#pngs.values()) for (const url of urls.values()) URL.revokeObjectURL(url);
-    this.#pngs.clear();
+    this.#files.stop();
+    for (const files of [this.#pngs, this.#thumbnails]) {
+      for (const urls of files.values()) for (const url of urls.values()) URL.revokeObjectURL(url);
+      files.clear();
+    }
     this.#meshes.clear();
     this.#asked.clear();
     this.#live.clear();
@@ -747,12 +763,13 @@ export class PluginsPane {
   }
 
   /**
-   * Ask for the PNG files of a plugin's images that this interface lacks,
-   * newest first, a few at a time; one asked for long ago is asked again.
+   * Ask through the stream for the PNG files of a plugin's images that this
+   * interface lacks and that do not come by HTTP (byHttp), newest first, a
+   * few at a time; one asked for long ago is asked again.
    * @param {string} id
    */
   #askImages(id) {
-    const images = this.#results.get(id)?.images ?? [];
+    const images = (this.#results.get(id)?.images ?? []).filter((image) => !byHttp(image));
     let asked = this.#asked.get(id);
     if (!asked) this.#asked.set(id, asked = new Map());
     const now = Date.now();
@@ -814,11 +831,18 @@ export class PluginsPane {
     const viewChosen = this.#viewChosen.get(entry.id) ?? null;
     const borders = passes && this.#bordersShown(entry.id);
     if (passes) this.#askView(entry.id, chosen, viewChosen, borders, images, live?.fields ?? {});
+    const full = this.#full && !ONE_VIEW.matches;
+    const shown = passes ? shownPass(chosen, activity(live?.fields ?? {}), images)
+      : shownImage(chosen, live?.image ?? null, images);
+    this.#wantFiles(entry.id, images, shown.kind === 'chosen' || shown.kind === 'latest'
+      ? { image: shown.image, view: passView(shown.image, viewChosen), lines: borders,
+        map: passes && (full || this.#passShows === 'map') } : null);
     const map = passes ? this.#passMap(entry, chosen, images, live?.fields ?? {}) : null;
     view.update({ pluginId: entry.id, images, live: live?.image ?? null, liveFields: live?.fields ?? {}, chosen,
-      urls: this.#pngs.get(entry.id) ?? new Map(), problem: this.#pluginState(entry.id)?.imageProblem ?? null,
+      urls: this.#pngs.get(entry.id) ?? new Map(), thumbnails: this.#thumbnails.get(entry.id) ?? new Map(),
+      problem: this.#pluginState(entry.id)?.imageProblem ?? null,
       foot: this.#imagesFoot, journal: this.#imagesJournal.element, passes, view: viewChosen, borders,
-      map: map ? map.element : null, full: this.#full && !ONE_VIEW.matches, shows: this.#passShows,
+      map: map ? map.element : null, full, shows: this.#passShows,
       viewUrls: new Map([...this.#viewPngs.get(entry.id) ?? []].map(([key, url]) => [key.split(':')[1], url])) });
   }
 
@@ -874,9 +898,25 @@ export class PluginsPane {
   }
 
   /**
-   * The view of the pass shown that this interface lacks, then its
-   * overlay while Borders is on, asked for, one at a time, again after a
-   * while; the other passes' views let go.
+   * The files that the tab wants by HTTP, those no longer wanted ended.
+   * @param {string} id
+   * @param {import('./stream.js').PluginImage[]} images
+   * @param {{image: import('./stream.js').PluginImage, view: string, lines: boolean, map: boolean} | null} shown
+   */
+  #wantFiles(id, images, shown) {
+    const radio = this.#shownRadio();
+    if (radio === null) return;       // an engine older than them
+    const files = wantedFiles(images, shown, (number, view) => (view === THUMBNAIL_VIEW
+      ? this.#thumbnails.get(id)?.has(number) : view === FIRST_VIEW ? this.#pngs.get(id)?.has(number)
+        : this.#viewPngs.get(id)?.has(`${number}:${view}`)) === true);
+    this.#files.want(files.map((file) => ({ radio, plugin: id, ...file })));
+  }
+
+  /**
+   * What the pass shown lacks, asked for through the stream, one at a
+   * time, again after a while: its mesh, for the map, when its files come by
+   * HTTP, else its view, then its overlay while Borders is on; the other
+   * passes' views let go.
    * @param {string} id
    * @param {number | null} chosen
    * @param {string | null} viewChosen
@@ -890,8 +930,9 @@ export class PluginsPane {
     this.#keepViews(id, (number) => number === image?.number);
     if (!image) return;
     const view = passView(image, viewChosen);
-    const wanted = [view && view !== image.views[0] ? view : '', borders && image.overlayBytes ? OVERLAY_VIEW : '']
-      .filter((name) => name && !this.#viewPngs.get(id)?.has(`${image.number}:${name}`));
+    const lacked = byHttp(image) ? [image.placed && !this.#meshes.get(id)?.has(image.number) ? MESH_VIEW : '']
+      : [view && view !== image.views[0] ? view : '', borders && image.overlayBytes ? OVERLAY_VIEW : ''];
+    const wanted = lacked.filter((name) => name && !this.#viewPngs.get(id)?.has(`${image.number}:${name}`));
     if (!wanted.length) return;
     const key = `${image.number}:${wanted[0]}`;
     const asked = this.#viewAsked.get(id);
@@ -2348,9 +2389,10 @@ export class PluginsPane {
   #drawBody() {
     if (this.#pressTimer) return;     // drawn once the press ends (#endPress)
     this.#mapShown = false;
-    if (this.#tab === DRM_TAB && !this.#pane.hidden) { this.#drawDrmBody(); return; }
+    if (this.#tab === DRM_TAB && !this.#pane.hidden) { this.#files.stop(); this.#drawDrmBody(); return; }
     const id = this.#tab;
     const entry = id === null ? undefined : this.#entry(id);
+    if (!entry?.views.includes('images') || this.#pane.hidden) this.#files.stop();
     if (this.#carded !== null && (!entry || this.#pane.hidden || entry.id !== this.#card.dataset.plugin)) {
       this.#closeCard();
     }

@@ -16,7 +16,8 @@
  * Meteor-M's tab), its images passes, each seen in the view chosen under
  * it, without the tuning indicator, its words meteortab.js's. The functions
  * apart from the view are pure, for the tests in Node; pane.js holds the
- * images' PNG files and asks for them.
+ * images' PNG files and asks for them, by HTTP (imagefiles.js) or, for a
+ * small image or from an older engine, through the stream.
  */
 
 import { SCREEN, channels, font, rgba } from './palette.js';
@@ -55,7 +56,7 @@ import {
  * @typedef {{text: string, strong?: boolean, warn?: boolean}} InfoPart
  */
 
-/** The images whose PNG files the interface asks for at once, at most. */
+/** The images whose PNG files the interface asks for at once through the stream, at most. */
 export const ASKED_AT_ONCE = 2;
 /** An image asked for that has not come after this long is asked again. */
 export const ASK_AGAIN_MS = 10_000;
@@ -292,7 +293,7 @@ export function tuneScene(fields, width, height) {
 }
 
 /**
- * The images whose PNG files to ask for now, newest first: those neither
+ * The images whose PNG files to ask for now through the stream, newest first: those neither
  * held nor asked for, while fewer than `ASKED_AT_ONCE` are on their way.
  * @param {PluginImage[]} images
  * @param {Set<number>} held
@@ -315,6 +316,7 @@ export function toAsk(images, held, asked) {
  * @property {Record<string, unknown>} liveFields
  * @property {number | null} chosen
  * @property {Map<number, string>} urls  the images' PNG files held, as object URLs
+ * @property {Map<number, string>} thumbnails  their thumbnails held, for the gallery, a small image's file its own
  * @property {string | null} problem
  * @property {'gallery' | 'journal'} foot
  * @property {HTMLElement} journal
@@ -326,6 +328,14 @@ export function toAsk(images, held, asked) {
  * @property {boolean} full  the whole window, the map beside the image
  * @property {'image' | 'map'} shows  Image | Map, which shows, while the map is not beside it
  */
+
+/**
+ * The file that shows an image in the gallery: its thumbnail, or its own
+ * while it has none; empty until one came.
+ * @param {ImagesModel} model
+ * @param {PluginImage} image
+ */
+const galleryUrl = (model, image) => model.thumbnails.get(image.number) ?? model.urls.get(image.number) ?? '';
 
 /**
  * What the view tells its owner: an image chosen in the gallery, or null
@@ -676,7 +686,7 @@ export class ImagesView {
     const pending = pendingItem(doing, model.liveFields);
     const progress = pending?.progress == null ? '' : `${(100 * pending.progress).toFixed(1)}%`;
     const key = JSON.stringify(['passes', pending && [pending.title, pending.tag, pending.label],
-      model.chosen, model.images.map((image) => [image.number, passCaption(image), model.urls.get(image.number) ?? ''])]);
+      model.chosen, model.images.map((image) => [image.number, passCaption(image), galleryUrl(model, image)])]);
     if (key === this.#keys.gallery) {
       const bar = /** @type {HTMLElement | null} */ (this.#gallery.querySelector('.images-progress i'));
       if (bar && bar.style.width !== progress) bar.style.width = progress;
@@ -710,7 +720,7 @@ export class ImagesView {
       item.setAttribute('aria-pressed', String(image.number === model.chosen));
       item.setAttribute('aria-label', `${label}, ${time} UTC${max ? `, max ${max}` : ''}`
         + `${incomplete ? ', incomplete' : ''}${saved ? ', saved' : ''}`);
-      const url = model.urls.get(image.number);
+      const url = galleryUrl(model, image);
       if (url) {
         const picture = el('img');
         picture.setAttribute('src', url);
@@ -852,7 +862,7 @@ export class ImagesView {
     }
     const progress = live ? `${(100 * live.rows / live.height).toFixed(1)}%` : '';
     const key = JSON.stringify([live && [live.key, live.label], model.chosen,
-      model.images.map((image) => [image.number, caption(image), model.urls.get(image.number) ?? ''])]);
+      model.images.map((image) => [image.number, caption(image), galleryUrl(model, image)])]);
     if (key === this.#keys.gallery) {
       const bar = /** @type {HTMLElement | null} */ (this.#gallery.querySelector('.images-progress i'));
       if (bar && bar.style.width !== progress) bar.style.width = progress;
@@ -878,7 +888,7 @@ export class ImagesView {
       const item = button('', { act: 'choose', number: String(image.number) }, 'images-item');
       item.setAttribute('aria-pressed', String(image.number === model.chosen));
       item.setAttribute('aria-label', `${label}, ${time} UTC${incomplete ? ', incomplete' : ''}${saved ? ', saved' : ''}`);
-      const url = model.urls.get(image.number);
+      const url = galleryUrl(model, image);
       if (url) {
         const picture = el('img');
         picture.setAttribute('src', url);
