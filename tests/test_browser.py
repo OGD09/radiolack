@@ -4212,7 +4212,8 @@ class BrowserTest(unittest.TestCase):
                 page.on("request", lambda request, asked=asked: asked.append(request.url.rsplit("/", 1)[1])
                         if "/plugin-images/" in request.url else None)
                 page.on("requestfailed", lambda request, ended=ended: ended.append(request.url.rsplit("/", 1)[1]))
-                page.route(re.compile(r"/plugin-images/.*/image$"), held.append)
+                page.route(re.compile(r"/plugin-images/.*/image$"),
+                           lambda route, _request, held=held: held.append(route))
                 self.decode_the_recording(page)
                 tab = page.locator("#pane-body .images-tab")
                 expect(tab.locator(".images-item img")).to_have_attribute("src", re.compile(r"^blob:"),
@@ -4252,6 +4253,7 @@ class BrowserTest(unittest.TestCase):
                 tab = page.locator("#pane-body .images-tab")
                 expect(tab.locator(".images-item img")).to_have_attribute("src", re.compile(r"^blob:"),
                                                                           timeout=SSTV_WAIT_MS)
+                expect(tab.locator(".images-picture")).to_have_attribute("src", re.compile(r"^blob:"))
                 colour = tab.locator(".images-picture").get_attribute("src")
                 tab.get_by_role("group", name="View").get_by_role("button", name="Channel 1").click()
                 expect(tab.locator(".images-picture")).not_to_have_attribute("src", colour)
