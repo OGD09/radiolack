@@ -2888,7 +2888,10 @@ fails: a line under the tab's head counts them once there is one,
 "FLEX: 3 of 44 messages dropped, their check failed", whatever Only
 these addresses keeps, in amber beyond half. Nearly all of them dropped
 on a clear signal would mean that Radiolack misreads that network's
-checks: please report it.
+checks: please report it. FLEX's long addresses, of two words, and its
+network and information service addresses are not decoded: their
+messages do not show, nor does anything say or count that they came, so
+that a busy FLEX channel may show few messages, or none.
 A POCSAG page without a message shows only when its address came
 without an error, as nothing else confirms it.
 Addresses lists each address that receives a page, from 0 to 2097151,
@@ -2911,7 +2914,10 @@ keeps the addresses and ranges listed, separated by commas, such as
 `1000003, 1000010-1000020`, POCSAG's addresses and FLEX's capcodes
 alike: a page to another address is dropped where it is decoded, a
 group's FLEX message kept for its capcodes listed alone, and shows nowhere, neither in a saved journal nor in an
-output. **Save**, under Messages, saves the pages into the recordings
+output. Set while pages show, it also takes those to the other
+addresses off the screen, with their counts, in every interface; one
+widened or emptied takes nothing away and brings nothing back. What a
+saved journal's file already holds stays there. **Save**, under Messages, saves the pages into the recordings
 folder as multimon-ng's lines, each led by its time in UTC,
 `2026-12-17_14-30-00Z_pagers.txt`, so that pager programs such as
 PagerMon and BOSWatch read them once the time is cut:
@@ -3105,7 +3111,14 @@ untick a mode for the others.
 A message from a hashed call sign not yet heard in full, or known by a
 short hash that other stations share, free text and
 telemetry give no station; a message that no station sends, such as a CQ
-with a report, is a false decode, left out. `--decode ft8` starts it on its channels.
+with a report, is a false decode, left out. Some messages are not read,
+and leave neither a line nor a station: in FT8 and FT4, the exchanges of
+Field Day, of the RTTY Roundup and of the European VHF contests, and
+DXpedition mode's messages to two stations at once, so that a station
+heard only through them, which WSJT-X would show, does not appear; and
+in WSPR, the message that gives a call sign with a prefix or a suffix.
+Such a beacon's other message, which carries its locator, then shows as
+`<...>` with the locator and power, and gives no station. `--decode ft8` starts it on its channels.
 `python3 tools/watch_plugin.py 8080 ft8` prints the stations heard.
 **Save**, under its journal, saves its messages into the recordings
 folder in two files, as WSJT-X keeps them, each made at its first
@@ -3163,7 +3176,9 @@ where it goes next (**Hopping: 40 m, 20 m at 12:10**), with a band
 skipped in amber and why; while the box is on and the receiver is not
 reserved for it, the line says so, as the box then moves nothing.
 Changing the boxes moves the receiver at once when the band in use
-changes. Releasing the receiver, or stopping the decoder, brings it
+changes. While the receiver is reserved, unticking the hopping or the
+last band ticked is refused: release the receiver first. Releasing the
+receiver, or stopping the decoder, brings it
 back where the reservation found it; a scheduled satellite pass that
 takes the receiver stops the hopping until its end, the receiver then
 going to the band of that time, and no scan or calibration starts while
@@ -3240,6 +3255,16 @@ packets of the channel that every Meshtastic device starts on: texts,
 names, positions, battery and weather. A packet of another channel, or a
 direct message, stays encrypted; Radiolack never guesses a key. A packet
 that other nodes repeat shows once in the journal, its frames counted.
+Many nodes round their position before they send it, to a cell a few
+kilometres wide, and send its middle: such a node's mark is hollow, its
+card and its journal's lines say how far it may be, "within 1.9 NM" for
+instance, in the unit of distance chosen in Decode, and the map draws the
+cell of the node selected. A position rounded by less than 100 m shows as
+an exact one. A packet that came through the internet, sent again by a
+gateway, says "via the internet": the position that it gives shows in the
+journal alone, and never places nor moves a node on the map, as your
+antenna did not hear it. A node of which every packet came so says it in
+the table too, until your antenna hears it.
 
 **LoRaWAN** adds the channels of the networks of connected objects: the
 default ones, such as 868.1, 868.3 and 868.5 MHz in Europe, and the

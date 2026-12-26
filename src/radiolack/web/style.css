@@ -792,6 +792,8 @@ table.results + table.results caption { padding-top: 16px; }
 /* LoRa's formats, a heading's row each in one table. */
 table.results tr.group th { position: static; padding: 6px 10px; background: var(--well); font-size: 11.5px; font-weight: 400; letter-spacing: 0; text-transform: none; }
 table.results td.latest { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+table.results td.who .pick { display: block; max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
+html.one-view table.results td.who .pick { max-width: 140px; }
 table.results td { padding: 4px 10px; border-bottom: 1px solid var(--line-soft); white-space: nowrap; }
 /* The pagers' message, after its address: on one line, in the place that the other columns leave, its spaces kept. */
 table.results td.long { width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
@@ -997,7 +999,8 @@ ol.journal time { color: var(--muted); flex: none; }
 ol.journal span { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* LoRa's format and sender, before what the message says. */
 ol.journal .format { flex: none; color: var(--muted); }
-ol.journal .who { flex: none; font-weight: 600; }
+ol.journal .who { flex: none; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+html.one-view ol.journal .who { max-width: 110px; }
 html.one-view ol.journal .format { display: none; }
 /* DRM's tab: a station's Journaline pages (journaline.js); a link whose page has not come yet in brackets. */
 article.journaline { padding: 10px 14px; font-size: 13px; line-height: 1.5; }
@@ -1211,7 +1214,7 @@ table.results.sat-table .sat-auto-cell { width: 1px; padding-left: 4px; padding-
   font-size: 12.5px; user-select: text; -webkit-user-select: text;
 }
 #plugin-card[hidden] { display: none; }
-#plugin-card h3 { margin: 10px 0 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase; color: var(--warn); }
+#plugin-card h3 { margin: 10px 0 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase; overflow-wrap: anywhere; color: var(--warn); }
 #plugin-card p { margin: 0 0 10px; color: var(--muted); }
 #plugin-card .actions { display: flex; gap: 6px; justify-content: flex-end; }
 #plugin-card[data-kind="suggest"] h3 { color: var(--accent); }

@@ -65,8 +65,9 @@ port given. The device decides what it does:
   (tests/ft8_modulator.py's ``Band``), its samples paced on the clock,
   until SIGTERM.
 - "lora-mesh": serves noise and, at lora_modulator.MESH_HZ, Meshtastic's
-  packets of two fictitious nodes, the published default channel's and
-  another's (tests/lora_modulator.py's ``mesh``);
+  packets of three fictitious nodes, two on the published default channel,
+  one of them through the internet, and one on another
+  (tests/lora_modulator.py's ``mesh``);
 - "lora-wan": serves noise and, at lora_modulator.WAN_HZ, LoRaWAN's
   frames of two fictitious devices and of their network
   (tests/lora_modulator.py's ``wan``);
