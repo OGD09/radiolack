@@ -675,6 +675,20 @@ class DecoderTest(unittest.TestCase):
         self.assertEqual(len(finished.messages), 1)
 
     @fast
+    def test_a_recording_longer_than_what_is_kept_says_so(self) -> None:
+        passing = modulator.Pass(seconds=7, level_db=8, seed=5)
+        decoder = meteor.MeteorDecoder(RATE_HZ, SETTINGS)
+        with mock.patch.object(meteor, "MAX_PASS_S", 6.0):
+            said = [decoder.process(block).live.fields["short"]
+                    for block in blocks(passing.samples(0, passing.length()), 1000.0, None, recorded=True)]
+        self.assertIsNone(said[0])
+        self.assertEqual(said[-1], meteor.TOO_LONG)
+        finished = decoder.finish()
+        [picture], [message] = finished.pictures, finished.messages
+        self.assertEqual((picture.fields["recorded_s"], picture.fields["short"]), (6.0, meteor.TOO_LONG))
+        self.assertTrue(message["says"].endswith(", stopped short: it lasted longer than 20 minutes"), message["says"])
+
+    @fast
     def test_a_recording_s_satellite_found_by_the_sky(self) -> None:
         # The modulator's packets say 10:00:00: a recording at 18:00:00 UTC agrees with them, whole hours apart.
         start_s = HIGHEST_S - HIGHEST_S % 86_400 + 18 * 3600

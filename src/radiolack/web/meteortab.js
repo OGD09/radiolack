@@ -33,9 +33,18 @@ export const LINES_SETTING = 'lines';
  * a recording of the folder read, a pass decoded, or nothing.
  * @typedef {{kind: 'recording', satellite: string, recordedS: number, locked: boolean, lineDb: number | null,
  *   elevationDeg: number | null, short: string | null, decoding: {satellite: string, progress: number} | null}
- *   | {kind: 'reading', recordedS: number}
+ *   | {kind: 'reading', recordedS: number, short: string | null}
  *   | {kind: 'decoding', satellite: string, progress: number, queued: number}} Activity
  */
+
+/** Why what is kept of a channel stopped after 20 minutes (meteor.py's TOO_LONG), said in words of its own. */
+export const TOO_LONG = 'it lasted longer than 20 minutes';
+
+/**
+ * Why what is kept of a channel stopped short, or null.
+ * @param {Record<string, unknown>} fields
+ */
+const shortOf = (fields) => (typeof fields.short === 'string' && fields.short ? fields.short : null);
 
 /** @param {unknown} value */
 const finite = (value) => typeof value === 'number' && Number.isFinite(value);
@@ -117,10 +126,11 @@ export function activity(fields) {
       recordedS: finite(fields.recorded_s) ? /** @type {number} */ (fields.recorded_s) : 0,
       locked: fields.locked === true, lineDb: finite(fields.line_db) ? /** @type {number} */ (fields.line_db) : null,
       elevationDeg: finite(fields.elevation_deg) ? /** @type {number} */ (fields.elevation_deg) : null,
-      short: typeof fields.short === 'string' && fields.short ? fields.short : null, decoding };
+      short: shortOf(fields), decoding };
   }
   if (fields.state === 'reading') {
-    return { kind: 'reading', recordedS: finite(fields.recorded_s) ? /** @type {number} */ (fields.recorded_s) : 0 };
+    return { kind: 'reading', recordedS: finite(fields.recorded_s) ? /** @type {number} */ (fields.recorded_s) : 0,
+      short: shortOf(fields) };
   }
   if (decoding) {
     return { kind: 'decoding', ...decoding, queued: finite(fields.queued) ? /** @type {number} */ (fields.queued) : 0 };
@@ -168,6 +178,10 @@ export function activityInfo(doing, fields) {
   } else if (doing?.kind === 'reading') {
     parts.push({ text: 'Reading the recording', strong: true }, { text: `${duration(doing.recordedS)} read` },
       { text: 'decoded once read whole' });
+    if (doing.short) {
+      parts.push({ text: doing.short === TOO_LONG ? 'only its first 20 minutes are kept'
+        : `stopped short: ${doing.short}`, warn: true });
+    }
   } else if (doing?.kind === 'decoding') {
     parts.push({ text: `Decoding ${doing.satellite}`, strong: true }, { text: percent(doing.progress) });
     if (doing.queued > 0) parts.push({ text: `${doing.queued} more waiting` });
@@ -203,6 +217,11 @@ export function passInfo(image, problem, nowS = Date.now() / 1000) {
       ? /** @type {number} */ (fields.lines_lost) : 0;
     parts.push({ text: `${lines.toLocaleString('en')} lines` });
     if (lost > 0 && lines > 0) parts.push({ text: `${Math.max(1, Math.round(100 * lost / lines))}% lost`, warn: true });
+  }
+  const short = shortOf(fields);
+  if (short) {
+    parts.push({ text: short === TOO_LONG ? 'Only the first 20 minutes decoded' : `Stopped short: ${short}`,
+      warn: true });
   }
   if (fields.placed === false && typeof fields.unplaced === 'string') {
     parts.push({ text: `Not placed: ${fields.unplaced}` });

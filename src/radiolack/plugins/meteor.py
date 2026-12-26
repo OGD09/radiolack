@@ -43,7 +43,9 @@ come back: it is then decoded from what was recorded.
 
 On an I/Q recording of the folder (``Block.recorded``) it writes every
 block, then decodes them once the recording is read whole, in its
-``finish``: its images come minutes after the read's end.
+``finish``: its images come minutes after the read's end, of its first
+20 minutes alone (``MAX_PASS_S``), which it says as it reads on and with
+its image (``short``).
 
 Each pass decoded is one picture of several views (``core.Picture``):
 its composite, chosen by itself from the channels present (``views``):
@@ -112,6 +114,7 @@ LOUDEST = 1e6                   # no signal is louder, a receiver's full scale b
 PASSES_EVERY_S = 600.0          # the next rise searched again this often
 PASSES_HOURS = 24.0
 MAX_PASS_S = 1200.0             # a pass's channel written, at most: 20 minutes, above the longest pass
+TOO_LONG = "it lasted longer than 20 minutes"   # what is written stopped at MAX_PASS_S (meteortab.js's TOO_LONG)
 MIN_PASS_S = 5.0                # shorter, nothing is decoded
 SILENCE_MAX_S = 18.0            # in the place of samples lost, at most: the 80k mode's interleaver spans 17.9 s
 TIMES_MARGIN_S = 60.0           # a pass's lines' times within its recording's, this margin apart
@@ -205,7 +208,7 @@ class Spool:
             room = max(0, math.floor(MAX_PASS_S * self.rate_hz) - self.count)
             data = np.concatenate((np.zeros(silence, np.complex64), np.asarray(samples, np.complex64)))[:room]
             if len(data) < silence + len(samples):
-                self.short = "it lasted longer than 20 minutes"
+                self.short = TOO_LONG
             try:
                 info = os.fstatvfs(self._file.fileno())     # its folder may be gone, not the file
                 if info.f_bavail * info.f_frsize - data.nbytes < recordings.MIN_FREE_BYTES:
@@ -338,7 +341,8 @@ def decode_or_tell(spool: Spool, rate: str, tell: Any, lines: bool) -> tuple[Pic
 
 def _base(spool: Spool) -> dict[str, Any]:
     """What every message of a pass decoded gives."""
-    return {"satellite": spool.satellite, "frequency_hz": spool.frequency_hz, "recorded_s": round(spool.seconds, 1)}
+    return {"satellite": spool.satellite, "frequency_hz": spool.frequency_hz, "recorded_s": round(spool.seconds, 1),
+            "short": spool.short}
 
 
 def decode_pass(spool: Spool, rate: str, tell: Any = None,
@@ -383,7 +387,8 @@ def decode_pass(spool: Spool, rate: str, tell: Any = None,
     message = {"says": f"{name}, {decoded.mode}, channels {channel_text}, {found.lines} lines"
                        + (f", {found.lost} lost" if found.lost else "")
                        + (f", {decoded.left_out} packets left out" if decoded.left_out else "")
-                       + ("" if placed is not None else f", not placed: {why}"), **fields}
+                       + ("" if placed is not None else f", not placed: {why}")
+                       + (f", stopped short: {spool.short}" if spool.short else ""), **fields}
     return picture, message
 
 
@@ -540,8 +545,8 @@ class MeteorDecoder:
             if self._due(block.time_s):
                 self._looked_s = block.time_s
                 self._measure(samples)
-            output.live = Live({"state": "reading", "recorded_s": round(self._spool.seconds, 1), **self._signal},
-                               None)
+            output.live = Live({"state": "reading", "recorded_s": round(self._spool.seconds, 1),
+                                "short": self._spool.short, **self._signal}, None)
             return output
         if self._due(block.time_s) or block.context is not self._sky:
             self._looked_s = block.time_s

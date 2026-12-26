@@ -67,6 +67,9 @@ console.log(JSON.stringify({
   shownLabels: [t.shownLabel(pass(1), 'ch2'), t.shownLabel(pass(1), 'colour'), t.shownLabel(pass(1), '')],
   times: [0, 11 * 3600, 16 * 3600, -10 * 3600, 20 * 86400, -360 * 86400].map((after) => [false, true]
     .map((withYear) => t.passTime(STARTED, STARTED + after, withYear))),
+  stopped: [t.TOO_LONG, t.activityInfo(doing({ ...reading, short: t.TOO_LONG }), {}),
+    t.activityInfo(doing({ ...reading, short: 'the disk is full' }), {}),
+    t.passInfo(pass(1, { short: t.TOO_LONG }), null), t.passInfo(pass(1, { short: 'the disk is full' }), null)],
   later: [t.passInfo(pass(1), null, STARTED + 86400)[1].text, t.passCaption(pass(1), STARTED + 20 * 86400).time,
     t.shownLabel(pass(1), 'colour', STARTED + 20 * 86400)],
   names: ['colour', 'ch1', ''].map((view) => v.imageName('meteor', pass(0), view)),
@@ -108,7 +111,7 @@ class MeteorTabTest(unittest.TestCase):
                           stopped["decoding"]),
                          (False, None, None, "the disk is full", {"satellite": "Meteor-M N2-3", "progress": 1}))
         self.assertEqual(decoding, {"kind": "decoding", "satellite": "Meteor-M N2-3", "progress": 0.4672, "queued": 1})
-        self.assertEqual(reading, {"kind": "reading", "recordedS": 64.2})
+        self.assertEqual(reading, {"kind": "reading", "recordedS": 64.2, "short": None})
         self.assertEqual([waiting, nothing, malformed], [None, None, None])
         self.assertEqual(bare, {"kind": "recording", "satellite": "a pass", "recordedS": 0, "locked": False,
                                 "lineDb": None, "elevationDeg": None, "short": None, "decoding": None})
@@ -138,6 +141,14 @@ class MeteorTabTest(unittest.TestCase):
         # Fields the engine did not send left out, the label standing for the satellite.
         self.assertEqual([part["text"] for part in odd], ["N2-4", "pass of 09:13 UTC", "max 61°"])
         self.assertEqual(unplaced[-1], {"text": "Not placed: its satellite's orbital elements are not known"})
+
+    def test_what_was_kept_of_a_channel_stopped_short(self):
+        too_long, reading, disk, passed, on_disk = self.found["stopped"]
+        self.assertEqual(too_long, meteor.TOO_LONG)
+        self.assertEqual(reading[-1], {"text": "only its first 20 minutes are kept", "warn": True})
+        self.assertEqual(disk[-1], {"text": "stopped short: the disk is full", "warn": True})
+        self.assertEqual(passed[-1], {"text": "Only the first 20 minutes decoded", "warn": True})
+        self.assertEqual(on_disk[-1], {"text": "Stopped short: the disk is full", "warn": True})
 
     def test_the_large_view_while_it_shows_no_pass(self):
         self.assertEqual(self.found["notes"], [
