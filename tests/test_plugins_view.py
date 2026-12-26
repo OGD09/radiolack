@@ -44,6 +44,7 @@ const rows = { key: 'k1', started_s: 10, label: 'Martin 1', width: 1, height: 2,
   fields: { line: 2 }, pixels: bytes(1, 2, 3, 4, 5, 6) };
 const live = (fields) => ({ type: 'plugin_live', id: 'sstv', fields: { mode: null, spectrum: [1, 2] }, image: rows,
   ...fields });
+const MESH = { rows: [0, 99], columns: [0, 1567], latitude: [10, 10, 9, 9], longitude: [20, 21, 20, 21] };
 const PNG = bytes(0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4);
 console.log(JSON.stringify({
   hello: s.decodePlugins([adsb, { ...adsb, id: 'more', family: 'private', input: 'later', inputs: ['later', 2, 'x'],
@@ -127,9 +128,9 @@ console.log(JSON.stringify({
     .map((views) => s.decodePluginResults(results({ images: [{ ...image({}), ...views }] }))?.images)
     .map((images) => images && [images[0].views, images[0].viewsBytes]),
   overlays: [{ overlay_bytes: 480 }, {}, { overlay_bytes: -1 }, { overlay_bytes: 'x' },
-    { views: ['colour', 'overlay'], views_bytes: [1, 1] }]
+    { views: ['colour', 'overlay'], views_bytes: [1, 1] }, { overlay_bytes: 480, thumbnail_bytes: 93000, mesh: true }]
     .map((more) => s.decodePluginResults(results({ images: [{ ...image({}), ...more }] }))?.images)
-    .map((images) => images && images[0].overlayBytes),
+    .map((images) => images && [images[0].overlayBytes, images[0].thumbnailBytes, images[0].placed]),
   problems: [state({ image_problem: 'the disk is full' }), state({ image_problem: '' }), state({ image_problem: 3 }),
     state({})].map((message) => s.decodePluginsState(message)?.plugins[0].imageProblem),
   decoded: [state({ recording: { name: 'r.sigmf-data', seconds: 720.5, read: 0.25, ended: false } }),
@@ -168,6 +169,9 @@ console.log(JSON.stringify({
     { id: 'meteor', number: 2, view: 'ch1', data: PNG }, { id: 'meteor', number: 2, view: 3, data: PNG },
     { id: 'meteor', number: 2, view: 'Channel 1', data: PNG }]
     .map((message) => { const got = s.decodePluginImage(message); return got && { ...got, png: got.png.length }; }),
+  meshAlone: [{ view: 'mesh', mesh: MESH }, { view: 'mesh' }, { view: 'ch1', mesh: MESH }, { mesh: MESH }]
+    .map((fields) => { const got = s.decodePluginImage({ id: 'meteor', number: 2, ...fields });
+      return got && [got.view, got.png, got.mesh.rows]; }),
   meshes: [{ rows: [0, 99], columns: [0, 1567], latitude: [10, 10.5, null, 9], longitude: [20, 21, null, 21] },
     { rows: [0, 99], columns: [0, 1567], latitude: [10, 10.5, 9], longitude: [20, 21, 21] },
     { rows: [99, 0], columns: [0, 1567], latitude: [10, 10, 9, 9], longitude: [20, 21, 20, 21] },
@@ -455,7 +459,9 @@ console.log(JSON.stringify({
     entity('m', { latitude: 1, longitude: 2, altitude_ft: 1500, on_ground: false }),
     entity('n', { latitude: 1, longitude: 2, on_ground: 'yes' }),
     entity('o', { latitude: -41, longitude: 179, name: 'Caution: divers down', shape: 'obstacle', colour: 'default',
-      geometry: [{ kind: 'line', points: [[-41, 179], [-41, -179]] }] })]),
+      geometry: [{ kind: 'line', points: [[-41, 179], [-41, -179]] }] }),
+    entity('p', { latitude: 1, longitude: 2, name: 'Boat', outlined: true, position_within_km: 3.6,
+      geometry: [{ kind: 'area', points: [[0, 1], [0, 3], [2, 3], [2, 1]] }] })]),
   names_of: [entity('a', { callsign: 'TWO', address: 'B' }), entity('b', { name: 'Ship', address: 'B' }),
     entity('c', { callsign: '', address: 'C' }), entity('d', { address: 7 })].map(v.entityName),
   details: v.entityDetails(sky[0], v.columns(sky), 130.4),
@@ -799,7 +805,7 @@ class PluginsViewTest(unittest.TestCase):
         self.assertEqual(out["images"], [
             [{"number": 2, "startedS": 1765000000.5, "label": "Robot 36", "width": 320, "height": 240,
               "fields": {"mode": "Robot 36", "complete": True}, "bytes": 1234, "saved": False, "views": [],
-              "viewsBytes": [], "overlayBytes": 0}],
+              "viewsBytes": [], "overlayBytes": 0, "thumbnailBytes": 0, "placed": False}],
             [], None, None, None, None, None])
         # A Meteor-M pass's views, the first the one that its size describes, with their bytes; none from an
         # older engine; no results from views and bytes that do not match, a name the engine never gives, the
@@ -808,7 +814,11 @@ class PluginsViewTest(unittest.TestCase):
                                         None, None])
         # Its overlay's size, none from an older engine, and no results from a malformed size or a view named as
         # the overlay is asked for.
-        self.assertEqual(out["overlays"], [480, 0, None, None, None])
+        # The last from an engine that gives its images over HTTP: read as before without knowing its fields.
+        # Its thumbnail's size and whether it has a mesh, neither from an engine older than them.
+        self.assertEqual(out["overlays"], [[480, 0, False], [0, 0, False], None, None, None, [480, 93000, True]])
+        # Its mesh alone, without a file: none without the mesh, nor another view without its file.
+        self.assertEqual(out["meshAlone"], [["mesh", None, [0, 99]], None, None, None])
         # Why its latest image was not saved; none from an empty or malformed field, or an older engine.
         self.assertEqual(out["problems"], ["the disk is full", None, None, None])
         # The recording it decodes and its channel's recording; none from a malformed field or an older engine.
@@ -1205,7 +1215,11 @@ class PluginsViewTest(unittest.TestCase):
             {"key": "o", "latitude": -41, "longitude": 179, "directionDeg": None, "label": "Caution: divers down",
              "detail": "", "shape": "obstacle", "colour": "default", "outlined": False, "dimmed": False,
              "shapes": [{"kind": "line", "points": [[-41, 179], [-41, 181]]},
-                        {"kind": "line", "points": [[-41, -181], [-41, -179]]}]}])
+                        {"kind": "line", "points": [[-41, -181], [-41, -179]]}]},
+            # A rounded position, LoRa's Meshtastic nodes': its cell while it is selected alone.
+            {"key": "p", "latitude": 1, "longitude": 2, "directionDeg": None, "label": "Boat", "detail": "",
+             "shape": None, "colour": None, "outlined": True, "dimmed": False, "shapesWhenSelected": True,
+             "shapes": [{"kind": "area", "points": [[0, 1], [0, 3], [2, 3], [2, 1]]}]}])
 
     def test_a_plugin_s_possessive(self):
         # A name ending in a lowercase s takes the apostrophe alone; an acronym keeps 's.

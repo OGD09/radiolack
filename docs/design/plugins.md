@@ -198,6 +198,12 @@ now tells each decoder how much it missed, with each block:
   VFO is in a mode that it does not decode. And the samples that a
   channel's filter held when it is made again, for a new rate or centre
   frequency, one at least.
+- **Channels that come and go** beside a channel cost it nothing: its
+  filter goes on in the next ones', in phase (LoRa's audit, 2026-12-25). It
+  is made again, and the loss told, only where the filters, each on a
+  transform of its own for want of a common measure of their rates, come to
+  share one. A channel that leaves and comes back starts in a new filter,
+  and is told what it missed.
 - **What does not**: the VFO that moves, or changes mode, whose samples
   follow (`Block.frequency_hz` and `mode` tell it); and what nobody tells
   Radiolack: a receiver that loses samples without a word, a computer
@@ -677,6 +683,10 @@ route's waypoints.
   round, so that a shape across the antimeridian goes on past ±180°,
   copied 360° back to show its other part at the map's other edge
   (`map.js`'s `shapeCopies`). The table leaves the field out.
+- **A rounded position's cell** is drawn while its entity is selected
+  alone: one whose `position_within_km` field says how far from its mark
+  it may be, LoRa's Meshtastic nodes (LoRa's audit). Several nodes share a
+  cell, and their areas laid over one another would tell nothing.
 - **The mark selects**, as any entity's, by a press or a finger's tap
   (24 px), and the list that asks which when a tap covers several: a
   shape is never a target of its own, so that a large area never hides
@@ -1305,6 +1315,13 @@ Pull request 7a, the computer's half of 7 ([Interface](#interface)):
 - **The chips** after the receiver's, a green dot or the holder's amber
   lock, whose card says what the reservation holds, with Show and
   Release; a refused gesture, the interface's or the engine's, pulses it.
+- **A press holds what it lands on** (`#startPress`, 2026-12-25): a
+  button drawn again between a press and its release loses its click, so
+  that Decode's lines, the tabs, the head, the results, the settings, the
+  chips, the handle and the cards wait for the press's end, 3 s at most
+  (`PRESS_HOLD_MS`), then are drawn again. The click acts by what its
+  button showed, and does nothing once another tab, or another
+  receiver, took its place.
 - Departures, on the owner's choice (2026-12-04): the pane shows the
   plugins of the receiver shown only, where the design gave a tab to each
   plugin whichever receiver runs it, as the protocol's plugin message,
@@ -4205,8 +4222,9 @@ little; a second measure on an idle computer.
   without the common head, each line a frame's object alone, in a
   `.jsonl` file (`2026-12-14_14-30-00Z_ism.jsonl`), listed, downloaded
   and deleted as the other journals, as text; the object
-  (`ism.json_line`): `time`, the frame's, from its block's time and its
-  place among the chain's samples, `model`, `id`, as a text, the
+  (`ism.json_line`): `time`, the frame's, from its block's time, its last
+  sample's, and how far before it the frame lies (a block late, 33 ms, or
+  100 ms from a recording, until 2026-12-26), `model`, `id`, as a text, the
   protocols' own, and `channel` where it has one, then the protocol's
   fields as it read them, rtl_433's names where it has them, Radiolack's
   for the others, the meters' values among them, then `freq` in MHz and
@@ -4959,8 +4977,10 @@ static data, each carrier up to 1 kHz and each clock up to 50 ppm off.
   the sentences of one frame, the fill bits on the last, and NMEA
   4.10's tag block of its time, from the standards' layout. Every frame
   that passes its checks has its sentences, an addressed message's
-  included, as received. The saved journal (`.nmea`) leads each with its
-  tag block, without the common head, the core's `NMEA` format beside
+  included, as received. A frame's time is its first data bit's, counted
+  back from its block's last sample, whose time the block carries (a
+  block late, 33 ms, or 100 ms from a recording, until 2026-12-26). The
+  saved journal (`.nmea`) leads each with its tag block, without the common head, the core's `NMEA` format beside
   `JSON_LINES`, `recordings` naming a journal by its format's suffix;
   the NMEA output gives the bare sentences, ended by CR LF, on port
   10110; the JSON output, a line per message that reads, its `time`,
@@ -5800,6 +5820,16 @@ far, each measured on the test modulators' transmissions:
   messages as, made the decoder again and lost the page, the fragments
   and the groups being received, which no setting changes: the next
   decoder takes the receivers from the one before it (`carry`).
+- **What Only these addresses leaves on the screen** (PAGERS-13). It
+  dropped the others' pages as they were decoded, but those received
+  before stayed shown, and went to any device that opened the tab, up to
+  a thousand messages. As the owner decided on 2026-12-25, new settings
+  now take them away at once, addresses and counts included, from every
+  interface, whether the plugin runs, waits or stopped by itself
+  (`Plugin.still_shown`, `Results.withdraw`, the results sent again with
+  `reset`); a group's FLEX message keeps the capcodes that remain. A
+  filter widened or emptied takes nothing away. A saved journal's file
+  keeps what it holds, as do the programs that read the outputs.
 - **FLEX's empty messages and checksums** (PAGERS-03, PAGERS-05). A vector that gives an alphanumeric message
   no word stopped the plugin (IndexError), and an idle block's words, all
   0 and all 1, both valid codewords, read as one after a loss. Such a
@@ -5858,6 +5888,14 @@ far, each measured on the test modulators' transmissions:
   38.4 kS/s to 38.4 kS/s: its input comes at 38.2653 kS/s". It now says
   what to change (`core.rate_waits`): "its channel needs 38.4 kS/s:
   choose another sample rate than 2.34568 MS/s".
+- **The addresses left out** (PAGERS-12). `flex.phase_pages` reads
+  FLEX's short addresses, and the temporary ones of its groups, alone:
+  not the long addresses, of two words, nor the network and information
+  service ones (ITU-R M.584-2, Annex 2, 1.4.2.3), as multimon-ng for the
+  long ones. A message to one of them goes without a word, neither shown
+  nor counted, on a channel that is plainly active. The owner chose on
+  2026-12-25 to say so in README.md rather than to decode them, as no
+  real signal is at hand to check their decoding on.
 - **Long messages** (PAGERS-11), on the same mock-ups. A line of a
   journal keeps its spaces and cuts a word too long for it, every
   plugin's: a long page went out of the pane. In Addresses, the message
@@ -5931,12 +5969,20 @@ far, each measured on the test modulators' transmissions:
   to 10 kHz off gives a wrong page about once in 2,000, as before.
   Steeper edges, 18 kHz with 4 kHz, gave one in 30 at 2400 bauds,
   tone-only pages to addresses never sent, and were set aside for that.
-- **Processor time on the new channel**: not settled. POCSAG and FLEX
-  together, the filter included, took 14.8% of one core, then 11.8%,
-  over the spike's rule of 10%, on a computer loaded to 4 to 8 by other
-  sessions: neither a pass nor a failure, to be measured again on an
-  idle one. Timed turn by turn, the former filter and the new one cost
-  the same, 8.0% and 8.2% under that load.
+- **Processor time on the new channel**, measured again on 2026-12-25
+  on roamer, whose two cores run four threads, at a load of 3 to 4: a
+  Radiolack that received took about a core, SDRplay's service and its
+  window two thirds of one more. POCSAG and FLEX together, the filter
+  included, took 11.0% of one core, the median of five runs of 60 s of
+  FLEX's busy channel (10.2 to 11.2%), over the spike's rule of 10%; the
+  former filter, block by block in turn, 11.5%. The spike's own code,
+  8.5% on 2026-12-18 on the same laptop otherwise idle, was then run in
+  turn with this one: 12.1, 12.8 and 11.7%, where this one took 12.0,
+  12.8 and 11.6%; then, as other tests began, 14.9 and 16.5%, and 15.0
+  and 16.5%. So it is the computer's other work, not the code, that goes
+  beyond the rule, which stands as it was: the code costs what it did
+  when it passed. Its 11.0% are 5.4 for the filter, 3.9 for POCSAG and
+  1.7 for FLEX.
 
 On 400 transmissions drawn at random, of both codes, at every rate and
 mode, each cut by one such event or by none, the former code gave 69
@@ -6706,8 +6752,9 @@ variants A and A, kept outside the repository:
 - **The start**: a decoder's start, in Decode, ends with "On a
   recording…" on this computer's interface while the recordings folder
   holds an I/Q recording that it may decode, which lists them under "I/Q
-  recordings that hold 144.800 MHz", newest first, each with its start,
-  centre, rate, length, size and Decode, and counts the others. Its
+  recordings that hold 144.800 MHz", or "I/Q recordings that LoRa can
+  decode" for a decoder of several channels, newest first, each with its
+  start, centre, rate, length, size and Decode, and counts the others. Its
   switch then opens its choices even where one alone is open: one more
   press, the owner's choice over a link of its own beside the switch.
   `plugins.js`' `recordingsHeld` reads the list as the engine checks a
@@ -6742,6 +6789,70 @@ variants A and A, kept outside the repository:
   "Journal saving stopped: …". On one view the head's words take their
   own row above the buttons. The Record menu lists the channel's
   recording as it grows.
+
+### Meteor-M's images over a slow link (2026-12-25)
+
+A 12-minute pass's composite is a PNG file of about 20 MB. Sent through
+the stream, in base64, it held up the sound and the spectrum of a device
+on a slow link for as long as it took to send, and one through a second
+receiver never came, beyond what a message from its process may hold.
+
+- **The files by HTTP** (`server.py`, `/plugin-images/...`, protocol.md):
+  each read part by part (`Results.image_part`) from the one copy that
+  the plugin keeps, across a radio's process too
+  (`RadioProcess.plugin_image`), so that a client that reads slowly holds
+  32 KiB, not a file. Two at once to a client, six in all, eight more of
+  a client's waiting. An image that leaves the plugin meanwhile, a client
+  that takes nothing for 20 s, a device forgotten or remote access off
+  end the download; nothing logged names the image or the pass.
+- **The sound first**: TCP alone would fill the link's queue with the
+  image, the sound waiting behind it. What is on its way to a device of
+  an image, sent and not acknowledged, stays within what its link carries
+  in its round trip and 20 ms, both measured as it goes, 8 KiB at least
+  (`_Pace`, from Linux's sockets): the sound waits 20 ms behind it, and a
+  link with a long round trip carries it as fast.
+- **A thumbnail** (`THUMBNAIL_VIEW`), the first view averaged to 384
+  pixels on its longest side, made in the plugin's thread and counted in
+  the 256 MiB: three device pixels for each of the gallery's on a phone.
+  It goes by HTTP too: the 90 KB of a pass's would take longer on such a
+  link than the player's 150 ms.
+- **The mesh alone** (`MESH_VIEW`), for the map, through the stream.
+- **The stream still gives whole images**, to an interface that asks for
+  them so; one beyond a process's bound is now answered by an error.
+
+Measured on roamer, a device's link held to a rate by Linux's `tc`,
+four 12-minute passes in the tab, the sound through a model of the
+player, which holds 150 ms:
+
+| Link | Receiver | Before | Now |
+| --- | --- | --- | --- |
+| 0.5 MB/s | first | no sound nor spectrum for the 120 s measured, first image after 46 s | thumbnails in 0.8 s, the image in 45 s, the reserve 48 ms at least, 59 without images |
+| 0.5 MB/s | second | no image, the sound cut once | the same times, 35 ms, 57 without images |
+| 1 MB/s | first | no sound nor spectrum for 120 s, first image after 24 s | thumbnails in 0.4 s, the image in 22 s, 20 ms |
+| 1 MB/s | second | no image, the sound cut once | the same times, 50 ms |
+
+No frame of the sound was lost now, and the player never ran dry. The
+same with a round trip of 50 ms more at 0.5 MB/s: the image in 47 s, 56 ms.
+A real phone on Wi-Fi was not measured.
+
+The interface (`web/imagefiles.js`, `ImageFiles`) takes them this way,
+from an image that has a thumbnail:
+
+- **What it takes**: the thumbnails that the gallery lacks, the newest
+  first, then the image shown large alone, in its view, its lines while
+  Borders is on, and its composite for the map while the map shows; two
+  files at once, one large at most, each once. Until its file comes, the
+  large view says "Asking for the image…", as before.
+- **What ends it**: the tab closed or another shown, another pass or view
+  chosen, another receiver shown, or the connection lost ends the download
+  at once. A file that did not come is asked for again after 10 s.
+- **The mesh** comes alone through the stream.
+- **Other images**: a small one, without a thumbnail, such as Robot 36's,
+  and every image from an engine older than these files, come through
+  the stream as before.
+- **The tests**: `tests/test_imagefiles.py`, in Node;
+  `tests/test_browser.py`, a pass's files, the tab closed and another view
+  chosen meanwhile, and an engine that gives no thumbnail.
 
 ### Meteor-M's done when
 
@@ -7515,12 +7626,22 @@ Taken with the owner after the spike, one question at a time:
 
 ### Where FT8 and WSPR's audit stands (2026-12-24)
 
-The plugin's audit found seventeen points. Two wait for the owner's
-choice: how unticking the band hopping is answered while the receiver is
-reserved for it (FT8-12), and the messages that are not read, contests',
-DXpeditions' and WSPR's with a prefix or suffix (FT8-15). The others are
-fixed:
+The plugin's audit found seventeen points, all answered:
 
+- **The messages that are not read** (FT8-15, 2026-12-25): README.md
+  says so, rather than reading them for now. `ft8_message.unpack` drops
+  Field Day's, the RTTY Roundup's and the European VHF contests'
+  exchanges, and DXpedition mode's messages to two stations at once:
+  no line, no station. `wspr.unpack` drops the message that gives a
+  call sign with a prefix or a suffix, so that the beacon's other
+  message, its call sign by its hash alone, shows as `<...>` with its
+  locator and power, and gives no station.
+- **The hopping unticked while reserved** (FT8-12, 2026-12-25).
+  Unticking Follow WSPR's band hopping, or the last band ticked, while
+  the receiver is reserved for it was refused by asking to tick it. It
+  stays refused, the receiver being reserved for the hopping alone, but
+  the refusal says to release the receiver first
+  (`PluginHost._move_held`).
 - **Slots after a loss** (FT8-02). A channel's audio followed the clock
   by a twentieth of each block's lateness, whatever made the block late:
   after a loss under half a second, or a computer held up for longer,
@@ -8426,7 +8547,10 @@ LoRaWAN frame has been received with it yet.
   to `transmit.request`, counted for LoRa. JSON on port 8439: `time`,
   `format`, `frequency_hz`, `spreading_factor`, `bandwidth_hz`, `coding`,
   `sync_word`, `snr_db`, `level_dbfs`, `crc`, `sender`, `address`,
-  `encrypted`, `repeat`, `text` and `payload`, the bytes as received;
+  `encrypted`, `repeat`, `text` and `payload`, the bytes as received; for
+  Meshtastic alone, `via_mqtt`, whether the packet came through the
+  internet before a gateway sent it, and `precision_bits`, the bits that a
+  node kept of each coordinate of its position, 32 for all, where it says;
   `address`, `encrypted` and `repeat` for Meshtastic and LoRaWAN alone, no
   `sender` for a raw frame, null for a join's answer that names nobody. Once a key is typed, the settings say that
   what it decrypts is written there in the clear, as the mock-ups show.
@@ -8486,7 +8610,10 @@ the formats:
   channels' receivers from the previous one, with the frames under way:
   the free channel alone starts again for another spreading factor, and
   the channels where LoRaWAN seeks inverted chirps when it is ticked or
-  unticked.
+  unticked. The core made every channel's filter again too when the list of
+  channels changed, which cut a frame without a CRC, a network's answer for
+  instance, on a channel that had not changed; that filter now goes on
+  (`core._Channels`).
 - **What the formats' lines show**. A Meshtastic text shows as sent
   (LORA-04): only control characters, line separators and the marks that
   turn the reading order become spaces, where an emoji newer than Python's
@@ -8507,6 +8634,27 @@ the formats:
   than the latest one's says "counter back from 57". A session completed
   in the block that the plugin decodes as it is stopped is kept. JSON gives
   a join's answer a null `sender` and `address`.
+- **Meshtastic's rounded positions** (LORA-01, the owner's choice on
+  mock-ups, 2026-12-25). A node may cut its latitude and longitude to a few
+  bits and send the middle of the cell that is left, a rectangle, 5.8 km
+  high at 13 bits, and says so (`precision_bits`,
+  PositionPrecision.cpp); it showed as an exact point. Its mark is now
+  hollow (`outlined`), its line and its card say "within", the distance to
+  the cell's furthest corner, rounded up to a tenth of a kilometre, in the
+  unit chosen, and the map draws its cell while it is selected. Under
+  0.1 km nothing is said; a cell of less than 4 bits is told and not drawn.
+- **What came through the internet** (LORA-03, likewise): the header's
+  `via_mqtt`, which a gateway sets, was not read, and such a node, which
+  may be on another continent, showed as if the antenna had heard it there.
+  Its line ends with "via the internet", and a node of which every packet
+  came so says it under What and in its card (`heard`), until the antenna
+  hears it once. A position that
+  came so is told and never placed, nor its speed and altitude kept; one
+  heard by radio places the node, and stays.
+- **Meshtastic's names** (LORA-12, likewise) are cut to the bytes that the
+  firmware lets them have, 39 and 4 for the short one, never within a
+  character. LoRa's table and journal cut a long name with an ellipsis; its
+  card shows it whole.
 - **KISS** (LORA-10) leaves out LoRa APRS's packets sent without a CRC,
   counted with those that AX.25 does not carry.
 - **Saved keys that do not read** (LORA-08), of a later version's kind,

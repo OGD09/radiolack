@@ -22,12 +22,14 @@ BLOCK = 68_266          # about 1/30 s at the receiver's rate, as the engine's b
 
 
 def decoded(probes: modulator.Probes, seconds: float, width: str = "250", ticked: dict | None = None,
-            centre_hz: float = CENTRE_HZ, rate_hz: float = RECEIVER_RATE_HZ, dc_db: float | None = None) -> list:
+            centre_hz: float = CENTRE_HZ, rate_hz: float = RECEIVER_RATE_HZ, dc_db: float | None = None,
+            block_s: float = BLOCK / RECEIVER_RATE_HZ) -> list:
     """The outputs of the plugin's decoder on ``probes`` sending at
     FREQUENCY_HZ, read by a receiver centred at ``centre_hz`` at
     ``rate_hz``, over noise, with the protocols' boxes of ``ticked``, the
     others ticked; with ``dc_db``, a receiver's DC line at its centre, that
-    much above the noise in the sensors' 250 kHz."""
+    much above the noise in the sensors' 250 kHz. It comes ``block_s`` at a
+    time, each block timed at its last sample, as the core's."""
     channel_input = ism._channel({"frequency_hz": FREQUENCY_HZ, "width": width, **(ticked or {})})
     assert channel_input is not None
     channel = _Channel(channel_input, centre_hz, rate_hz, 1.0)
@@ -36,7 +38,7 @@ def decoded(probes: modulator.Probes, seconds: float, width: str = "250", ticked
     noise_rms = 0.05
     dc = 0j if dc_db is None else np.sqrt(10 ** (dc_db / 10) * noise_rms ** 2 / rate_hz
                                           * modulator.SENSORS_WIDTH_HZ) * np.exp(0.4j)
-    block = round(BLOCK * rate_hz / RECEIVER_RATE_HZ)
+    block = round(block_s * rate_hz)
     outputs = []
     for start in range(0, int(seconds * rate_hz), block):
         start_s = start / rate_hz
@@ -44,7 +46,7 @@ def decoded(probes: modulator.Probes, seconds: float, width: str = "250", ticked
         samples = (samples + dc).astype(np.complex64) + probes.samples(start_s, rate_hz, block, noise_rms,
                                                                        FREQUENCY_HZ - centre_hz)
         output = decoder.process(Block(channel.filter.process(samples), channel.rate_hz, FREQUENCY_HZ,
-                                       1_800_000_000.0 + start_s))
+                                       1_800_000_000.0 + (start + block) / rate_hz - channel.held_s))
         if output is not None:
             outputs.append(output)
     return outputs
@@ -117,6 +119,16 @@ class DecoderTest(unittest.TestCase):
             self.assertGreater(found["snr"], 10)
         self.assertEqual(json.loads(lines[0][1])["temperature_C"], first.values["temperature_C"])
         self.assertEqual(ism.json_lines([lines[0][1], lines[1][1]]), f"{lines[0][1]}\n{lines[1][1]}\n".encode())
+
+    def test_a_frame_s_time_is_its_signal_s_whatever_the_blocks(self):
+        # The probes send one a second from the scene's start.
+        for block_s in (BLOCK / RECEIVER_RATE_HZ, 0.1):
+            with self.subTest(block_s=block_s):
+                times = [time_s for output in decoded(modulator.Probes(interval_s=1.0), 3.2, block_s=block_s)
+                         for time_s, _ in output.journal]
+                self.assertEqual(len(times), 3)
+                for number, time_s in enumerate(times):
+                    self.assertAlmostEqual(time_s, 1_800_000_000.0 + number, delta=0.005)
 
     def test_the_wider_channel_too(self):
         probes = modulator.Probes(interval_s=1.0)

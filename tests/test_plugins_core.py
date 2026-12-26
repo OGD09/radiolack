@@ -502,6 +502,7 @@ class ImagesTest(unittest.TestCase):
         latest = results.image(2)
         assert latest is not None
         self.assertIsNone(latest["mesh"])
+        self.assertEqual([listed.get("mesh") for listed in results.images()], [None, True])
         two = np.zeros((2, 2))
         for bad in (Mesh(np.array([0.0, 1.0]), np.array([0.0, 3.0]), two, two),          # short of the last row
                     Mesh(np.array([0.0, 2.0]), np.array([3.0, 0.0]), two, two),          # not growing
@@ -518,6 +519,60 @@ class ImagesTest(unittest.TestCase):
                                                  mesh=Mesh(many, np.linspace(0, 63, 64), np.zeros((65, 64)),
                                                            np.zeros((65, 64))))]), 3.0)
 
+    def test_a_large_image_has_a_thumbnail(self) -> None:
+        results = Results(images=3)
+        # Left half dark, right half light, a bright band over its first quarter: 1000 x 400 pixels, 384 x 154 small.
+        pixels = np.zeros((1000, 400, 3), np.uint8)
+        pixels[:, 200:] = (200, 100, 50)
+        pixels[:250] = 255
+        results.add(Output(pictures=[Picture("p", 1.0, "x", pixels, 1000)]), 1.0)
+        image = results.image(1)
+        assert image is not None
+        self.assertEqual(results.images()[0]["thumbnail_bytes"], len(image["thumbnail"]))
+        width, height, data = png_pixels(image["thumbnail"])
+        self.assertEqual((width, height), (154, core.THUMBNAIL_SIDE))
+        small = np.frombuffer(data, np.uint8).reshape(height, width, 3)
+        self.assertEqual((small[:95] == 255).all(), True)
+        self.assertEqual(small[200, 10].tolist(), [0, 0, 0])
+        self.assertEqual(small[200, 140].tolist(), [200, 100, 50])
+        self.assertLess(np.abs(small.mean((0, 1)) - pixels.mean((0, 1))).max(), 1.0)     # its light kept
+        # An image that a gallery shows as it is has none.
+        side = core.THUMBNAIL_SIDE
+        results.add(Output(pictures=[Picture("q", 1.0, "x", np.zeros((side, side, 3), np.uint8), side)]), 1.0)
+        self.assertNotIn("thumbnail_bytes", results.images()[0])
+        # Long and narrow: a pixel wide at least.
+        results.add(Output(pictures=[Picture("r", 1.0, "x", np.full((4000, 2, 3), 9, np.uint8), 4000)]), 1.0)
+        latest = results.image(3)
+        assert latest is not None
+        self.assertEqual(png_pixels(latest["thumbnail"]), (1, side, bytes([9]) * (3 * side)))
+
+    def test_an_image_s_file_comes_in_parts(self) -> None:
+        results = Results(images=2)
+        colour = np.random.default_rng(1).integers(0, 256, (400, 40, 3), dtype=np.uint8)
+        grey, overlay = colour[..., 0], np.zeros((400, 40), np.uint8)
+        results.add(Output(pictures=[Picture("p", 7.5, "x", colour, 400, {}, "colour", {"ch1": grey}, overlay)]), 1.0)
+        image = results.image(1)
+        assert image is not None
+        for view, png in (("image", image["png"]), ("colour", image["png"]), ("ch1", image["views"]["ch1"]),
+                          ("overlay", image["overlay"]), ("thumbnail", image["thumbnail"])):
+            with self.subTest(view=view):
+                first = results.image_part(1, view, 0, 50)
+                assert first is not None
+                rest = results.image_part(1, view, 50, len(png))
+                assert rest is not None
+                self.assertEqual((first.size, first.started_s, first.data + rest.data), (len(png), 7.5, png))
+                self.assertEqual(results.image_part(1, view, len(png), 50), (len(png), 7.5, b""))
+        for number, view in ((2, "image"), (1, "ch2"), (1, "mesh"), (1, "")):
+            with self.subTest(number=number, view=view):
+                self.assertIsNone(results.image_part(number, view, 0, 50))
+
+    def test_no_view_takes_a_name_of_the_core_s(self) -> None:
+        colour, grey = np.full((3, 4, 3), 200, np.uint8), np.full((3, 4), 50, np.uint8)
+        for name in ("overlay", "image", "thumbnail", "mesh"):
+            for view, views in (("colour", {name: grey}), (name, {"ch1": grey})):
+                with self.subTest(name=name, view=view), self.assertRaises(TypeError):
+                    Results(images=1).add(Output(pictures=[Picture("p", 1.0, "x", colour, 3, {}, view, views)]), 1.0)
+
     def test_the_images_kept_weigh_a_bound_at_most(self) -> None:
         results = Results(images=10)
         noise = np.random.default_rng(3).integers(0, 256, (200, 300, 3), dtype=np.uint8)
@@ -528,6 +583,15 @@ class ImagesTest(unittest.TestCase):
             # The newest stays, whatever its size.
             results.add(Output(pictures=[Picture("big", 1.0, "x", np.concatenate([noise] * 4), 800)]), 1.0)
             self.assertEqual([image["number"] for image in results.images()], [6])
+        # Their thumbnails weigh too.
+        results = Results(images=10)
+        large = np.concatenate([noise] * 2)
+        thumbnail = core._thumbnail(large)
+        assert thumbnail is not None
+        with mock.patch.object(core, "MAX_IMAGE_BYTES", 2 * len(pngfile.encode(large)) + len(pngfile.encode(thumbnail))):
+            for number in range(2):
+                results.add(Output(pictures=[Picture(str(number), 1.0, "x", large, 400)]), 1.0)
+            self.assertEqual([image["number"] for image in results.images()], [2])
 
     def test_a_plugin_that_gives_images_shows_and_saves_them_by_a_box(self) -> None:
         make = probe_plugins.IMAGING.make
@@ -582,6 +646,31 @@ class ResultsTest(unittest.TestCase):
         self.assertEqual([message["sequence"] for message in messages], [3, 4, 5])
         self.assertEqual(latest, 5)
         self.assertEqual([message["fields"]["n"] for message in results.since(4)[1]], [4])
+
+    def test_withdraws_what_is_no_longer_shown(self) -> None:
+        results = Results(entity_s=60.0, messages=3)
+        results.add(Output(entities={"a": {"x": 1}, "b": {"x": 2}}, messages=[{"x": 1}, {"x": 2}]), 100.0)
+        version = results.version
+        results.withdraw(lambda fields: fields)
+        self.assertEqual((results.version, results.withdrawn), (version, 0))       # nothing left: nothing to tell
+        results.withdraw(lambda fields: fields if fields["x"] == 2 else None)
+        entities, messages, latest = results.since(0)
+        self.assertEqual([entity["key"] for entity in entities], ["b"])
+        self.assertEqual([(each["sequence"], each["fields"]) for each in messages], [(2, {"x": 2})])
+        self.assertEqual((latest, results.version, results.withdrawn), (2, version + 1, version + 1))
+        # The messages go on after it, its bound of messages kept; fields changed are told too.
+        results.add(Output(messages=[{"x": 2}] * 3), 101.0)
+        self.assertEqual([each["sequence"] for each in results.since(0)[1]], [3, 4, 5])
+        results.withdraw(lambda fields: {"x": 3})
+        self.assertEqual([each["fields"] for each in results.since(0)[1]], [{"x": 3}] * 3)
+        self.assertEqual(results.withdrawn, results.version)
+
+    def test_an_entity_alone_withdrawn_leaves_the_messages_as_they_were_told(self) -> None:
+        results = Results(entity_s=60.0, messages=3)
+        results.add(Output(entities={"a": {"x": 1}}), 100.0)
+        version = results.version
+        results.withdraw(lambda fields: None)
+        self.assertEqual((results.since(0)[0], results.version, results.withdrawn), ([], version + 1, 0))
 
     def test_keeps_its_bound_of_entities_those_without_news_the_longest_leaving(self) -> None:
         results = Results(entity_s=3600.0, entities=3, name="Probe")
@@ -756,6 +845,18 @@ class RunTest(unittest.TestCase):
     def entity(self, run: PluginRun, key: str) -> dict:
         eventually(lambda: any(entity["key"] == key for entity in run.results.since(0)[0]))
         return next(entity for entity in run.results.since(0)[0] if entity["key"] == key)
+
+    def test_what_was_decoded_with_the_settings_before_leaves_with_the_others(self) -> None:
+        # Held in its block by the test, its decoder returns what the settings given meanwhile no longer show.
+        plugin = dataclasses.replace(probe_plugins.HELD, still_shown=lambda fields, settings: None)
+        run, _ = self.start(plugin)
+        run.feed(tone(8192, 1000.0), RATE_HZ, CENTRE_HZ, 1000.0)
+        eventually(lambda: probe_plugins.MADE)
+        run.configure({"changed": True})
+        run.withdraw({"changed": True})
+        probe_plugins.RELEASE.set()
+        eventually(lambda: run.results.withdrawn)       # added, then withdrawn
+        self.assertEqual(run.results.since(0)[1], [])
 
     def test_decodes_the_receiver_s_blocks(self) -> None:
         run, _ = self.start(probe_plugins.PLUGIN, {"every": 2, "label": "two", "fail": False})

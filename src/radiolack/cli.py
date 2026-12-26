@@ -137,8 +137,9 @@ def build_parser() -> argparse.ArgumentParser:
              "after its set, "
              "satellites, the satellites' passes and Doppler, which reads no samples, sstv, "
              "SSTV's images in the VFO's audio, ft8, FT8, FT4 and WSPR, on the band plan's dial frequencies "
-             "or the VFO as its Listen setting chooses, or lora, LoRa, the formats ticked in its settings on the band "
-             "plan's frequencies, and the free channel typed there, "
+             "or the VFO as its Listen setting chooses, without tuning the receiver unless its saved settings follow "
+             "WSPR's band hopping, for which it reserves the receiver and moves it, or lora, LoRa, the formats ticked "
+             "in its settings on the band plan's frequencies, and the free channel typed there, "
              "without tuning the receiver; repeat it "
              "for several; when one cannot start, "
              "say why and run on without it",

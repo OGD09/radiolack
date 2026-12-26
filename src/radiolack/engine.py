@@ -92,7 +92,7 @@ from .elements import MAX_FILE_BYTES as ELEMENTS_MAX_BYTES, Kept, Parsed, parse
 from .keptscans import KeptScans
 from .observations import Observations
 from .plugins import PLUGINS
-from .plugins.core import NAME_KEY_MAX, Plugin, load_plugins
+from .plugins.core import NAME_KEY_MAX, ImagePart, Plugin, load_plugins
 from .plugins.lorakeys import LIMIT as LORA_KEYS_MAX, LoraKeys
 from .plugins.lorawan import Joiner
 from .position import checked_position, saved_position, stored_position
@@ -1321,6 +1321,16 @@ class Engine:
         if folder is None or not is_recording_file(name) or name in self._running_files():
             return None
         return folder
+
+    async def plugin_image(self, radio_id: int, plugin_id: str, number: int, view: str, offset: int,
+                           length: int) -> ImagePart | None:
+        """``length`` bytes at most from ``offset`` of a file of an image
+        that the radio's plugin keeps, to download it part by part; None
+        for a radio, a plugin, an image or a view that there is not."""
+        for radio in self.radios:
+            if radio.id == radio_id:
+                return await radio.plugin_image(plugin_id, number, view, offset, length)
+        return None
 
     def choose_recordings_folder(self, value: object, subscription: Subscription | None) -> None:
         """Record into the folder ``value``, a full path, or null for the

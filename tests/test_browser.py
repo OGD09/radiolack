@@ -42,7 +42,7 @@ import radiolack
 from radiolack import PROJECT_URL, __version__, drmlib, r82xx
 from radiolack.radio import Radio
 from radiolack.elements import Kept
-from radiolack.plugins import lrpt_demod, meteor, pagers, swath
+from radiolack.plugins import core, lrpt_demod, meteor, pagers, swath
 from radiolack.plugins.core import Output
 from radiolack.satellites import checked_satellite
 from radiolack.schedule import Auto, plan
@@ -526,7 +526,7 @@ MENU_OVERFLOW = """() => {
 }"""
 
 if ENABLED:     # without Playwright, the tests then fail instead of being skipped
-    from playwright.sync_api import Browser, Error as PlaywrightError, Locator, Page, expect, sync_playwright
+    from playwright.sync_api import Browser, Error as PlaywrightError, Locator, Page, Route, expect, sync_playwright
 
 
 def launch_options(name: str, environment: Mapping[str, str]) -> dict:
@@ -4025,15 +4025,11 @@ class BrowserTest(unittest.TestCase):
                 for page in (first, second):
                     expect(page.locator("#pane")).to_be_hidden()
 
-    @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
-    def test_meteor_m_s_tab_shows_a_pass_decoded_from_a_recording_in_each_of_its_views(self):
-        # Meteor-M on a channel recording of the LRPT test modulator's pass (plugins.md, Meteor-M's tab):
-        # once read whole and decoded, the gallery's pass shows large in its composite, with its info line,
-        # saved, every view as a file of its own; a press on a channel shows that view, which Download gives
-        # under the name that Save wrote; Passes | Journal at the foot. Its satellite listed with its elements
-        # and the antenna's position, the pass is placed (pull request 5): its coastlines and borders, here a
-        # meridian through the position at sea, drawn over every view while Borders is on, and over the
-        # composite saved.
+    def served_pass(self) -> Callable[[], tuple[str, Path]]:
+        """What serves a Radiolack whose recordings folder holds a channel recording of the LRPT test modulator's
+        pass, for Meteor-M's plugin: its address and that folder. The pass's satellite is listed with its elements,
+        and the antenna's position is set, so that the pass is placed; its coastlines and borders are a meridian
+        through that position, at sea."""
         FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
         # Short chunks for the demodulator, as test_meteor's: a few seconds' pass decodes in a few seconds.
         self.enterContext(mock.patch.object(lrpt_demod, "CHUNK_S", 0.15))
@@ -4050,7 +4046,8 @@ class BrowserTest(unittest.TestCase):
         satellite = checked_satellite({**satellite_sky.weather_entry(), "name": "Meteor-M N9-9"})
         kept = Kept()
         kept.take([satellite_sky.overhead(started + 3)], "file", [satellite.number], started)
-        for browser in BROWSERS:
+
+        def serve() -> tuple[str, Path]:
             folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
             directory = self.enterContext(tempfile.TemporaryDirectory())
             store = Store(directory)
@@ -4068,14 +4065,42 @@ class BrowserTest(unittest.TestCase):
             self.assertTrue(recording.join(10.0))
             url = self.serve(RtlSdrSource("meteor", program=FAKE_RTL_TCP, centre_hz=137_500_000,
                                           sample_rate_hz=1_024_000), store=store, recordings=folder)
+            return url, folder
+        return serve
+
+    def until(self, page: Page, condition: Callable[[], object]) -> None:
+        """Wait, the page running meanwhile, until a condition on what the test noted holds."""
+        for _ in range(200):
+            if condition():
+                return
+            page.wait_for_timeout(50)
+        self.fail("what the test waits for did not come")
+
+    @staticmethod
+    def decode_the_recording(page: Page) -> None:
+        """Meteor-M started from Decode on the one recording that it may decode."""
+        page.keyboard.press("Escape")       # the Receivers menu
+        page.keyboard.press("5")
+        line = page.locator('#decode-list li[data-plugin="meteor"]')
+        line.get_by_role("switch", name="Run Meteor-M").click()
+        line.get_by_role("button", name="On a recording…").click()
+        line.get_by_role("button", name="Decode the recording of", exact=False).first.click()
+        expect(page.locator("#pane")).to_be_visible()
+
+    @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
+    def test_meteor_m_s_tab_shows_a_pass_decoded_from_a_recording_in_each_of_its_views(self):
+        # Meteor-M on a channel recording of the LRPT test modulator's pass (plugins.md, Meteor-M's tab):
+        # once read whole and decoded, the gallery's pass shows large in its composite, with its info line,
+        # saved, every view as a file of its own; a press on a channel shows that view, which Download gives
+        # under the name that Save wrote; Passes | Journal at the foot. Its satellite listed with its elements
+        # and the antenna's position, the pass is placed (pull request 5): its coastlines and borders, here a
+        # meridian through the position at sea, drawn over every view while Borders is on, and over the
+        # composite saved.
+        serve = self.served_pass()
+        for browser in BROWSERS:
+            url, folder = serve()
             with self.subTest(browser=browser), self.interfaces(browser, url, 1) as [page]:
-                page.keyboard.press("Escape")       # the Receivers menu
-                page.keyboard.press("5")
-                line = page.locator('#decode-list li[data-plugin="meteor"]')
-                line.get_by_role("switch", name="Run Meteor-M").click()
-                line.get_by_role("button", name="On a recording…").click()
-                line.get_by_role("button", name="Decode the recording of", exact=False).first.click()
-                expect(page.locator("#pane")).to_be_visible()
+                self.decode_the_recording(page)
                 tab = page.locator("#pane-body .images-tab")
                 expect(tab.locator(".images-tune")).to_be_hidden()
                 expect(tab.get_by_role("button", name=re.compile(r"^Passes \(\d+\)$"))).to_have_attribute(
@@ -4170,6 +4195,71 @@ class BrowserTest(unittest.TestCase):
                 tab.get_by_role("button", name="Journal").click()
                 expect(tab.locator(".images-journal")).to_contain_text("72k, channels 1, 2, 3")
                 expect(tab.locator(".images-gallery")).to_be_hidden()
+
+    @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
+    def test_a_pass_s_files_come_by_http_and_through_the_stream_from_an_older_engine(self):
+        # Its thumbnail first, then the image shown large, once, which the sound does not wait for (plugins.md,
+        # Meteor-M's images over a slow link): the tab closed ends its download, shown again it is asked for again,
+        # and another view of the pass ends it too. An engine older than these files gives no thumbnail: the same
+        # interface then takes every file through the stream, as before.
+        serve = self.served_pass()
+        for browser in BROWSERS:
+            url, _ = serve()
+            with self.subTest(browser=browser), self.interfaces(browser, url, 1) as [page]:
+                asked: list[str] = []
+                ended: list[str] = []
+                held: list[Route] = []
+                page.on("request", lambda request, asked=asked: asked.append(request.url.rsplit("/", 1)[1])
+                        if "/plugin-images/" in request.url else None)
+                page.on("requestfailed", lambda request, ended=ended: ended.append(request.url.rsplit("/", 1)[1]))
+                page.route(re.compile(r"/plugin-images/.*/image$"),
+                           lambda route, _request, held=held: held.append(route))
+                self.decode_the_recording(page)
+                tab = page.locator("#pane-body .images-tab")
+                expect(tab.locator(".images-item img")).to_have_attribute("src", re.compile(r"^blob:"),
+                                                                          timeout=SSTV_WAIT_MS)
+                expect(tab.locator(".images-viewer")).to_contain_text("Asking for the image…")
+                self.until(page, lambda: held)
+                self.assertEqual(asked, ["thumbnail", "image"])
+                # The tab closed, then shown again.
+                page.get_by_role("button", name="Fold the decoders under the speaker").click()
+                expect(page.locator("#pane")).to_be_hidden()
+                self.until(page, lambda: ended == ["image"])
+                page.locator("#pane-handle").click()
+                self.until(page, lambda: len(held) == 2)
+                self.assertEqual(asked, ["thumbnail", "image", "image"])
+                # Another view, whose file comes, then its lines; back to the composite, once it comes too.
+                views = tab.get_by_role("group", name="View")
+                views.get_by_role("button", name="Channel 1").click()
+                expect(tab.locator(".images-picture")).to_have_attribute("src", re.compile(r"^blob:"))
+                expect(tab.locator(".images-overlay")).to_be_visible()
+                self.assertEqual((asked[3:], ended), (["ch1", "overlay"], ["image", "image"]))
+                page.unroute(re.compile(r"/plugin-images/.*/image$"))
+                channel = tab.locator(".images-picture").get_attribute("src")
+                views.get_by_role("button", name="Colour").click()
+                expect(tab.locator(".images-picture")).not_to_have_attribute("src", channel)
+                expect(tab.locator(".images-picture")).to_be_visible()
+                page.wait_for_timeout(1500)      # the results come again: nothing more is asked for
+                self.assertEqual(asked[5:], ["image"])
+                self.assertFalse([text for text in self.sent[page] if '"image"' in text and '"mesh"' not in text])
+        self.enterContext(mock.patch.object(core, "_thumbnail", return_value=None))
+        for browser in BROWSERS:
+            url, _ = serve()
+            with self.subTest(browser=browser, engine="older"), self.interfaces(browser, url, 1) as [page]:
+                asked = []
+                page.on("request", lambda request, asked=asked: asked.append(request.url)
+                        if "/plugin-images/" in request.url else None)
+                self.decode_the_recording(page)
+                tab = page.locator("#pane-body .images-tab")
+                expect(tab.locator(".images-item img")).to_have_attribute("src", re.compile(r"^blob:"),
+                                                                          timeout=SSTV_WAIT_MS)
+                expect(tab.locator(".images-picture")).to_have_attribute("src", re.compile(r"^blob:"))
+                colour = tab.locator(".images-picture").get_attribute("src")
+                tab.get_by_role("group", name="View").get_by_role("button", name="Channel 1").click()
+                expect(tab.locator(".images-picture")).not_to_have_attribute("src", colour)
+                expect(tab.locator(".images-picture")).to_be_visible()
+                expect(tab.locator(".images-overlay")).to_be_visible()
+                self.assertEqual(asked, [])
 
     def test_the_tabs_keep_their_place_and_stop_stops_the_tab_shown_alone(self):
         # APRS on receiver 1, then ADS-B on a receiver added: the tabs keep the order they opened in,
@@ -5207,6 +5297,7 @@ class BrowserTest(unittest.TestCase):
                 line = page.locator('#decode-list li[data-plugin="ft8"]')
                 line.get_by_role("switch", name="Run FT8, FT4 and WSPR").click()
                 line.get_by_role("button", name="On a recording…").click()
+                expect(line).to_contain_text("I/Q recordings that FT8, FT4 and WSPR can decode")
                 rows = line.locator(".start-recordings li")
                 expect(rows).to_have_count(1)
                 expect(rows).to_contain_text(f"24 kS/s {DOT} 0:{seconds}")
@@ -5289,11 +5380,24 @@ class BrowserTest(unittest.TestCase):
                 first = body.locator("ol.journal li", has_text="LoRa APRS").first
                 expect(first.locator(".who")).to_have_text("Q3LMN-10")
 
+    def selection_pixels(self, page) -> int:
+        """The pixels of the pane's map in the selection's blue, blended with the map under them."""
+        return page.locator("#pane-body .map canvas").evaluate("""(canvas) => {
+            const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+            let n = 0;
+            for (let i = 0; i < data.length; i += 4) {
+              if (data[i + 2] - data[i] >= 12 && data[i + 2] - data[i + 1] >= 5) n += 1;
+            }
+            return n;
+          }""")
+
     @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
     def test_meshtastic_shows_encrypted_until_its_default_channel_is_ticked(self):
         # LoRa's second format (plugins.md, Where LoRa stands, pull request 7a): unticked at first under the line on
         # private correspondence, then its nodes by their number, encrypted; its default channel's box brings the
-        # buoy's name, its position on the map and its text, the other node's channel staying encrypted.
+        # buoy's name, its position on the map and its text, the other node's channel staying encrypted. Its position is
+        # rounded: its cell is drawn once it is selected, and its card says how far it may be. A harbour that came
+        # through the internet says so and has no place on the map, its long name cut but in its card.
         FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
         for browser in BROWSERS:
             server = LocalServer(source=RtlSdrSource("lora-mesh", program=FAKE_RTL_TCP, centre_hz=434_100_000,
@@ -5325,12 +5429,46 @@ class BrowserTest(unittest.TestCase):
                 expect(buoy).to_contain_text("battery 81%", timeout=40_000)
                 expect(boat).to_contain_text("encrypted")
                 page.get_by_role("button", name="LoRa's settings").click()
+                name = "Harbour at the far end of the long bays"
+                harbour = body.locator("tbody tr", has_text="Harbour")
+                expect(harbour).to_contain_text("via the internet", timeout=40_000)
+                pick = harbour.locator(".pick")
+                expect(pick).to_have_attribute("aria-label", f"{name}: select it on the map, its details")
+                self.assertTrue(pick.evaluate("node => node.scrollWidth > node.clientWidth"))
+                pick.click()
+                card = page.locator("#plugin-card")
+                expect(card.locator("h3")).to_have_text(name)
+                expect(card).to_contain_text("Heardvia the internet")
+                expect(card).not_to_contain_text("Latitude")
+                self.assertTrue(card.locator("h3").evaluate("node => node.scrollWidth <= node.clientWidth"))
+                page.keyboard.press("Escape")
+                buoy.locator(".pick").click()
+                expect(card).to_contain_text(re.compile("Position within1.9 NM"))
+                page.keyboard.press("Escape")
+                expect(card).to_be_hidden()
+                for _ in range(3):
+                    body.get_by_role("button", name="Zoom in").click()
+                    page.wait_for_timeout(500)      # the glide ends
+                chosen = self.selection_pixels(page)
+                pick.click()        # the harbour, which the map does not draw
+                page.keyboard.press("Escape")
+                page.wait_for_timeout(500)
+                self.assertGreater(chosen, self.selection_pixels(page) + 5_000)
                 body.get_by_role("button", name="Journal", exact=True).click()
                 said = body.locator("ol.journal li", has_text='Text to all: "Sea calm, all well"').first
                 expect(said).to_be_visible(timeout=40_000)
                 # By its number while its name has not been read.
                 expect(said.locator(".who")).to_have_text(re.compile("^(Buoy north|!0badf00d)$"))
                 expect(body.locator("ol.journal")).not_to_contain_text("Made up")
+                expect(body.locator("ol.journal li", has_text="within 1.9 NM").first).to_be_visible(timeout=40_000)
+                far = body.locator("ol.journal li", has_text="Position -30.20000").first
+                expect(far).to_contain_text("via the internet", timeout=40_000)
+                self.assertLessEqual(far.locator(".who").bounding_box()["width"], 181)
+                # A name that fits shows whole however long its line is, on a phone's width too.
+                page.set_viewport_size({"width": 390, "height": 700})
+                placed = body.locator("ol.journal li", has_text="within 1.9 NM").first.locator(".who")
+                expect(placed).to_be_visible()
+                self.assertTrue(placed.evaluate("node => node.scrollWidth <= node.clientWidth + 1"))
             # Before the next browser's: three at once on one computer lose the frames that this waits for.
             server.stop()
 
@@ -5687,6 +5825,28 @@ class BrowserTest(unittest.TestCase):
         expect(whole).to_have_text(text)
         self.assertTrue(whole.evaluate(fits))
         self.assertGreater(whole.bounding_box()["height"], 60)       # over several lines
+        # Another interface narrows Only these addresses: the other address leaves, with its page, and the card open
+        # on the one kept stays, with the name being typed.
+        page.keyboard.press("Escape")
+        other = {**fields, "address": "1000014", "message": "OTHER PAGE"}
+        outputs.append(Output(entities={"1000014": {**other, "pages": 1, "name_key": "1000014"}},
+                              messages=[{"says": "1000014, POCSAG 1200, function 3, alphanumeric: OTHER PAGE", **other}]))
+        rows = page.locator("#pane-body table.results tbody tr")
+        expect(rows).to_have_count(2)
+        rows.filter(has_text="1000003").locator(".pick").click()
+        name = page.get_by_role("dialog").get_by_label("Name")
+        name.fill("Half ty")
+        assert server._loop is not None and server._engine is not None
+        server._loop.call_soon_threadsafe(server._engine.radios[0].configure_plugin,
+                                          {"id": "pagers", "settings": {"only": "1000003"}})
+        expect(rows).to_have_count(1)
+        expect(name).to_have_value("Half ty")
+        expect(whole).to_have_text(text)
+        page.keyboard.press("Escape")
+        page.locator('#pane-body [data-shows="journal"]').click()
+        expect(journal).to_contain_text("X" * 150)
+        expect(journal).not_to_contain_text("OTHER PAGE")
+        expect(line).to_have_text("FLEX: 44 of 80 messages dropped, their check failed")
 
     @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
     def test_each_plugin_s_tab_keeps_the_view_chosen_in_it(self):
@@ -5935,6 +6095,106 @@ class BrowserTest(unittest.TestCase):
                 self.assertGreaterEqual(results.count("ais"), held + 2, "results during the press")
                 page.mouse.up()
                 expect(page.get_by_role("dialog", name="200000101")).to_be_visible()
+
+    def test_a_press_on_the_pane_s_tabs_head_and_chips_holds_while_they_are_drawn_again(self):
+        # A decoder that starts or stops on another interface, or a setting changed there, draws the tabs, the chips,
+        # the handle and the head again: under a press they wait for its end, and its click acts.
+        for browser in BROWSERS:
+            server = LocalServer()
+            server.start()
+            self.addCleanup(server.stop)
+            server.start_plugin("aprs")
+            server.start_plugin("sstv")
+            with self.subTest(browser=browser), self.interfaces(browser, server.url, 2) as [page, other]:
+                for shown in (page, other):
+                    shown.keyboard.press("Escape")      # the Receivers menu
+                tabs = page.locator('#pane-tabs [role="tab"]')
+                expect(tabs).to_have_count(2)
+
+                def selected(name: str) -> None:
+                    expect(page.locator('#pane-tabs [aria-selected="true"]')).to_contain_text(name)
+
+                def held(target, meanwhile, away=None) -> None:
+                    """A press on ``target`` while ``meanwhile`` changes what the pane shows, released there or
+                    over ``away``."""
+                    for place in (target, away):
+                        if place is None:
+                            continue
+                        box = place.bounding_box()
+                        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+                        if place is target:
+                            page.mouse.down()
+                    meanwhile()
+                    page.wait_for_timeout(500)      # the state has come to this interface too
+                    page.mouse.up()
+
+                def start_ft8() -> None:
+                    server.start_plugin("ft8")
+                    expect(other.locator('#pane-tabs [role="tab"]')).to_have_count(3)
+
+                def stop(name: str) -> None:
+                    other.locator('#pane-tabs [role="tab"]', has_text=name).click()
+                    other.get_by_role("button", name=f"Stop {name}").click()
+                    expect(other.locator('#pane-tabs [role="tab"]', has_text=name)).to_have_count(0)
+
+                held(tabs.filter(has_text="SSTV"), start_ft8)
+                selected("SSTV")
+                expect(tabs).to_have_count(3)
+                held(page.locator("#plugin-chips .plugin-chip", has_text="APRS"), lambda: stop("FT8, FT4 and WSPR"))
+                selected("APRS")
+                expect(tabs).to_have_count(2)
+                page.get_by_role("button", name="Fold the decoders under the speaker").click()
+                held(page.locator("#pane-handle"), start_ft8)
+                expect(page.locator("#pane")).to_be_visible()
+                expect(tabs).to_have_count(3)
+                # Released elsewhere, the press chooses nothing, and what waited for it is drawn.
+                selected("APRS")
+                held(tabs.filter(has_text="SSTV"), lambda: stop("FT8, FT4 and WSPR"), away=page.locator("#pane-body"))
+                expect(tabs).to_have_count(2)
+                selected("APRS")
+                # The head, which a setting changed elsewhere draws again.
+                other.locator('#pane-tabs [role="tab"]', has_text="APRS").click()
+                other.get_by_role("button", name="APRS's settings").click()
+                held(page.get_by_role("button", name="Stop APRS"),
+                     lambda: other.get_by_label("Listen", exact=True).select_option("audio"))
+                expect(tabs).to_have_count(1)
+                selected("SSTV")
+                # Its plugin stopped elsewhere under the press, Stop never stops the one whose tab took its place.
+                server.start_plugin("ft8")
+                expect(tabs).to_have_count(2)
+                held(page.get_by_role("button", name="Stop SSTV"), lambda: stop("SSTV"))
+                expect(tabs).to_have_count(1)
+                selected("FT8, FT4 and WSPR")
+                page.wait_for_timeout(500)
+                expect(tabs).to_have_count(1)
+            server.stop()
+
+    def test_a_press_on_decode_never_acts_on_the_receiver_that_takes_the_place_of_the_one_shown(self):
+        # The receiver shown is removed from another interface under a press on SSTV's switch: receiver 1 comes in
+        # its place, and the press starts nothing there.
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program and the radio's process import from
+        for browser in BROWSERS:
+            server = LocalServer(more_sources=[RtlSdrSource("pagers", program=FAKE_RTL_TCP, centre_hz=145_000_000)])
+            server.start()
+            self.addCleanup(server.stop)
+            with self.subTest(browser=browser), self.interfaces(browser, server.url, 2) as [page, other]:
+                for shown in (page, other):
+                    shown.locator('#radio-cards button[aria-label^="Show receiver"]').click()
+                    expect(shown.locator("#radio-cards > li.shown")).not_to_have_attribute("aria-label", "Receiver 1")
+                self.open_menu(page, "decode")
+                switch = page.locator('#menu li[data-plugin="sstv"] [data-action="toggle"]')
+                expect(switch).to_have_attribute("aria-checked", "false")
+                box = switch.bounding_box()
+                page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+                page.mouse.down()
+                other.locator("#radio-remove").click()
+                expect(other.locator("#radio-cards > li")).to_have_count(1)
+                page.wait_for_timeout(500)      # the state has come to this interface too
+                page.mouse.up()
+                page.wait_for_timeout(500)      # what a click would have started would show
+                expect(switch).to_have_attribute("aria-checked", "false")
+                expect(switch).to_have_attribute("aria-expanded", "false")
+            server.stop()
 
     def test_a_vessel_s_card_stays_open_while_another_plugin_starts(self):
         # The chips under the frequency change as SSTV starts; the card of a vessel being named stays, with what

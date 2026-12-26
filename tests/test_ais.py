@@ -23,9 +23,11 @@ CENTRE_HZ = 162_300_000.0
 BLOCK = 80_000
 
 
-def decoded(seconds: float) -> list[Output]:
+def decoded(seconds: float, block: int = BLOCK) -> list[Output]:
     """The outputs of the plugin's decoder on the fleet sending at
-    FREQUENCY_HZ, read by a receiver centred at CENTRE_HZ, over noise."""
+    FREQUENCY_HZ, read by a receiver centred at CENTRE_HZ, over noise,
+    ``block`` samples at a time, each block timed at its last sample, as
+    the core's."""
     channel_input = ais._channel({"frequency_hz": FREQUENCY_HZ})
     assert channel_input is not None
     channel = _Channel(channel_input, CENTRE_HZ, RECEIVER_RATE_HZ, 1.0)
@@ -34,13 +36,13 @@ def decoded(seconds: float) -> list[Output]:
     rng = np.random.default_rng(5)
     noise_rms = 0.05
     outputs = []
-    for start in range(0, int(seconds * RECEIVER_RATE_HZ), BLOCK):
+    for start in range(0, int(seconds * RECEIVER_RATE_HZ), block):
         start_s = start / RECEIVER_RATE_HZ
-        samples = (rng.normal(0, noise_rms / np.sqrt(2), BLOCK) + 1j * rng.normal(0, noise_rms / np.sqrt(2), BLOCK))
-        samples = samples.astype(np.complex64) + fleet.samples(start_s, RECEIVER_RATE_HZ, BLOCK, noise_rms,
+        samples = (rng.normal(0, noise_rms / np.sqrt(2), block) + 1j * rng.normal(0, noise_rms / np.sqrt(2), block))
+        samples = samples.astype(np.complex64) + fleet.samples(start_s, RECEIVER_RATE_HZ, block, noise_rms,
                                                                FREQUENCY_HZ - CENTRE_HZ)
         output = decoder.process(Block(channel.filter.process(samples), channel.rate_hz, FREQUENCY_HZ,
-                                       1_800_000_000.0 + start_s))
+                                       1_800_000_000.0 + (start + block) / RECEIVER_RATE_HZ - channel.held_s))
         if output is not None:
             outputs.append(output)
     return outputs
@@ -141,6 +143,18 @@ class DecoderTest(unittest.TestCase):
         heard = sorted((test_aivdm.read_back(list(sentences))[0], test_aivdm.read_back(list(sentences))[1])
                        for sentences in frames)
         self.assertEqual(heard, sorted((channel, test_aivdm.frame_bits(data)) for channel, data in sent * 2))
+
+    def test_a_frame_s_time_is_its_signal_s_whatever_the_blocks(self):
+        # Of its first data bit, after the ramp, the training sequence and the start flag, 40 bits: the fleet
+        # sends a message every 0.4 s from the scene's start.
+        for block in (BLOCK, 3 * BLOCK):
+            with self.subTest(block=block):
+                outputs = self.outputs if block == BLOCK else decoded(1.3, block)
+                times = sorted({time_s for output in outputs for time_s, _ in output.journal})
+                self.assertGreaterEqual(len(times), 3)
+                for number, time_s in enumerate(times):
+                    self.assertAlmostEqual(time_s - 1_800_000_000.0,
+                                           number * modulator.FLEET_INTERVAL_S + 40 / modulator.BAUD, delta=0.001)
 
     def test_the_nmea_output_gives_the_bare_sentences(self):
         output = self.outputs[0]

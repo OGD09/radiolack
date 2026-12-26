@@ -145,7 +145,11 @@ with the overlay drawn over it in ``Picture.overlay_rgb`` when the
 plugin gives one. An image placed on the Earth, a Meteor-M pass, carries
 its mesh (``Picture.mesh``, ``Mesh``): the latitude and longitude of a
 grid of its pixels, which an interface's map warps it by, sent with its
-first view's file.
+first view's file, or alone as the view ``MESH_VIEW``. An image larger
+than ``THUMBNAIL_SIDE`` has a thumbnail (``THUMBNAIL_VIEW``), its first
+view averaged down in the plugin's thread, for a gallery to show without
+the file. An interface takes the files over HTTP, part by part
+(``Results.image_part``, server.py), so that none delays its stream.
 
 A plugin that names its journal's format (``Plugin.journal``), APRS's
 TNC2, may save its journal (docs/design/plugins.md, Saved journals): each
@@ -201,7 +205,7 @@ import time
 import traceback
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any, Protocol
+from typing import Any, NamedTuple, Protocol
 
 import numpy as np
 
@@ -241,6 +245,11 @@ MAX_IMAGE_BYTES = 256 * 1024 * 1024     # and their PNG files' bytes: the oldest
 VIEW_NAME_MAX = 16              # characters of an image's view's name
 _VIEW_NAME = re.compile(rf"[a-z][a-z0-9]{{0,{VIEW_NAME_MAX - 1}}}")     # as a file names it (recordings.py)
 OVERLAY_VIEW = "overlay"        # the name under which an interface asks for an image's overlay, no view's
+FIRST_VIEW = "image"            # its first view, whatever its name or without one
+THUMBNAIL_VIEW = "thumbnail"    # its thumbnail
+MESH_VIEW = "mesh"              # its mesh alone, without a file
+_OWN_VIEWS = (OVERLAY_VIEW, FIRST_VIEW, THUMBNAIL_VIEW, MESH_VIEW)     # no plugin's view takes these names
+THUMBNAIL_SIDE = 384            # a thumbnail's longest side, a gallery's item on a phone; a smaller image has none
 MESH_POINTS_MAX = 4096          # an image's mesh's points at most
 CHANNEL_ATTENUATION_DB = 70.0   # a channel's filter, as the VFO's front filter
 MAX_WHY = 200                   # characters of an error kept in a plugin's state
@@ -871,7 +880,12 @@ class Plugin:
     (report.py). ``keys``, for one that decrypts with the keys that the
     user types, LoRa's (lorakeys.py): its blocks carry them, and its
     settings show their list. ``no_channels`` is why a "channels" plugin
-    waits while its settings and the band plan give it none."""
+    waits while its settings and the band plan give it none.
+    ``still_shown``, for a plugin whose settings choose what it shows,
+    the pagers' Only these addresses, takes the fields of an entity or a
+    message kept and the settings, and gives those that these settings
+    still show, None for one that they do not: new settings then take the
+    others out of the results at once, from every interface."""
 
     id: str
     name: str
@@ -912,6 +926,7 @@ class Plugin:
     unreported: bool = False
     keys: bool = False
     no_channels: str = "the band plan names none of its channels"
+    still_shown: Callable[[Mapping[str, Any], Mapping[str, Value]], Mapping[str, Any] | None] | None = None
 
     def __post_init__(self) -> None:
         if not self.id.isascii() or not self.id.replace("_", "").isalnum() or not self.id[:1].isalpha():
@@ -1163,7 +1178,9 @@ class Results:
     check made it drop and those checked (``Output.dropped``), None while it
     counts none. ``version`` grows at each change of the entities, the
     messages, that count and the images that ended, ``live_version`` at
-    each change of what it shows."""
+    each change of what it shows. ``withdrawn`` is the version of the
+    latest ``withdraw`` that took a message out: an interface that heard
+    an older one receives them all again, as it adds to those it has."""
 
     def __init__(self, entity_s: float = DEFAULT_ENTITY_S, messages: int = DEFAULT_MESSAGES,
                  images: int = 0, entities: int = ENTITIES_MAX, name: str = "a plugin") -> None:
@@ -1178,6 +1195,7 @@ class Results:
         self._sequence = 0      # the latest message's
         self.dropped: tuple[int, int] | None = None
         self.version = 0
+        self.withdrawn = 0
         self._images: collections.deque[dict[str, Any]] = collections.deque(maxlen=max(images, 1))
         self._number = 0        # the latest image's
         self._live_fields: dict[str, Any] = {}
@@ -1233,6 +1251,24 @@ class Results:
             if gone:
                 self.version += 1
 
+    def withdraw(self, still_shown: Callable[[Mapping[str, Any]], Mapping[str, Any] | None]) -> None:
+        """Keep of the entities and the messages the fields that
+        ``still_shown`` gives, those for which it gives None leaving
+        (``Plugin.still_shown``)."""
+        with self._lock:
+            entities = {key: {**entity, "fields": dict(fields)} for key, entity in self._entities.items()
+                        if (fields := still_shown(entity["fields"])) is not None}
+            messages = [{**message, "fields": dict(fields)} for message in self._messages
+                        if (fields := still_shown(message["fields"])) is not None]
+            fewer = messages != list(self._messages)
+            if not fewer and entities == self._entities:
+                return
+            self._entities = entities
+            self.version += 1
+            if fewer:
+                self._messages = collections.deque(messages, maxlen=self._messages.maxlen)
+                self.withdrawn = self.version
+
     def since(self, sequence: int) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int]:
         """Every entity, the messages kept after ``sequence``, and the
         latest message's sequence number."""
@@ -1258,12 +1294,14 @@ class Results:
                 assert overlay is not None and colour is not None
                 lined = pixels.copy()
                 lined[overlay > 0] = colour
+            small = _thumbnail(pixels)
             ended.append({"key": str(picture.key), "started_s": float(picture.started_s), "label": str(picture.label),
                           "width": pixels.shape[1], "height": pixels.shape[0], "fields": dict(picture.fields),
                           "png": pngfile.encode(pixels), "view": str(picture.view),
                           "views": {name: pngfile.encode(view) for name, view in views.items()},
                           "overlay": None if overlay is None else pngfile.encode(overlay),
-                          "png_saved": pngfile.encode(lined) if drawn else None, "mesh": mesh, "saved": False})
+                          "png_saved": pngfile.encode(lined) if drawn else None, "mesh": mesh, "saved": False,
+                          "thumbnail": None if small is None else pngfile.encode(small)})
         live = output.live
         with self._lock:
             for image in ended:
@@ -1324,8 +1362,10 @@ class Results:
     def images(self) -> list[dict[str, Any]]:
         """The images kept, the newest first, without their bytes: each
         one's number, start, label, size, fields, its PNG's size, whether
-        it was saved, and an image seen several ways, its views' names, its
-        first view's first, and their PNG files' sizes."""
+        it was saved, an image seen several ways, its views' names, its
+        first view's first, and their PNG files' sizes, and its overlay's
+        and its thumbnail's, for those that have one, and whether it has
+        a mesh."""
         with self._lock:
             return [{"number": image["number"], "started_s": image["started_s"], "label": image["label"],
                      "width": image["width"], "height": image["height"], "fields": dict(image["fields"]),
@@ -1333,7 +1373,9 @@ class Results:
                      **({"views": [image["view"], *image["views"]],
                          "views_bytes": [len(image["png"]), *(len(png) for png in image["views"].values())]}
                         if image["views"] else {}),
-                     **({"overlay_bytes": len(image["overlay"])} if image["overlay"] is not None else {})}
+                     **({"overlay_bytes": len(image["overlay"])} if image["overlay"] is not None else {}),
+                     **({"thumbnail_bytes": len(image["thumbnail"])} if image["thumbnail"] is not None else {}),
+                     **({"mesh": True} if image["mesh"] is not None else {})}
                     for image in reversed(self._images)]
 
     def latest_image(self) -> int:
@@ -1347,6 +1389,15 @@ class Results:
         with self._lock:
             return next((dict(image) for image in self._images if image["number"] == number), None)
 
+    def image_part(self, number: int, view: str, offset: int, length: int) -> ImagePart | None:
+        """``length`` bytes at most from ``offset`` of the image
+        ``number``'s file ``view`` (``image_file``), or None without it."""
+        image = self.image(number)
+        png = None if image is None else image_file(image, view)
+        if image is None or png is None:
+            return None
+        return ImagePart(len(png), image["started_s"], png[offset:offset + length])
+
     def saved(self, number: int) -> None:
         """The image ``number`` was saved."""
         with self._lock:
@@ -1354,6 +1405,29 @@ class Results:
                 if image["number"] == number and not image["saved"]:
                     image["saved"] = True
                     self.version += 1
+
+
+class ImagePart(NamedTuple):
+    """Some of an image's file: the whole file's ``size`` in bytes, when
+    the image started, which tells it from another of the same number once
+    its plugin started again, and the part's bytes."""
+
+    size: int
+    started_s: float
+    data: bytes
+
+
+def image_file(image: Mapping[str, Any], view: str) -> bytes | None:
+    """The PNG file ``view`` of an image that ``Results.image`` gave: its
+    first view by its name or ``FIRST_VIEW``, another view, its overlay or
+    its thumbnail; None for one it has not."""
+    if view in (FIRST_VIEW, image["view"]):
+        return image["png"]
+    if view == OVERLAY_VIEW:
+        return image["overlay"]
+    if view == THUMBNAIL_VIEW:
+        return image["thumbnail"]
+    return image["views"].get(view)
 
 
 class _Channel:
@@ -1367,6 +1441,7 @@ class _Channel:
         taps = lowpass(channel.width_hz / 2, transition_hz, rate_hz, CHANNEL_ATTENUATION_DB)
         self.filter = FftFilter(taps, rate_hz, up=up, down=down)
         self.rate_hz = self.filter.output_rate_hz
+        self.joined_s = 0.0         # the samples that waited in the filters it joined, which it filters too
         self.follow(0.0)
 
     @property
@@ -1385,15 +1460,26 @@ class _Channel:
 class _Channels:
     """A "channels" plugin's filters, one a channel, sharing one transform
     of the receiver's samples, made again when the channels, or the
-    receiver's centre or rate, change."""
+    receiver's centre or rate, change: a channel that ``before``, those
+    until then, had too goes on in its own filter, nothing of it missed."""
 
-    def __init__(self, channels: Sequence[ChannelInput], centre_hz: float, rate_hz: float, rate_scale: float) -> None:
+    def __init__(self, channels: Sequence[ChannelInput], centre_hz: float, rate_hz: float, rate_scale: float,
+                 before: _Channels | None = None) -> None:
         self.key = (tuple(channels), centre_hz, rate_hz, rate_scale)
-        self.channels = [_Channel(channel, centre_hz, rate_hz, rate_scale) for channel in channels]
+        running = {} if before is None else {each.key: each for each in before.channels}
+        self.channels = [running.get((channel, centre_hz, rate_hz, rate_scale))
+                         or _Channel(channel, centre_hz, rate_hz, rate_scale) for channel in channels]
         filters = [each.filter for each in self.channels]
         # Rates without a common measure would share a transform of many samples: each filter then runs its own.
         shared = math.lcm(*(each.down for each in filters)) <= MAX_SHARED_DOWN
+        if shared and not FilterBank.together(filters):
+            # They ran apart, and each holds samples of its own: made again, which ``_Missed`` tells.
+            self.channels = [_Channel(channel, centre_hz, rate_hz, rate_scale) for channel in channels]
+            filters = [each.filter for each in self.channels]
         self._banks = [FilterBank(filters)] if shared else [FilterBank([each]) for each in filters]
+        for each in self.channels:
+            if each.key not in running:
+                each.joined_s = each.held_s
 
     def process(self, samples: np.ndarray) -> list[np.ndarray]:
         """Each channel's samples, in the channels' order."""
@@ -1562,10 +1648,14 @@ class _Missed:
     @staticmethod
     def _reached(one: _Input, made: _Channel | None) -> _Input:
         """The block reaches an input through the filter ``made``: one made
-        again starts from silence, without the samples that the previous one
-        held, one missing at least."""
+        again starts without the samples that the previous one held, one
+        missing at least, but with those that waited in the filters it
+        joined."""
         if one.made is not None and one.made is not made:
-            one.missed_s += max(one.made.held_s, 1 / one.made.filter.rate_hz)
+            least_s = 1 / one.made.filter.rate_hz
+            one.missed_s += max(one.made.held_s, least_s)
+            if made is not None:
+                one.missed_s = max(one.missed_s - made.joined_s, least_s)
         one.made, one.reached = made, True
         return one
 
@@ -1663,6 +1753,13 @@ class PluginRun:
         with self._condition:
             self._settings = dict(settings)
             self._settings_changed = True
+
+    def withdraw(self, settings: Mapping[str, Value]) -> None:
+        """Take out of the results what ``settings`` no longer show
+        (``Plugin.still_shown``), whether it runs, waits or stopped."""
+        still_shown = self.plugin.still_shown
+        if still_shown is not None:
+            self.results.withdraw(lambda fields: still_shown(fields, settings))
 
     def feed(self, samples: np.ndarray, rate_hz: float, frequency_hz: float, time_s: float,
              rate_scale: float = 1.0, mode: str | None = None, vfo_hz: float | None = None,
@@ -1859,6 +1956,8 @@ class PluginRun:
         if output.learned and not plugin.keys:
             raise TypeError("a plugin that takes no keys returned one")
         self.results.add(output, time_s)
+        if self._settings_changed:      # decoded with the settings before those that withdrew the others
+            self.withdraw(self._settings)
         self._save(output)
         self._publish(output)
         if output.learned and self.recording is None:
@@ -1958,7 +2057,7 @@ class PluginRun:
                         self._set_state("waiting", channels_wait(plugin, wanted_all, rate_hz))
                         continue
                     if filters is None or filters.key != (tuple(within), frequency_hz, rate_hz, queued.rate_scale):
-                        filters = _Channels(within, frequency_hz, rate_hz, queued.rate_scale)
+                        filters = _Channels(within, frequency_hz, rate_hz, queued.rate_scale, filters)
                     for made, one in zip(filters.channels, within):
                         made.follow(self._shift(one.frequency_hz))
                     pieces = [(piece, made.rate_hz, one.frequency_hz, one, made)
@@ -2111,12 +2210,12 @@ def _views(picture: Picture, size: tuple[int, int]) -> dict[str, np.ndarray]:
     ``VIEW_NAME_MAX`` characters, a small letter then small letters and digits; raises
     TypeError for anything else."""
     if not isinstance(picture.views, dict) or not isinstance(picture.view, str) \
-            or (picture.views and not _VIEW_NAME.fullmatch(picture.view)) or picture.view == OVERLAY_VIEW:
+            or (picture.views and not _VIEW_NAME.fullmatch(picture.view)) or picture.view in _OWN_VIEWS:
         raise TypeError("an image's views are named pixels beside its first view's name")
     views: dict[str, np.ndarray] = {}
     for name, pixels in picture.views.items():
         array = np.asarray(pixels)
-        if not (isinstance(name, str) and _VIEW_NAME.fullmatch(name)) or name in (picture.view, OVERLAY_VIEW) \
+        if not (isinstance(name, str) and _VIEW_NAME.fullmatch(name)) or name in (picture.view, *_OWN_VIEWS) \
                 or array.dtype != np.uint8 or array.shape[:2] != size or array.ndim not in (2, 3) \
                 or (array.ndim == 3 and array.shape[2] != 3):
             raise TypeError("an image's other view is RGB or grey bytes of its size, under a name of its own")
@@ -2176,9 +2275,34 @@ def _mesh(picture: Picture, size: tuple[int, int]) -> dict[str, list[float | Non
             "latitude": listed(latitude, 4), "longitude": listed(longitude, 4)}
 
 
+def _averages(length: int, shorter: int) -> np.ndarray:
+    """The weights (shorter, length) that average ``length`` pixels down to
+    ``shorter``, each over the stretch that it covers."""
+    edges = np.arange(shorter + 1) * (length / shorter)
+    pixels = np.arange(length)
+    covered = np.minimum(edges[1:, None], pixels + 1) - np.maximum(edges[:-1, None], pixels)
+    return (np.clip(covered, 0, None) * (shorter / length)).astype(np.float32)
+
+
+def _thumbnail(pixels: np.ndarray) -> np.ndarray | None:
+    """RGB ``pixels`` averaged down to ``THUMBNAIL_SIDE`` on their longest
+    side, or None where they are no larger."""
+    height, width = pixels.shape[:2]
+    longest = max(height, width)
+    if longest <= THUMBNAIL_SIDE:
+        return None
+    rows, columns = (max(1, round(side * THUMBNAIL_SIDE / longest)) for side in (height, width))
+    small = np.empty((rows, width, 3), np.float32)
+    for n, weights in enumerate(_averages(height, rows)):      # a row at a time: the whole in floats would be heavy
+        [covered] = np.nonzero(weights)
+        small[n] = np.tensordot(weights[covered], pixels[covered[0]:covered[-1] + 1].astype(np.float32), 1)
+    across = np.einsum("cw,rwk->rck", _averages(width, columns), small, optimize=True)
+    return np.clip(np.rint(across), 0, 255).astype(np.uint8)
+
+
 def _image_bytes(image: Mapping[str, Any]) -> int:
     return (len(image["png"]) + sum(len(png) for png in image["views"].values())
-            + len(image["overlay"] or b"") + len(image["png_saved"] or b""))
+            + len(image["overlay"] or b"") + len(image["png_saved"] or b"") + len(image["thumbnail"] or b""))
 
 
 def _check_journal(lines: object, parts: tuple[str, ...] = ()) -> None:

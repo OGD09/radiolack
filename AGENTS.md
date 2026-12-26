@@ -41,7 +41,11 @@ the history under the tag `v0.1.0`.
   `server` (aiohttp on 127.0.0.1,
   own event loop in a background thread; interface files, read once at
   start, the `/stream` WebSocket, the recordings' downloads
-  (`/recordings/<file>`) and the maps' tiles (`/tiles/<key>/<z>/<x>/<y>`),
+  (`/recordings/<file>`), the maps' tiles (`/tiles/<key>/<z>/<x>/<y>`)
+  and the plugins' images
+  (`/plugin-images/<radio>/<plugin>/<number>/<view>`), part by part, few
+  at once (`_ImageDownloads`) and to a device little ahead of what it
+  acknowledged (`_Pace`), so that none holds up its sound,
   on both listeners; starts the scan given at start;
   remote access's HTTPS listener, a second application with a runner of
   its own, in the same loop, which follows the computer's addresses while
@@ -180,10 +184,12 @@ the history under the tag `v0.1.0`.
   share, sent again when they change, and sends back its states, frames,
   refusals, settings, kept scan, observations and log records, each with
   whether the problem reports leave it out, written by its event loop
-  alone, whatever thread logs; a call that fails is answered and logged,
+  alone, whatever thread logs, and the parts of its plugins' images that
+  the server asks for (`plugin_image`), one at a time each; a call that fails is answered and logged,
   never ending it; framed
   JSON headers with binary data, the frames dropped for a parent behind,
-  a message beyond the bounds left out and logged by its sender;
+  a message beyond the bounds left out and logged by its sender, a reply
+  then an error for the interface that asked;
   closed, it releases its receiver, killed after 10 s; its socket closed,
   as when Radiolack's process ends however it ends, it releases its
   receiver too, ending itself 10 s later whatever a call stuck in a
@@ -491,7 +497,8 @@ the history under the tag `v0.1.0`.
   (display FFT with NumPy, in double precision, noise estimate around the
   VFO, or beyond a WFM channel), `dsp` (FIR design and overlap-save FFT
   filters that shift and resample, several of them on the same samples
-  sharing one transform (`FilterBank`), their segments gathered from the
+  sharing one transform (`FilterBank`), which filters that run go on into,
+  in phase, their segments gathered from the
   samples straight into double precision, which NumPy 2 transforms faster
   than single, a few samples among zeros filtered alone, the ratio from
   one rate to another, near (`rate_ratio`, the VFO's) or exact
@@ -633,7 +640,8 @@ the history under the tag `v0.1.0`.
   WSPR's pull request 3), named from its settings and the band plan's
   known frequencies and unshown channels that name it, read at each block,
   those within the span filtered a filter each, one transform shared
-  (`_Channels`), and handed in turn to one decoder by
+  (`_Channels`), a channel's going on while others come and go, and handed
+  in turn to one decoder by
   `Block.channel`, labelled, of one rate, or each of its own
   (`Plugin.several_rates`), `MAX_CHANNELS` named and
   `MAX_DECODED` decoded at most, the first that the plugin names, each
@@ -703,7 +711,9 @@ the history under the tag `v0.1.0`.
   block read from a recording marked (`Block.recorded`), its channel's
   recording asked for by the decoder itself (`Output.record`,
   `PluginRun.record_asked`), the counts of ADS-B, APRS, ISM, AIS and the
-  pagers, whose receivers go on too, its image being received cleared, one that may
+  pagers, whose receivers go on too, its image being received cleared, what new settings no longer show
+  taken out of its results, from every interface (`Plugin.still_shown`,
+  `Results.withdraw`), one that may
   reserve its receiver waiting while it does not
   hold it and its frequency lies outside the span, a channel's filter in its thread, the
   blocks of an input no longer chosen left out, a plugin without input
@@ -729,7 +739,9 @@ the history under the tag `v0.1.0`.
   `overlay` (`OVERLAY_VIEW`), and the first view saved with them drawn
   in, in `Picture.overlay_rgb`, and where an image placed on the Earth
   lies (`Picture.mesh`, `Mesh`, `MESH_POINTS_MAX`), sent with its first
-  view alone, their fields changed later by `Output.amended`; `outputs`, the local
+  view, or alone (`MESH_VIEW`), and a thumbnail of one larger than
+  `THUMBNAIL_SIDE` (`THUMBNAIL_VIEW`), their files given part by part to
+  the server (`Results.image_part`), their fields changed later by `Output.amended`; `outputs`, the local
   outputs (plugins.md, Local outputs): a TCP listener per output turned
   on, on 127.0.0.1 alone and the port chosen, on the radio's event loop,
   each client let 256 KiB wait at most, one behind closed and logged at
@@ -1164,7 +1176,8 @@ the history under the tag `v0.1.0`.
   alphanumeric message's control characters written by their names
   (`shown`); Only these addresses, a text setting of addresses and
   ranges written alike (`address_ranges`, `addresses_text`), the others'
-  pages dropped where they are decoded; an entity per address, its
+  pages dropped where they are decoded, and those shown before taken out
+  (`still_shown`); an entity per address, its
   latest page and count, kept an hour, as many as the results keep, named by its address
   (`NAME_KEY_FIELD`), a message per page (`says`), shown as Messages |
   Addresses, the messages first (`journal_name`); its saved journal
@@ -1460,8 +1473,10 @@ the history under the tag `v0.1.0`.
   (`default_channels`), its published key (`DEFAULT_KEY`), the one key that
   Radiolack ships, a key as typed (`channel_key`), a small reader of Protocol Buffers (`parse`), a
   content shown only where it reads whole (`message_of`, `read`), a text as
-  sent but for what would turn or break its line (`_text`), and
-  the nodes, a packet repeated told once (`Nodes`); `lorawan`, LoRaWAN
+  sent but for what would turn or break its line (`_text`), a rounded
+  position's cell and how far it reaches (`_cell`), and
+  the nodes, a packet repeated told once, a position that came through the
+  internet told and never placed (`Nodes`); `lorawan`, LoRaWAN
   1.0's frames, from the LoRa Alliance's TS001-1.0.4 and RP002-1.0.5:
   the header in the clear, its direction's chirps and CRC checked
   (`frame_of`), a device's session keys (`Device`), the MIC checked
@@ -1758,10 +1773,13 @@ the history under the tag `v0.1.0`.
   image being received filled from its rows, the image that the large
   view shows, the chosen one staying while another comes, the info
   line, the captions, the name that Download gives, Save's, the tuning
-  indicator and the PNG files asked for, a few at a time, and the view
+  indicator and the PNG files asked for through the stream, a few at a time, and the view
   that `pane.js` shows for a plugin whose views name `images`, Meteor-M's
   passes among them, each in the view chosen under it, the other views'
-  PNG files asked for as one shows), `meteortab.js` (plugins.md,
+  PNG files asked for as one shows), `imagefiles.js` (plugins.md,
+  Meteor-M's images over a slow link: the images' files by HTTP, the
+  thumbnails first, then the image shown large alone, once, ended when the
+  tab closes or shows another, `ImageFiles`, `wantedFiles`), `meteortab.js` (plugins.md,
   Meteor-M's tab: the plugins whose images are passes, `PASSES_PLUGINS`,
   the views' names, what the plugin does from its live fields, the info
   line for it or for a pass, the pass that the large view shows and its
@@ -1857,6 +1875,7 @@ the history under the tag `v0.1.0`.
   `tests/test_journaline_view.py` `journaline.js` on the engine's pages,
   `tests/test_slideshow_view.py` `slideshow.js` on the engine's answers,
   `tests/test_imagesview.py` `imagesview.js`, its names against the engine's,
+  `tests/test_imagefiles.py` `imagefiles.js`, on stand-in downloads,
   `tests/test_meteortab.py` `meteortab.js`, in UTC, its views' names against the
   engine's, `tests/test_ft8tab.py` `ft8tab.js`, in UTC, its constants against
   the plugin's, `tests/test_loratab.py` `loratab.js`, its constants against
@@ -1990,6 +2009,9 @@ the history under the tag `v0.1.0`.
   device gives samples that count up (`fakes.sample_numbers`), by which
   `tests/test_lost_samples.py` checks what `Block.lost_s` tells, from the
   receiver to the decoder, a radio's process held up included.
+  `tests/test_plugin_images.py` downloads a plugin's images from the
+  server: the route's refusals, the turns, a client that stalls or
+  leaves, an image that goes meanwhile.
   `tests/test_channel_rates.py` checks every shipped plugin's channels at
   every rate that a receiver may give.
   `tests/mode_s_modulator.py` makes Mode S frames of fictitious aircraft
@@ -2265,6 +2287,8 @@ the history under the tag `v0.1.0`.
   declared ports, reading them through real sockets on 127.0.0.1, and
   `IMAGING`, outside `NAMES` too, which gives small images, a row every
   0.1 s, which `tests/test_plugins_radio.py` sends and saves, and
+  `LARGE`, outside `NAMES` too, whose one image weighs more than a
+  message between processes may, which `tests/test_radioproc.py` crosses,
   `SELF_RECORDING`, outside `NAMES` too, which asks for its channel's
   recording itself and stops it, which `tests/test_plugin_recordings.py`
   runs, `NUMBERED`, outside `NAMES` too, which compares what it is told

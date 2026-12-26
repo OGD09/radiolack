@@ -146,8 +146,14 @@ class PluginRadioTest(unittest.IsolatedAsyncioTestCase):
         waiting(follower)
         self.radio.configure_plugin({"id": "probe", "run": True})
         self.radio.configure_plugin({"results": ["probe"]}, follower)
-        # Unread for many intervals, the waiting results merge into one, the first's reset kept.
-        await asyncio.sleep(INTERVAL_S * 30)
+
+        async def sent_again(times: int) -> None:
+            """Wait until results with new messages went to the follower ``times`` times."""
+            for _ in range(times):
+                sequence = self.radio._plugins._followers[follower]["probe"][1]
+                await eventually(lambda: self.radio._plugins._followers[follower]["probe"][1] > sequence)
+        # Unread each time, the waiting results merge into one, the first's reset kept.
+        await sent_again(10)
         results = of_type(waiting(follower), "plugin_results")
         self.assertEqual(len(results), 1)
         self.assertTrue(results[0]["reset"])
@@ -155,7 +161,7 @@ class PluginRadioTest(unittest.IsolatedAsyncioTestCase):
         self.assertGreater(len(sequences), 8)
         self.assertEqual(sequences, list(range(sequences[0], sequences[0] + len(sequences))))
         # A stop that waits behind them wins: the client hears the reset.
-        await asyncio.sleep(INTERVAL_S * 3)
+        await sent_again(1)
         self.radio.configure_plugin({"id": "probe", "run": False})
         [stopped] = of_type(waiting(follower), "plugin_results")
         self.assertEqual((stopped["reset"], stopped["entities"], stopped["messages"]), (True, [], []))
@@ -233,11 +239,16 @@ class PluginRadioTest(unittest.IsolatedAsyncioTestCase):
         self.radio.configure_plugin({"id": "probe", "run": True})
         self.radio.configure_plugin({"results": ["probe"]}, follower)
         await results_where(follower, lambda message: bool(message["messages"]))
+        stopped = self.radio._plugins._runs["probe"]
         self.radio.configure_plugin({"id": "probe", "run": False})
         await results_where(follower, lambda message: message == {
             "type": "plugin_results", "id": "probe", "reset": True, "entities": [], "messages": []})
+        self.assertTrue(stopped.join(5.0))      # one still decoding its block refuses the start
         self.radio.configure_plugin({"id": "probe", "run": True})
-        message = await results_where(follower, lambda message: message["reset"] and message["messages"])
+        message = await results_where(follower, lambda message: True)
+        self.assertTrue(message["reset"])
+        if not message["messages"]:     # it may go out before the new run's first block is decoded
+            message = await results_where(follower, lambda message: bool(message["messages"]))
         self.assertEqual(message["messages"][0]["fields"], {"block": 1})
 
     async def test_settings_change_while_it_runs(self):
@@ -698,6 +709,87 @@ class ChannelReservationTest(unittest.IsolatedAsyncioTestCase):
     def ism(self) -> dict:
         return plugin_entry(self.radio.plugins_state(), "ism")
 
+    async def test_a_narrower_filter_takes_the_other_pages_from_every_interface(self):
+        # Pagers' Only these addresses, while it waits, its channel outside the span, as once stopped by itself.
+        self.enterContext(mock.patch("radiolack.plugins.host.RESULTS_INTERVAL_S", INTERVAL_S))
+        followers = [self.engine.subscribe(), self.engine.subscribe()]
+        self.radio.configure_plugin({"id": "pagers", "run": True, "settings": {"listen": "channel",
+                                                                               "frequency_hz": 868_300_000}})
+        for follower in followers:
+            self.radio.configure_plugin({"results": ["pagers"]}, follower)
+        run = self.radio._plugins._runs["pagers"]
+
+        def page(address: str) -> dict:
+            return {"address": address, "message": "TEST", "says": f"{address}, FLEX 1600/2, alphanumeric: TEST"}
+        run.results.add(core.Output(
+            entities={"1000003": page("1000003"), "FLEX 1200004": page("1200004"), "FLEX 1200005": page("1200005")},
+            messages=[page("1000003"), page("1200004, 1200005")]), time.time())
+        for follower in followers:
+            await results_where(follower, lambda message: len(message["messages"]) == 2)
+
+        def narrow(only: str) -> None:
+            self.radio.configure_plugin({"id": "pagers", "settings": {"only": only}})
+        narrow("1000003, 1200005")
+        for follower in followers:
+            left = await results_where(follower, lambda message: message["reset"])
+            self.assertEqual([entity["key"] for entity in left["entities"]], ["1000003", "FLEX 1200005"])
+            self.assertEqual([each["fields"]["says"] for each in left["messages"]],
+                             ["1000003, FLEX 1600/2, alphanumeric: TEST", "1200005, FLEX 1600/2, alphanumeric: TEST"])
+        # Widened, or emptied, it takes nothing away, and what comes next adds to what is shown.
+        narrow("1000003, 1200000-1200009")
+        narrow("")
+        run.results.add(core.Output(messages=[page("1000014")]), time.time())
+        for follower in followers:
+            more = await results_where(follower, lambda message: message["messages"])
+            self.assertEqual((more["reset"], [each["fields"]["address"] for each in more["messages"]]),
+                             (False, ["1000014"]))
+        run.stop()
+        run._set_state("stopped", "OSError")
+        narrow("1000014")
+        left = await results_where(followers[0], lambda message: message["reset"])
+        self.assertEqual(([entity["key"] for entity in left["entities"]],
+                          [each["fields"]["address"] for each in left["messages"]]), ([], ["1000014"]))
+        # One that opens the tab later has what is left alone.
+        self.radio.configure_plugin({"results": ["pagers"]}, late := self.engine.subscribe())
+        self.assertEqual([each["fields"]["address"] for each in of_type(waiting(late), "plugin_results")[-1]["messages"]],
+                         ["1000014"])
+
+    async def test_the_pages_taken_away_leave_a_client_behind_and_touch_no_other_plugin(self):
+        self.enterContext(mock.patch("radiolack.plugins.host.RESULTS_INTERVAL_S", INTERVAL_S))
+        behind = self.engine.subscribe()
+        self.engine.configure_entity_names({"plugin": "pagers", "key": "1000014", "name": "Test pager"})
+        for plugin_id in ("pagers", "ais"):
+            self.radio.configure_plugin({"id": plugin_id, "run": True})
+        self.radio.configure_plugin({"results": ["pagers", "ais"]}, behind)
+        runs = self.radio._plugins._runs
+
+        def add(plugin_id: str, address: str) -> None:
+            fields = {"address": address, "says": f"{address}, POCSAG 1200, function 3, alphanumeric: TEST"}
+            runs[plugin_id].results.add(core.Output(entities={address: fields}, messages=[fields]), time.time())
+        for plugin_id in ("pagers", "ais"):
+            add(plugin_id, "1000003")
+            add(plugin_id, "1000014")
+        await results_where(behind, lambda message: message["id"] == "ais" and len(message["messages"]) == 2)
+        waiting(behind)
+        # Unread: a page that waits to go out, the filter, then a page kept, merge into what is left.
+        add("pagers", "1000014")
+        add("ais", "1000014")
+        await asyncio.sleep(INTERVAL_S * 4)
+        self.radio.configure_plugin({"id": "pagers", "settings": {"only": "1000003"}})
+        await asyncio.sleep(INTERVAL_S * 4)
+        add("pagers", "1000003")
+        await asyncio.sleep(INTERVAL_S * 4)
+        messages = waiting(behind)
+        merged = {message["id"]: message for message in of_type(messages, "plugin_results")}
+        self.assertTrue(merged["pagers"]["reset"])
+        self.assertEqual([entity["key"] for entity in merged["pagers"]["entities"]], ["1000003"])
+        self.assertEqual([each["fields"]["address"] for each in merged["pagers"]["messages"]], ["1000003"] * 2)
+        self.assertEqual((merged["ais"]["reset"], [entity["key"] for entity in merged["ais"]["entities"]],
+                          [each["fields"]["address"] for each in merged["ais"]["messages"]]),
+                         (False, ["1000003", "1000014"], ["1000014"]))
+        # The name given to an address no longer shown stays, for when it comes back.
+        self.assertEqual(list(self.engine.entity_names.values()), ["Test pager"])
+
     async def test_reserved_on_its_channel_it_follows_the_band_plan_and_comes_back(self):
         self.engine.configure_band_plan({"plan": "europe"})
         self.radio.configure_plugin({"id": "ism", "reserve": True})
@@ -1104,6 +1196,24 @@ class Ft8HoppingTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((hop["band"], hop["next"], hop["skipped"], hop["reserve_why"]), ("10 m", None, None, None))
         self.assertEqual(self.ft8()["input"], "channels")
 
+    async def test_reserved_its_hopping_or_last_band_is_not_unticked_before_the_receiver_is_released(self):
+        alone = {setting.key: setting.key == "hop_10m" for setting in ft8plugin.BAND_SETTINGS}
+        self.radio.configure_plugin({"id": "ft8", "reserve": True, "settings": {"hopping": True, **alone}})
+        centre_hz = self.source.centre_hz
+        for unticked in ({"hopping": False}, {"hop_10m": False}):
+            with self.assertRaisesRegex(ValueError, "^the receiver is reserved for FT8, FT4 and WSPR's band hopping: "
+                                                    "release it first$"):
+                self.radio.configure_plugin({"id": "ft8", "settings": unticked})
+        settings = self.ft8()["settings"]
+        self.assertEqual((settings["hopping"], settings["hop_10m"]), (True, True))
+        self.assertEqual((self.radio.plugins_state()["holder"], self.source.centre_hz), ("ft8", centre_hz))
+        # Released, by the same change or before it, both are the user's.
+        self.radio.configure_plugin({"id": "ft8", "reserve": False, "settings": {"hopping": False}})
+        self.radio.configure_plugin({"id": "ft8", "settings": {"hop_10m": False}})
+        settings = self.ft8()["settings"]
+        self.assertEqual((settings["hopping"], settings["hop_10m"]), (False, False))
+        self.assertIsNone(self.radio.plugins_state()["holder"])
+
 
 class PluginSettingsTest(unittest.IsolatedAsyncioTestCase):
     """Each radio saves its plugins' settings, and starts from them."""
@@ -1373,6 +1483,8 @@ class ImageTest(RecordingCase):
         self.assertEqual((sent["view"], base64.b64decode(sent["data"])), ("", data))
         for changes, refusal in (({"id": "probe_imaging", "image": 1, "view": "ch1"},
                                   "^that image of Imaging probe has no such view$"),
+                                 ({"id": "probe_imaging", "image": 1, "view": "mesh"},
+                                  "^that image of Imaging probe has no such view$"),
                                  ({"id": "probe_imaging", "save": 1, "view": "ch1"},
                                   "^a view is named by its name, for an image asked for$"),
                                  ({"id": "probe_imaging", "image": 1, "view": 1},
@@ -1435,6 +1547,18 @@ class ImageTest(RecordingCase):
         radio.configure_plugin({"id": "probe_imaging", "image": image["number"]}, follower)
         first = await self.message_of(follower, "plugin_image")
         self.assertEqual(first["mesh"], probe_plugins.MESH)
+        # Or alone, for an interface that takes the file over HTTP, part by part.
+        radio.configure_plugin({"id": "probe_imaging", "image": image["number"], "view": "mesh"}, follower)
+        alone = await self.message_of(follower, "plugin_image")
+        self.assertEqual(alone, {"type": "plugin_image", "id": "probe_imaging", "number": image["number"],
+                                 "view": "mesh", "mesh": probe_plugins.MESH})
+        part = await engine.plugin_image(radio.id, "probe_imaging", image["number"], "image", 0, 8)
+        self.assertEqual(part, (image["bytes"], image["started_s"], base64.b64decode(first["data"])[:8]))
+        for where in ((radio.id + 1, "probe_imaging", image["number"], "image"), (radio.id, "probe", 1, "image"),
+                      (radio.id, "nothing", 1, "image"), (radio.id, "probe_imaging", 1000, "image"),
+                      (radio.id, "probe_imaging", image["number"], "ch1")):
+            with self.subTest(where=where):
+                self.assertIsNone(await engine.plugin_image(*where, 0, 8))
         width, rows = probe_plugins.IMAGE_WIDTH, probe_plugins.IMAGE_ROWS
         self.assertEqual(png_pixels(data, colour=0), (width, rows, bytes([255]) * width + bytes(width * (rows - 1))))
         radio.configure_plugin({"id": "probe_imaging", "save": image["number"]}, follower)

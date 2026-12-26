@@ -97,8 +97,9 @@ from typing import Any
 import numpy as np
 
 from .. import transmit
-from .core import (OUTPUTS_KEY, OVERLAY_VIEW, UDP, Output, Plugin, PluginRun, RecordingSource, Reservation, Value,
-                   channel_waits, channels_wait, frequency_waits, held_first, mhz_text)
+from .core import (FIRST_VIEW, MESH_VIEW, OUTPUTS_KEY, UDP, ImagePart, Output, Plugin, PluginRun, RecordingSource,
+                   Reservation, Value, channel_waits, channels_wait, frequency_waits, held_first, image_file,
+                   mhz_text)
 from ..recordings import meta_name
 from ..report import unreported
 from .outputs import DatagramSender, OutputListener
@@ -431,12 +432,16 @@ class PluginHost:
         """The receiver that ``plugin`` holds moved where ``after`` tunes
         it, when that differs from ``before``; raises ValueError, saying
         why, changing nothing, when the receiver refuses or ``after``
-        gives it nowhere while ``before`` did. A reservation that follows
+        gives it nowhere while ``before`` did, a plugin that hops then
+        naming the release that it takes. A reservation that follows
         the band plan's frequencies is compared with where the receiver
         was tuned: the plan may have changed since."""
         was = self._held_where if plugin.reserve_planned is not None else self._where(plugin, before)
         will = self._where(plugin, after)
         if will is None and was is not None:
+            if plugin.hops is not None:
+                # Its own reason says how to reserve, the opposite of what turned the hopping off.
+                raise ValueError(f"the receiver is reserved for {plugin.name}'s band hopping: release it first")
             self.reservation(plugin, after)     # raises, saying why
         if will is not None and will != was:
             self._tune(plugin, after)
@@ -905,6 +910,12 @@ class PluginHost:
             raise ValueError(f"{plugin.name} takes several channels: none is recorded alone")
         raise ValueError(f"{plugin.name} takes no channel: it decodes {DESCRIBED_INPUTS.get(taken, taken)}")
 
+    def image_part(self, plugin_id: str, number: int, view: str, offset: int, length: int) -> ImagePart | None:
+        """Some of a plugin's image's file (``Results.image_part``), or
+        None for one that it does not keep."""
+        run = self._runs.get(plugin_id)
+        return None if run is None or not run.plugin.images else run.results.image_part(number, view, offset, length)
+
     def _image_asked(self, plugin: Plugin, changes: Mapping[str, object], subscription: Any) -> None:
         """An interface asks for one of a plugin's images, which it receives
         alone, or has it saved; raises ValueError, saying why."""
@@ -919,21 +930,16 @@ class PluginHost:
         if image is None:
             raise ValueError(f"{plugin.name} no longer keeps that image")
         if "image" in changes:
-            mesh = None
-            if view is None or view == image["view"]:
-                png = image["png"]
-                mesh = image["mesh"]      # where its pixels lie, with its first view alone
-            elif view in image["views"]:
-                png = image["views"][view]
-            elif view == OVERLAY_VIEW and image["overlay"] is not None:
-                png = image["overlay"]
-            else:
+            # Where its pixels lie, with its first view, or alone for an interface that takes the file over HTTP.
+            mesh = image["mesh"] if view in (None, image["view"], FIRST_VIEW, MESH_VIEW) else None
+            png = None if view == MESH_VIEW else image_file(image, FIRST_VIEW if view is None else view)
+            if png is None and mesh is None:
                 raise ValueError(f"that image of {plugin.name} has no such view")
             if subscription is not None:
                 subscription.reply({"type": "plugin_image", "id": plugin.id, "number": number,
                                     **({"view": view} if view is not None else {}),
                                     **({"mesh": mesh} if mesh is not None else {}),
-                                    "data": base64.b64encode(png).decode("ascii")})
+                                    **({"data": base64.b64encode(png).decode("ascii")} if png is not None else {})})
             return
         assert run is not None
         self._save(plugin, run, image, subscription)
@@ -1007,6 +1013,8 @@ class PluginHost:
             # An input chosen while it decodes a recording is for its next run: this one's decoder goes on.
             if run is not None and run.active and self._used(plugin.id) != used:
                 run.configure(self._used(plugin.id))
+            if run is not None:     # one that waits, or stopped by itself, keeps its results
+                run.withdraw(self._used(plugin.id))
             saved_changed = True
         if saved_changed:
             self._on_settings()
@@ -1429,7 +1437,7 @@ class PluginHost:
     def _send_results(self, plugin_id: str, only: Any = None) -> None:
         """Send a plugin's results to its followers, or to ``only``, where
         they changed since they last heard: all of them after another
-        run."""
+        run, or once its settings took some out."""
         run = self._runs.get(plugin_id)
         if run is None:
             return
@@ -1438,7 +1446,7 @@ class PluginHost:
             if (only is not None and subscription is not only) or plugin_id not in followed:
                 continue
             heard, sequence, heard_version = followed[plugin_id]
-            reset = heard is not run
+            reset = heard is not run or heard_version < run.results.withdrawn
             if not reset and heard_version == version:
                 continue
             entities, messages, latest = run.results.since(0 if reset else sequence)
