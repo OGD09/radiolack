@@ -4728,10 +4728,10 @@ class BrowserTest(unittest.TestCase):
                         # Refused, the choice does not stay: the field shows what stands, and the note says why.
                         with mock.patch.object(Scheduler, "configure", side_effect=ValueError("no such downlink")):
                             downlink.select_option("137100000")
-                            expect(auto).to_contain_text("Refused: no such downlink.")
+                            expect(auto.get_by_text("Refused: no such downlink.")).to_be_visible()
                         expect(downlink).to_have_value("137900000")
                         downlink.select_option("137100000")
-                        expect(auto).not_to_contain_text("Refused")
+                        expect(auto.get_by_text("Refused")).to_be_hidden()
                         page.reload()       # the engine keeps it
                         page.get_by_role("button", name="Satellites' settings").click()
                         expect(downlink).to_have_value("137100000")
