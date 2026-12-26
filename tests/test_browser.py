@@ -4473,11 +4473,20 @@ class BrowserTest(unittest.TestCase):
                         downlink = body.locator("tr.sat-under").get_by_role(
                             "combobox", name="Second test's downlink, which Follow takes")
                         expect(downlink).to_have_value(str(satellite_sky.DOWNLINK_HZ))
-                        expect(body.locator("tr.sat-under")).to_have_count(1)     # the other has one downlink
-                        width = phone.viewport_size["width"]
-                        self.assertLessEqual(body.locator("table.sat-table").bounding_box()["width"], width)
-                        box = downlink.bounding_box()
-                        self.assertLessEqual(box["x"] + box["width"], width)
+                        # Each satellite's second line: its downlink, a list where it has several, and Follow.
+                        expect(body.locator("tr.sat-under")).to_have_count(2)
+                        expect(body.locator("tr.sat-under select")).to_have_count(1)
+                        expect(body.locator("tr.sat-under .sat-follow")).to_have_count(2)
+                        # Nothing beyond the screen, on a smaller phone and under a long name too.
+                        body.locator("tr.sat-over .pick").first.evaluate(
+                            "(pick) => { pick.textContent = 'A satellite under a long name'; }")
+                        for width in (phone.viewport_size["width"], 375):
+                            phone.set_viewport_size({"width": width, "height": phone.viewport_size["height"]})
+                            self.assertLessEqual(body.locator("table.sat-table").evaluate("(table) => table.scrollWidth"),
+                                                 width)
+                            for shown in (downlink, *body.locator("tr.sat-under .sat-follow").all()):
+                                box = shown.bounding_box()
+                                self.assertLessEqual(box["x"] + box["width"], width)
                 finally:
                     server.stop()
                     environment.stop()

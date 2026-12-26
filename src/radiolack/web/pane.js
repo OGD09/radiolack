@@ -2662,8 +2662,8 @@ export class PluginsPane {
 
   /**
    * The satellites' table: a row per satellite, its next pass, its look and Doppler while up, the downlink
-   * that Follow takes, a list where it has several, and Follow; on one view, without the look, and with the
-   * list alone, on a line of its own under the satellite's.
+   * that Follow takes, a list where it has several, and Follow; on one view, without the look, the downlink
+   * and Follow on a line of their own under the satellite's: a row of all is wider than a phone.
    * @param {SatelliteRow[]} rows
    * @param {boolean} narrow
    * @param {string | null} selected  the satellite selected, whose row stands out; a press on a row selects its own
@@ -2672,7 +2672,7 @@ export class PluginsPane {
   #satelliteTable(rows, narrow, selected) {
     const table = el('table', 'results sat-table');
     const head = el('tr');
-    const names = narrow ? ['Auto', 'Satellite', 'Next pass', 'Max', 'Doppler', '']
+    const names = narrow ? ['Auto', 'Satellite', 'Next pass', 'Max', 'Doppler']
       : ['Auto', 'Satellite', 'Next pass', 'Max', 'Az El', 'Downlink', 'Doppler', ''];
     for (const name of names) {
       const th = el('th', ['Max', 'Az El', 'Doppler'].includes(name) ? 'num' : name === 'Auto' ? 'sat-auto-cell' : '',
@@ -2721,19 +2721,23 @@ export class PluginsPane {
         tr.append(figure('look'), downlink);
       }
       tr.append(figure('doppler'));
-      const cell = el('td');
-      cell.append(this.#followButton(row, 'table'));
-      tr.append(cell);
       body.append(tr);
-      if (narrow && row.downlinks.length) {
-        // On one view, the list under the satellite's line, across the table.
+      if (narrow) {
+        tr.classList.add('sat-over');
         const under = el('tr', 'sat-under');
         under.dataset.satRow = row.key;
         const across = el('td');
         across.colSpan = names.length;
-        across.append(this.#downlinkList(row));
+        const line = el('div', 'sat-line');
+        line.append(row.downlinks.length ? this.#downlinkList(row) : el('span', '', row.downlink),
+          this.#followButton(row, 'table'));
+        across.append(line);
         under.append(across);
         body.append(under);
+      } else {
+        const cell = el('td');
+        cell.append(this.#followButton(row, 'table'));
+        tr.append(cell);
       }
     }
     table.append(thead, body);
