@@ -834,8 +834,9 @@ export class PluginsPane {
     const full = this.#full && !ONE_VIEW.matches;
     const shown = passes ? shownPass(chosen, activity(live?.fields ?? {}), images)
       : shownImage(chosen, live?.image ?? null, images);
-    this.#wantFiles(entry.id, images, shown.kind === 'chosen' || shown.kind === 'latest' ? { image: shown.image,
-      view: passView(shown.image, viewChosen), lines: borders, map: passes && (full || this.#passShows === 'map') } : null);
+    this.#wantFiles(entry.id, images, shown.kind === 'chosen' || shown.kind === 'latest'
+      ? { image: shown.image, view: passView(shown.image, viewChosen), lines: borders,
+        map: passes && (full || this.#passShows === 'map') } : null);
     const map = passes ? this.#passMap(entry, chosen, images, live?.fields ?? {}) : null;
     view.update({ pluginId: entry.id, images, live: live?.image ?? null, liveFields: live?.fields ?? {}, chosen,
       urls: this.#pngs.get(entry.id) ?? new Map(), thumbnails: this.#thumbnails.get(entry.id) ?? new Map(),
