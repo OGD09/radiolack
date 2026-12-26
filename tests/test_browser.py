@@ -4081,14 +4081,15 @@ class BrowserTest(unittest.TestCase):
                 expect(tab.get_by_role("button", name=re.compile(r"^Passes \(\d+\)$"))).to_have_attribute(
                     "aria-pressed", "true")
                 # A pass of a few seconds lacks lines: incomplete. Its satellite found by the sky.
-                done = tab.get_by_role("button", name="N9-9, 14:00 UTC, incomplete, saved")
+                done = tab.get_by_role("button", name="N9-9, 6 Dec 14:00 UTC, incomplete, saved")
                 expect(done).to_be_visible(timeout=SSTV_WAIT_MS)
                 expect(done.locator("img")).to_have_attribute("src", re.compile(r"^blob:"))
                 # The latest pass, large, in its composite, with its views under it.
-                expect(tab.locator(".images-label")).to_have_text("Meteor-M N9-9 · 14:00 UTC · Colour")
+                expect(tab.locator(".images-label")).to_have_text(
+                    re.compile(r"^Meteor-M N9-9 · 6 Dec( 2026)? 14:00 UTC · Colour$"))
                 expect(tab.locator(".images-picture")).to_be_visible()
                 info = tab.locator(".images-info")
-                expect(info).to_contain_text("pass of 14:00 UTC")
+                expect(info).to_contain_text(re.compile(r"pass of 6 Dec( 2026)? 14:00 UTC"))
                 expect(info).to_contain_text("72k")
                 expect(info).to_contain_text("channels 1, 2, 3")
                 expect(info).not_to_contain_text("Not placed")
@@ -4105,7 +4106,8 @@ class BrowserTest(unittest.TestCase):
                 colour = tab.locator(".images-picture").get_attribute("src")
                 views.get_by_role("button", name="Channel 2").click()
                 expect(views.get_by_role("button", name="Channel 2")).to_have_attribute("aria-pressed", "true")
-                expect(tab.locator(".images-label")).to_have_text("Meteor-M N9-9 · 14:00 UTC · Channel 2")
+                expect(tab.locator(".images-label")).to_have_text(
+                    re.compile(r"^Meteor-M N9-9 · 6 Dec( 2026)? 14:00 UTC · Channel 2$"))
                 expect(tab.locator(".images-picture")).not_to_have_attribute("src", colour)
                 expect(tab.locator(".images-picture")).to_have_attribute("src", re.compile(r"^blob:"))
                 expect(overlay).to_be_visible()
@@ -4146,8 +4148,20 @@ class BrowserTest(unittest.TestCase):
                 shows.get_by_role("button", name="Map").click()
                 expect(tab.locator(".images-map .map canvas").first).to_be_visible()
                 expect(tab.locator(".images-viewer")).to_be_hidden()
-                page.wait_for_timeout(800)
-                page.screenshot(path="/tmp/claude-1001/s/083732099909/scratchpad/phone.png")
+                # A thumbnail's day, time, satellite and highest elevation fit on one line, at their longest.
+                self.assertEqual(1, page.evaluate("""() => {
+                    const caption = document.querySelector('.images-gallery .images-item[data-number] .images-caption');
+                    const longest = caption.cloneNode();
+                    longest.replaceChildren(...['28 Aug 20:48', 'N2-4', '88°'].map((words) => {
+                        const span = document.createElement('span');
+                        span.textContent = words;
+                        return span;
+                    }));
+                    caption.after(longest);
+                    const lines = new Set([...longest.children].map((span) => span.offsetTop)).size;
+                    longest.remove();
+                    return lines;
+                }"""))
                 shows.get_by_role("button", name="Image").click()
                 expect(tab.locator(".images-viewer")).to_be_visible()
                 page.set_viewport_size(size)

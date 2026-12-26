@@ -26,6 +26,7 @@ const t = await import(process.argv[1]);
 const v = await import(process.argv[2]);
 const p = await import(process.argv[3]);
 const STARTED = STARTED_S, RISE = RISE_S;
+Date.now = () => 1000 * (STARTED + 7200);     // two hours after the passes' start, the same day
 const pass = (number, fields = {}, more = {}) => ({ number, startedS: STARTED + 60 * number, label: 'N2-4', width: 1568,
   height: 1200, fields: { satellite: 'Meteor-M N2-4', mode: '72k', channels: [1, 2, 3], lines: 1200, lines_lost: 0,
     complete: true, elevation_deg: 61.4, ...fields }, bytes: 1000, saved: false,
@@ -64,6 +65,10 @@ console.log(JSON.stringify({
     t.backLabel(t.shownPass(null, null, passes), null, passes)],
   captions: [t.passCaption(pass(1)), t.passCaption(pass(1, { complete: false, elevation_deg: 'x' }, { saved: true }))],
   shownLabels: [t.shownLabel(pass(1), 'ch2'), t.shownLabel(pass(1), 'colour'), t.shownLabel(pass(1), '')],
+  times: [0, 11 * 3600, 16 * 3600, -10 * 3600, 20 * 86400, -360 * 86400].map((after) => [false, true]
+    .map((withYear) => t.passTime(STARTED, STARTED + after, withYear))),
+  later: [t.passInfo(pass(1), null, STARTED + 86400)[1].text, t.passCaption(pass(1), STARTED + 20 * 86400).time,
+    t.shownLabel(pass(1), 'colour', STARTED + 20 * 86400)],
   names: ['colour', 'ch1', ''].map((view) => v.imageName('meteor', pass(0), view)),
   plugins: t.PASSES_PLUGINS,
   lines: [t.LINES_SETTING, v.lineThickness(1), v.lineThickness(0.5), v.lineThickness(0.3), v.lineThickness(0.01),
@@ -165,6 +170,14 @@ class MeteorTabTest(unittest.TestCase):
             {"time": "09:13", "label": "N2-4", "max": "", "incomplete": True, "saved": True}])
         self.assertEqual(self.found["shownLabels"], ["Meteor-M N2-4 · 09:13 UTC · Channel 2",
                                                      "Meteor-M N2-4 · 09:13 UTC · Colour", "Meteor-M N2-4 · 09:13 UTC"])
+
+    def test_a_pass_of_another_day_says_which(self):
+        # The same day, the time alone, whichever the hour; else the day, and the year where there is room for it.
+        self.assertEqual(self.found["times"], [
+            ["09:12", "09:12"], ["09:12", "09:12"], ["19 Dec 09:12", "19 Dec 09:12"], ["19 Dec 09:12", "19 Dec 09:12"],
+            ["19 Dec 09:12", "19 Dec 2025 09:12"], ["19 Dec 09:12", "19 Dec 2025 09:12"]])
+        self.assertEqual(self.found["later"], ["pass of 19 Dec 09:13 UTC", "19 Dec 09:13",
+                                               "Meteor-M N2-4 · 19 Dec 2025 09:13 UTC · Colour"])
 
     def test_download_gives_each_view_the_name_that_save_writes(self):
         label = image_label("N2-4")

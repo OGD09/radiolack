@@ -46,6 +46,23 @@ const finite = (value) => typeof value === 'number' && Number.isFinite(value);
  */
 const utcMinute = (timeS) => utcTime(timeS, false);
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/**
+ * A pass's time in UTC, to the minute, after its day unless it is today:
+ * "09:12", "24 Dec 09:12", and, `withYear`, "24 Dec 2025 09:12" for
+ * another year's.
+ * @param {number} timeS  seconds since 1970
+ * @param {number} nowS
+ * @param {boolean} withYear
+ */
+export function passTime(timeS, nowS, withYear) {
+  const at = new Date(timeS * 1000), now = new Date(nowS * 1000);
+  if (at.toISOString().slice(0, 10) === now.toISOString().slice(0, 10)) return utcMinute(timeS);
+  const year = withYear && at.getUTCFullYear() !== now.getUTCFullYear() ? ` ${at.getUTCFullYear()}` : '';
+  return `${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]}${year} ${utcMinute(timeS)}`;
+}
+
 /**
  * A view's name as its button says it: the composite's, Colour or
  * Infrared, or a channel's number.
@@ -164,17 +181,18 @@ export function activityInfo(doing, fields) {
 
 /**
  * The info line of a pass decoded (plugins.md, Meteor-M's tab): the
- * satellite, its time and highest elevation, the rate, the channels, the
+ * satellite, its day and time and highest elevation, the rate, the channels, the
  * lines and those lost, and why it was not saved.
  * @param {PluginImage} image
  * @param {string | null} problem  why the latest image was not saved
+ * @param {number} [nowS]
  * @returns {InfoPart[]}
  */
-export function passInfo(image, problem) {
+export function passInfo(image, problem, nowS = Date.now() / 1000) {
   const { fields } = image;
   const satellite = typeof fields.satellite === 'string' ? fields.satellite : image.label;
   /** @type {InfoPart[]} */
-  const parts = [{ text: satellite, strong: true }, { text: `pass of ${utcMinute(image.startedS)} UTC` }];
+  const parts = [{ text: satellite, strong: true }, { text: `pass of ${passTime(image.startedS, nowS, true)} UTC` }];
   if (finite(fields.elevation_deg)) parts.push({ text: `max ${Math.round(/** @type {number} */ (fields.elevation_deg))}°` });
   if (typeof fields.mode === 'string') parts.push({ text: fields.mode });
   if (Array.isArray(fields.channels) && fields.channels.length) {
@@ -277,24 +295,27 @@ export function pendingItem(doing, fields) {
 }
 
 /**
- * A pass's caption in the gallery: its time, to the minute, the
- * satellite in short, its highest elevation, and whether lines were lost
- * and whether it was saved.
+ * A pass's caption in the gallery: its day and time, to the minute,
+ * without the year, which a thumbnail has no room for, the satellite in
+ * short, its highest elevation, and whether lines were lost and whether
+ * it was saved.
  * @param {PluginImage} image
+ * @param {number} [nowS]
  */
-export function passCaption(image) {
+export function passCaption(image, nowS = Date.now() / 1000) {
   const { fields } = image;
-  return { time: utcMinute(image.startedS), label: image.label,
+  return { time: passTime(image.startedS, nowS, false), label: image.label,
     max: finite(fields.elevation_deg) ? `${Math.round(/** @type {number} */ (fields.elevation_deg))}°` : '',
     incomplete: fields.complete === false, saved: image.saved };
 }
 
 /**
- * The label over a pass shown large: its satellite, time and view.
+ * The label over a pass shown large: its satellite, day and time, and view.
  * @param {PluginImage} image
  * @param {string} view
+ * @param {number} [nowS]
  */
-export function shownLabel(image, view) {
+export function shownLabel(image, view, nowS = Date.now() / 1000) {
   const satellite = typeof image.fields.satellite === 'string' ? image.fields.satellite : image.label;
-  return `${satellite} · ${utcMinute(image.startedS)} UTC${view ? ` · ${viewWords(view)}` : ''}`;
+  return `${satellite} · ${passTime(image.startedS, nowS, true)} UTC${view ? ` · ${viewWords(view)}` : ''}`;
 }

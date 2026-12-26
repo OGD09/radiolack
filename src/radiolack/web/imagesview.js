@@ -572,7 +572,7 @@ export class ImagesView {
     const lined = Boolean(image && image.overlayBytes > 0);
     const lines = url && lined && model.borders ? model.viewUrls.get(OVERLAY_VIEW) ?? '' : '';
     const key = JSON.stringify(['passes', image && [image.number, image.saved, image.views], view, url, back,
-      image ? '' : viewerNote(doing, model.liveFields), lined && model.borders, lines]);
+      image ? shownLabel(image, view) : viewerNote(doing, model.liveFields), lined && model.borders, lines]);
     if (key === this.#keys.viewer) return;
     this.#keys.viewer = key;
     this.#painted = '';
