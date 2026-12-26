@@ -734,6 +734,18 @@ class DecoderTest(unittest.TestCase):
         [picture] = decoder.finish().pictures
         self.assertEqual((picture.label, picture.fields["satellite"], picture.fields["placed"]),
                          ("N9-9", "Meteor-M N9-9", True))
+        # Recorded from long before the pass, its satellite is sought where the signal shows, not at the middle.
+        decoder = meteor.MeteorDecoder(RATE_HZ, SETTINGS)
+        decoder._sky = context
+        spool = meteor.Spool(RATE_HZ, start_s - 1800)
+        self.addCleanup(spool.close)
+        quiet = modulator.noise_samples(RATE_HZ, 0, round(6 * RATE_HZ), 3).astype(np.complex64)
+        spool.write(quiet, start_s - 1794)
+        spool.write(samples, start_s + 6)       # the channel left for half an hour meanwhile
+        self.assertAlmostEqual(spool.time_of(round(6 * RATE_HZ)), start_s, delta=0.01)
+        with mock.patch.object(lrpt, "DETECT_S", 4.0):
+            decoder._identify(spool)
+        self.assertEqual(spool.satellite, "Meteor-M N9-9")
         # Half an hour later the satellite is down: nobody's pass.
         decoder = meteor.MeteorDecoder(RATE_HZ, SETTINGS)
         for block in blocks(samples, start_s + 1800, context, recorded=True):

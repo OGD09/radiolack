@@ -61,7 +61,8 @@ A pass that gives no image gives no picture, and saves nothing.
 Each pass is placed on the ground (pull request 5, ``swath``) from its
 lines' times and its satellite's orbital elements, those of the pass's
 start, or, for a recording, those of the listed satellite highest above
-the antenna at the recording's middle, its name then the pass's: the
+the antenna where the recording's signal shows the most, its name then
+the pass's: the
 image turned to stand north up for a pass going north, and the offline
 map's coastlines and borders drawn into its overlay (``Picture.overlay``),
 which the interface draws over every view while Borders is on, and
@@ -178,6 +179,7 @@ class Spool:
     count: int = 0
     silent: int = 0
     short: str | None = None
+    _jumps: list[tuple[int, float]] = field(default_factory=list, repr=False)   # where the time leapt: count, time
     _lost: float = 0.0      # the fraction of a sample that the silence written still owes, or has in excess
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
@@ -221,9 +223,21 @@ class Spool:
             except OSError as error:
                 self.short = f"a disk error ({error.strerror or error})"
                 return
+            if time_s is not None and abs(time_s - self._time_of(self.count + len(data))) > 1.0:
+                self._jumps.append((self.count, time_s - len(data) / self.rate_hz))
             self.count += len(data)
             self.silent += min(silence, len(data))
             self.ended_s = self.ended_s + len(data) / self.rate_hz if time_s is None else time_s
+
+    def _time_of(self, index: float) -> float:
+        since, time_s = next((jump for jump in reversed(self._jumps) if jump[0] <= index), (0, self.started_s))
+        return time_s + (index - since) / self.rate_hz
+
+    def time_of(self, index: float) -> float:
+        """When the sample ``index`` was received, whatever left the
+        channel before it."""
+        with self._lock:
+            return self._time_of(index)
 
     def samples(self) -> np.ndarray:
         """What was written, read back from the disk."""
@@ -752,17 +766,22 @@ class MeteorDecoder:
 
     def _identify(self, spool: Spool) -> None:
         """A recording's satellite, for its name and its image's place: the
-        listed one highest above the antenna at its middle, if any."""
+        listed one highest above the antenna where its signal shows the
+        most (``lrpt.strongest``), if any: at its middle, a recording begun
+        long before the pass would have none, or another."""
         sky = self._sky
         if spool.elements is not None or not isinstance(sky, Sky) or sky.observer is None:
             return
+        samples = spool.samples()
+        shown = lrpt.strongest(samples, spool.rate_hz)
+        shown_s = spool.time_of((shown + min(len(samples), shown + lrpt.DETECT_S * spool.rate_hz)) / 2)
         best: tuple[float, Any, Elements] | None = None
         for satellite in self._listed(sky):
             elements = sky.elements.get(satellite.number)
             if elements is None:
                 continue
             try:
-                look = self._tracker.propagator(elements).look(sky.observer, spool.middle_s)
+                look = self._tracker.propagator(elements).look(sky.observer, shown_s)
             except PredictionError:
                 continue
             if look.elevation_deg >= 0 and (best is None or look.elevation_deg > best[0]):
