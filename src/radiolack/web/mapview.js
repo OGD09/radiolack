@@ -34,7 +34,7 @@ import {
   airportShownAt, aircraftUnder, anchoredView, ancestorTile, decodeLines, decodePlaces, easeOut, fitView, flickSpeed,
   flickStep, gatheredZoom, isDoubleTap, labelsPlaced, meshStrides, meshWorld, metresPerPixel, pinchView, placeRankAt,
   project, recentringGlides, ringPoints, scaleBar, strided, tileZoom, tilesInView, trackCopies, triangleTransform,
-  unproject, viewBetween, widened, worldAt,
+  unproject, unrolled, viewBetween, widened, worldAt,
 } from './map.js';
 import { DEFAULT_RING_COLOUR, DEFAULT_UNITS, ringColour, ringDistances } from './units.js';
 import { colourOf, shapeOf } from './shapes.js';
@@ -1417,9 +1417,9 @@ export class MapView {
    * The image laid on the map: each cell of its mesh in view, two
    * triangles, its part of the image carried there by its own affine
    * transform, drawn on a layer of their own, then laid at once, a little
-   * transparent; a copy of it a world's width away where the map shows
-   * it, an image across the antimeridian; then the ground track along
-   * its middle column.
+   * transparent; each wherever the map shows it, a world's width away too,
+   * but the cell around a pole, which the map does not show; then the
+   * ground track along its middle column.
    * @param {CanvasRenderingContext2D} ctx
    * @param {RasterDrawn} drawn
    * @param {number} left  the view's left edge, in world coordinates
@@ -1434,9 +1434,8 @@ export class MapView {
     const { mesh } = raster;
     const columns = mesh.columns.length;
     const top = this.#view.y - height / 2 / scale;
-    const copies = [-1, 0, 1].filter((k) => world.box && world.box.right + k >= left && world.box.left + k <= right);
     const image = drawn.image;
-    if (image && copies.length) {
+    if (image) {
       const layer = this.#layer;
       if (layer.width !== ctx.canvas.width || layer.height !== ctx.canvas.height) {
         layer.width = ctx.canvas.width;
@@ -1454,20 +1453,20 @@ export class MapView {
       const useSmall = drawn.small !== null && across * ratio < raster.width * drawn.small.height / raster.height;
       const source = useSmall && drawn.small ? drawn.small : image;
       const k = source.height / raster.height;
-      for (const copy of copies) {
-        /** @param {number} n */
-        const sx = (n) => (world.x[n] + copy - left) * scale;
-        /** @param {number} n */
-        const sy = (n) => (world.y[n] - top) * scale;
-        for (let i = 0; i + 1 < rowsTaken.length; i++) {
-          const r0 = rowsTaken[i]; const r1 = rowsTaken[i + 1];
-          for (let j = 0; j + 1 < columnsTaken.length; j++) {
-            const c0 = columnsTaken[j]; const c1 = columnsTaken[j + 1];
-            const a = r0 * columns + c0; const b = r0 * columns + c1;
-            const c = r1 * columns + c0; const d = r1 * columns + c1;
-            for (const [p, q, t] of [[a, b, c], [b, d, c]]) {
-              const to = [sx(p), sy(p), sx(q), sy(q), sx(t), sy(t)];
-              if (to.some(Number.isNaN)) continue;
+      /** @param {number} n */
+      const sy = (n) => (world.y[n] - top) * scale;
+      for (let i = 0; i + 1 < rowsTaken.length; i++) {
+        const r0 = rowsTaken[i]; const r1 = rowsTaken[i + 1];
+        for (let j = 0; j + 1 < columnsTaken.length; j++) {
+          const c0 = columnsTaken[j]; const c1 = columnsTaken[j + 1];
+          const a = r0 * columns + c0; const b = r0 * columns + c1;
+          const c = r1 * columns + c0; const d = r1 * columns + c1;
+          for (const [p, q, t] of [[a, b, c], [b, d, c]]) {
+            const across3 = unrolled(world.x[p], world.x[q], world.x[t]);
+            if (!across3 || across3.some(Number.isNaN)) continue;
+            for (let copy = Math.ceil(left - Math.max(...across3)); copy <= right - Math.min(...across3); copy++) {
+              const [x0, x1, x2] = across3.map((wx) => (wx + copy - left) * scale);
+              const to = [x0, sy(p), x1, sy(q), x2, sy(t)];
               const minX = Math.min(to[0], to[2], to[4]); const maxX = Math.max(to[0], to[2], to[4]);
               const minY = Math.min(to[1], to[3], to[5]); const maxY = Math.max(to[1], to[3], to[5]);
               if (maxX < 0 || minX > width || maxY < 0 || minY > height) continue;
@@ -1502,22 +1501,19 @@ export class MapView {
       ctx.drawImage(layer, 0, 0);
       ctx.restore();
     }
-    // The ground track, along the middle column.
-    const middle = Math.floor(columns / 2);
+    // The ground track, along the middle column, each point the shorter way from the one before (meshWorld).
+    const track = world.track.filter((n) => !Number.isNaN(world.x[n]));
+    const xs = track.map((n) => world.x[n]);
     ctx.save();
     ctx.strokeStyle = COLOURS.rasterTrack;
     ctx.lineWidth = 1.5;
     ctx.setLineDash([6, 5]);
-    for (const copy of copies) {
+    for (let copy = Math.ceil(left - Math.max(...xs)); copy <= right - Math.min(...xs); copy++) {
       ctx.beginPath();
-      let started = false;
-      for (let row = 0; row < mesh.rows.length; row++) {
-        const n = row * columns + middle;
-        if (Number.isNaN(world.x[n])) continue;
+      track.forEach((n, index) => {
         const px = (world.x[n] + copy - left) * scale; const py = (world.y[n] - top) * scale;
-        if (started) ctx.lineTo(px, py); else ctx.moveTo(px, py);
-        started = true;
-      }
+        if (index) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+      });
       ctx.stroke();
     }
     ctx.restore();
