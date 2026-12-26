@@ -107,7 +107,7 @@ class FftFilter:
         self._bin_shift = 0
         self._fine_hz = 0.0     # what the whole-bin shift leaves, removed after the inverse FFT
         self._fine_phase = 0.0  # cycles
-        self._turned = 0.0      # cycles that go on from the segments of another size, once they changed
+        self._turned = 0.0      # cycles that go on from the shift and the segments before the latest change
         self._start = 0         # input index of the buffer's first sample
         self._buffer = np.zeros(0, np.complex64)
         self._overlap = 0
@@ -153,7 +153,7 @@ class FftFilter:
         self._outputs = size * self.up // self.down
         self._response = np.fft.fft(self._taps, size)
         self._plan()
-        self._turned = 0.0
+        self._fine_phase = self._turned = 0.0
         if self._reached:
             self._turned = (reached - self._cycles()) % 1.0
 
@@ -167,15 +167,22 @@ class FftFilter:
         output sample: the fine part, removed after the taps, by their delay
         too."""
         whole = self._bin_shift * self._reached % self._size / self._size
-        fine = self._fine_phase + self._fine_hz * self._delay / self.rate_hz if self._fine_hz else 0.0
-        return whole + fine + self._turned
+        return whole + self._fine_phase + self._fine_hz * self._delay / self.rate_hz + self._turned
 
     def set_shift(self, shift_hz: float) -> None:
-        """Bring ``shift_hz`` down to 0 Hz from now on."""
+        """Bring ``shift_hz`` down to 0 Hz from now on. A running filter's
+        output goes on in phase, whatever its frequency."""
         shift_hz = float(shift_hz)
-        if shift_hz != self._shift_hz:
-            self._shift_hz = shift_hz
-            self._plan()
+        if shift_hz == self._shift_hz:
+            return
+        self._shift_hz = shift_hz
+        before = self._bin_shift
+        self._plan()
+        if self._reached:
+            # The whole-bin part counts from the first sample, before the taps, the fine part from here, after them.
+            whole = (before - self._bin_shift) * (self._reached - self._delay) / self._size
+            self._turned = (self._turned + self._fine_phase + whole) % 1.0
+            self._fine_phase = 0.0
 
     def _plan(self) -> None:
         """Which input bins make the output bins, and with what gain."""
@@ -327,7 +334,8 @@ class FftFilter:
         # The whole-bin shift counts from each segment's first sample: carry its phase on.
         numbers = range(len(filtered)) if rows is None else rows.tolist()
         turns = [(self._bin_shift * (self._start + row * hop)) % n for row in numbers]
-        filtered *= np.exp(-2j * np.pi * np.array(turns) / n)[:, np.newaxis]
+        turn = np.exp(-2j * np.pi * np.array(turns) / n) * np.exp(-2j * np.pi * self._turned)
+        filtered *= turn[:, np.newaxis]
         first = overlap * self.up // q                  # outputs before it are wrapped around
         per_hop = hop * self.up // q
         if rows is None:
@@ -343,8 +351,6 @@ class FftFilter:
             cycles = self._fine_phase + np.arange(len(output)) * (self._fine_hz / self.output_rate_hz)
             output *= np.exp(-2j * np.pi * cycles)
             self._fine_phase = (self._fine_phase + len(output) * self._fine_hz / self.output_rate_hz) % 1.0
-        if self._turned:
-            output *= np.exp(-2j * np.pi * self._turned)
         self._start += usable
         return output.astype(np.complex64)
 

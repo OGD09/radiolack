@@ -274,6 +274,27 @@ class FftFilterTest(unittest.TestCase):
         for output in settled[1:]:
             np.testing.assert_allclose(output, settled[0][-1], atol=1e-4)
 
+    def test_a_shift_that_moves_keeps_the_output_s_phase(self):
+        # A carrier followed from bin to bin, onto a bin's very middle too, turns by what is left of it alone.
+        rate, start_hz = 2.4e6, 123_400.0
+        filter_ = FftFilter(lowpass(6e3, 4e3, rate), rate, up=1, down=50)
+        bin_hz = rate / filter_._size
+        moves = np.concatenate((np.arange(60) * 37.0, np.arange(60, 0, -1) * 53.0,
+                                (round(start_hz / bin_hz) + np.arange(4)) * bin_hz - start_hz))
+        count = 20_000
+        shifts = np.repeat(start_hz + moves, count)
+        carrier = np.exp(2j * np.pi * np.cumsum(shifts / rate)).astype(np.complex64)
+        filter_.set_shift(start_hz + moves[0])
+        bins, output = set(), []
+        for move, part in zip(moves, np.split(carrier, len(moves))):
+            filter_.set_shift(start_hz + move)
+            bins.add(filter_._bin_shift)
+            output.append(filter_.process(part))
+        self.assertGreater(len(bins), 5)
+        turned = np.angle(np.concatenate(output)[1:] * np.conj(np.concatenate(output)[:-1])) / (2 * np.pi)
+        # The carrier's move reaches the output a filter's delay after the shift's: 3,200 Hz at most until then.
+        self.assertLess(np.abs(turned[1000:]).max(), 3_300 / filter_.output_rate_hz)
+
     def test_refuses_raising_the_rate_and_empty_filters(self):
         with self.assertRaises(ValueError):
             FftFilter(np.ones(3), 1.0, up=2, down=1)
