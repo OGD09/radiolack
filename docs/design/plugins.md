@@ -6490,7 +6490,8 @@ Pull request 4b, its tab, layout A, `web/meteortab.js` and SSTV's
   composite, as the mock-ups did. The other views' PNG files are asked
   for (the `plugin` message's `view`) as one shows, and let go once
   another pass shows: the gallery holds the composites alone.
-- **The info line**: a pass's satellite, time, highest elevation, rate,
+- **The info line**: a pass's satellite, time, with its day and year when
+  it is not today's, highest elevation, rate,
   channels, lines and the share lost, and Saved; while it records, the
   lock, the line's level, the elevation, the time recorded and "decoded
   after the set", or why it stopped short; while it reads a recording,
@@ -6499,7 +6500,8 @@ Pull request 4b, its tab, layout A, `web/meteortab.js` and SSTV's
 - **Passes | Journal** at the foot, the gallery led by the pass being
   recorded, read or decoded, a press on it bringing it back, with the
   decoding's progress, or by the next pass, only said; each pass with
-  its time, satellite in short, highest elevation, incomplete and Saved.
+  its time, its day when it is not today's, without the year, which would
+  not fit, satellite in short, highest elevation, incomplete and Saved.
   The whole window and the iPhone as SSTV's tab, without the tuning
   indicator.
 - **Not yet**: the line that points to the satellites' tab, pull
@@ -6547,8 +6549,12 @@ Pull request 5, the geometry, `plugins/swath.py`:
   the setting until pressed, the lines a pixel of the screen wide at
   least over the image, in the screens' amber.
 - **A recording**: its run takes the radio's sky (the host), and its
-  satellite is the listed LRPT satellite highest above the antenna at
-  its middle, as the recording names none.
+  satellite is the listed LRPT satellite highest above the antenna where
+  its signal shows the most, as the recording names none: a recording
+  started long before the pass, or stopped long after it, has its middle
+  outside it. Orbital elements beyond 7 days from the pass
+  (`elements.STALE_S`) place it roughly, and beyond 21 (`TOO_OLD_S`) not
+  at all, as SGP4's error grows with the days.
 - **The tests**: `tests/test_swath.py`, the times, the scan against a
   sphere's formula, the pixels and back, roll, a south pass, the mask
   and the lines' file; `tests/test_meteor.py`, a pass placed north up
@@ -6711,6 +6717,9 @@ Pull request 7b, the scheduler's interface, as the mock-ups of
   "Received automatically", each satellite's Receiver, minimum
   elevation, downlink, among its LRPT ones for one that sends images,
   and without images Record the audio, each change sent at once.
+- **On a phone** (2026-12-26): each satellite takes two rows of the
+  table, its downlink and Follow on the second, nothing cut off at
+  360 px.
 - **The status line** (`main.js`): the minute's notice of a pass that
   takes the receiver shown, with Skip, "and stops the range scan" while
   one runs, counted down each second; during the pass, "reserved for
