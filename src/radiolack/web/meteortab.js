@@ -142,13 +142,16 @@ export function activity(fields) {
 const percent = (share) => `${Math.floor(100 * share)}%`;
 
 /**
- * The next pass that the plugin names, in words, or null.
+ * The next pass that the plugin names, in words, or null, one whose rise
+ * has gone by included: its engine names another at its next look.
  * @param {Record<string, unknown>} fields
+ * @param {number} [nowS]
  */
-export function nextPass(fields) {
+export function nextPass(fields, nowS = Date.now() / 1000) {
   const next = /** @type {Record<string, unknown> | null} */ (fields.next && typeof fields.next === 'object'
     ? fields.next : null);
-  if (!next || typeof next.satellite !== 'string' || !finite(next.rise_s)) return null;
+  if (!next || typeof next.satellite !== 'string' || !finite(next.rise_s)
+    || /** @type {number} */ (next.rise_s) <= nowS) return null;
   return { satellite: next.satellite, time: utcMinute(/** @type {number} */ (next.rise_s)) };
 }
 

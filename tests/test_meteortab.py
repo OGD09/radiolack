@@ -26,7 +26,7 @@ const t = await import(process.argv[1]);
 const v = await import(process.argv[2]);
 const p = await import(process.argv[3]);
 const STARTED = STARTED_S, RISE = RISE_S;
-Date.now = () => 1000 * (STARTED + 7200);     // two hours after the passes' start, the same day
+Date.now = () => 1000 * (STARTED + 3600);     // an hour after the passes' start, the same day
 const pass = (number, fields = {}, more = {}) => ({ number, startedS: STARTED + 60 * number, label: 'N2-4', width: 1568,
   height: 1200, fields: { satellite: 'Meteor-M N2-4', mode: '72k', channels: [1, 2, 3], lines: 1200, lines_lost: 0,
     complete: true, elevation_deg: 61.4, ...fields }, bytes: 1000, saved: false,
@@ -71,6 +71,7 @@ console.log(JSON.stringify({
   stopped: [t.TOO_LONG, t.activityInfo(doing({ ...reading, short: t.TOO_LONG }), {}),
     t.activityInfo(doing({ ...reading, short: 'the disk is full' }), {}),
     t.passInfo(pass(1, { short: t.TOO_LONG }), null), t.passInfo(pass(1, { short: 'the disk is full' }), null)],
+  next: [t.nextPass(waiting, RISE - 1), t.nextPass(waiting, RISE), t.activityInfo(null, { next: { satellite: 'N', rise_s: 5 } })],
   later: [t.passInfo(pass(1), null, STARTED + 86400)[1].text, t.passCaption(pass(1), STARTED + 20 * 86400).time,
     t.shownLabel(pass(1), 'colour', STARTED + 20 * 86400)],
   names: ['colour', 'ch1', ''].map((view) => v.imageName('meteor', pass(0), view)),
@@ -183,6 +184,10 @@ class MeteorTabTest(unittest.TestCase):
             {"time": "09:13", "label": "N2-4", "max": "", "incomplete": True, "saved": True}])
         self.assertEqual(self.found["shownLabels"], ["Meteor-M N2-4 · 09:13 UTC · Channel 2",
                                                      "Meteor-M N2-4 · 09:13 UTC · Colour", "Meteor-M N2-4 · 09:13 UTC"])
+
+    def test_a_next_pass_gone_by_is_no_longer_named(self):
+        self.assertEqual(self.found["next"], [{"satellite": "Meteor-M N2-4", "time": "11:12"}, None,
+                                              [{"text": "Waiting for a pass", "strong": True}]])
 
     def test_a_pass_of_another_day_says_which(self):
         # The same day, the time alone, whichever the hour; else the day, and the year where there is room for it.
