@@ -799,6 +799,7 @@ export class PluginsPane {
     const map = passes ? this.#passMap(entry, chosen, images, live?.fields ?? {}) : null;
     view.update({ pluginId: entry.id, images, live: live?.image ?? null, liveFields: live?.fields ?? {}, chosen,
       urls: this.#pngs.get(entry.id) ?? new Map(), problem: this.#pluginState(entry.id)?.imageProblem ?? null,
+      problemNumber: this.#pluginState(entry.id)?.imageProblemNumber ?? null,
       foot: this.#imagesFoot, journal: this.#imagesJournal.element, passes, view: viewChosen, borders,
       map: map ? map.element : null, full: this.#full && !ONE_VIEW.matches, shows: this.#passShows,
       viewUrls: new Map([...this.#viewPngs.get(entry.id) ?? []].map(([key, url]) => [key.split(':')[1], url])) });

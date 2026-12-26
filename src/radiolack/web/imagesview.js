@@ -166,11 +166,10 @@ function foundText(found) {
  * that ended, its mode, size, time, frequency, FSK ID and whether it was
  * cut short; for both, the silent audio during the image, which NFM's
  * squelch cuts, and the audio lost; while none comes, what the plugin
- * waits for and its Mode; and why the latest image was not saved, if it
- * was not.
+ * waits for and its Mode; and why it was not saved, if it was not.
  * @param {Shown} shown
  * @param {Record<string, unknown>} liveFields  what the plugin shows, its Mode imposed among them
- * @param {string | null} problem  why the latest image was not saved
+ * @param {string | null} problem  why it was not saved
  * @returns {InfoPart[]}
  */
 export function infoParts(shown, liveFields, problem) {
@@ -211,6 +210,16 @@ export function infoParts(shown, liveFields, problem) {
   }
   if (problem) parts.push({ text: `Not saved: ${problem}`, warn: true });
   return parts;
+}
+
+/**
+ * Why the image shown was not saved, if it was not: said of that image
+ * alone, or whatever shows by an engine that does not tell which.
+ * @param {{problem: string | null, problemNumber: number | null}} model
+ * @param {{number: number} | null} image  the image shown, or null
+ */
+export function problemOf(model, image) {
+  return model.problemNumber === null || image?.number === model.problemNumber ? model.problem : null;
 }
 
 /**
@@ -315,7 +324,8 @@ export function toAsk(images, held, asked) {
  * @property {Record<string, unknown>} liveFields
  * @property {number | null} chosen
  * @property {Map<number, string>} urls  the images' PNG files held, as object URLs
- * @property {string | null} problem
+ * @property {string | null} problem  why an image was not saved
+ * @property {number | null} problemNumber  that image's number, null from an older engine
  * @property {'gallery' | 'journal'} foot
  * @property {HTMLElement} journal
  * @property {boolean} passes  Meteor-M's tab: its images are passes
@@ -509,8 +519,9 @@ export class ImagesView {
       const shown = shownPass(model.chosen, doing, model.images);
       this.#drawPassViewer(model, shown, doing);
       const image = shown.kind === 'none' ? null : shown.image;
-      const parts = image ? passInfo(image, model.problem) : activityInfo(doing, model.liveFields);
-      if (!image && model.problem) parts.push({ text: `Not saved: ${model.problem}`, warn: true });
+      const problem = problemOf(model, image);
+      const parts = image ? passInfo(image, problem) : activityInfo(doing, model.liveFields);
+      if (!image && problem) parts.push({ text: `Not saved: ${problem}`, warn: true });
       this.#drawParts(parts);
       if (!this.#tune.hidden) this.#tune.hidden = true;
       this.#placeMap(model.map, model.full, model.shows);
@@ -786,7 +797,8 @@ export class ImagesView {
    * @param {Shown} shown
    */
   #drawInfo(model, shown) {
-    this.#drawParts(infoParts(shown, model.liveFields, model.problem));
+    const image = shown.kind === 'chosen' || shown.kind === 'latest' ? shown.image : null;
+    this.#drawParts(infoParts(shown, model.liveFields, problemOf(model, image)));
   }
 
   /** @param {InfoPart[]} parts */

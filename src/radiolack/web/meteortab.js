@@ -198,7 +198,7 @@ export function activityInfo(doing, fields) {
  * satellite, its day and time and highest elevation, the rate, the channels, the
  * lines and those lost, and why it was not saved.
  * @param {PluginImage} image
- * @param {string | null} problem  why the latest image was not saved
+ * @param {string | null} problem  why it was not saved
  * @param {number} [nowS]
  * @returns {InfoPart[]}
  */

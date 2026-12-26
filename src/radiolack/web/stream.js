@@ -294,6 +294,7 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @property {OutputState[]} outputs
  * @property {number} refused
  * @property {string | null} imageProblem  why its latest image was not saved, for a plugin that gives images
+ * @property {number | null} imageProblemNumber  that image's number; null from an engine that does not tell it
  * @property {DecodedRecording | null} recording  the I/Q recording it decodes, null for its radio's samples and from
  *   an engine older than the field
  * @property {SavedJournal | null} channelIq  its channel's recording, its data file, start and size, if any,
@@ -2035,6 +2036,8 @@ export function decodePluginsState(message) {
       outputs: decodeOutputs(p.outputs),
       refused: Number.isInteger(p.refused) && p.refused >= 0 ? p.refused : 0,
       imageProblem: typeof p.image_problem === 'string' && p.image_problem ? p.image_problem : null,
+      imageProblemNumber: Number.isSafeInteger(p.image_problem_number)
+        ? /** @type {number} */ (p.image_problem_number) : null,
       recording: decodeDecodedRecording(p.recording), channelIq: decodeSavedJournal(p.channel_iq),
       channelIqStopped: decodeJournalStop(p.channel_iq_stopped), hop: decodeHop(p.hop),
       reservation: decodeReservation(p.reservation) });

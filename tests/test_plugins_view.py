@@ -132,6 +132,9 @@ console.log(JSON.stringify({
     .map((images) => images && images[0].overlayBytes),
   problems: [state({ image_problem: 'the disk is full' }), state({ image_problem: '' }), state({ image_problem: 3 }),
     state({})].map((message) => s.decodePluginsState(message)?.plugins[0].imageProblem),
+  problemNumbers: [state({ image_problem: 'x', image_problem_number: 7 }), state({ image_problem: 'x' }),
+    state({ image_problem: 'x', image_problem_number: 'x' })]
+    .map((message) => s.decodePluginsState(message)?.plugins[0].imageProblemNumber),
   decoded: [state({ recording: { name: 'r.sigmf-data', seconds: 720.5, read: 0.25, ended: false } }),
     state({ recording: { name: 'r.sigmf-data', seconds: 720.5, read: 1.5, ended: true } }),
     state({ recording: { name: '', seconds: 1, read: 0, ended: false } }), state({ recording: 'r' }), state({})]
@@ -778,7 +781,7 @@ class PluginsViewTest(unittest.TestCase):
                                                          "fromPlan": [],
                                                          "journal": None,
                                                          "journalStopped": None, "outputs": [],
-                                                         "refused": 0, "imageProblem": None,
+                                                         "refused": 0, "imageProblem": None, "imageProblemNumber": None,
                                                          "recording": None, "channelIq": None,
                                                          "channelIqStopped": None, "hop": None, "reservation": None}],
                                             "holder": None})
@@ -814,6 +817,7 @@ class PluginsViewTest(unittest.TestCase):
         self.assertEqual(out["overlays"], [480, 0, None, None, None, 480])
         # Why its latest image was not saved; none from an empty or malformed field, or an older engine.
         self.assertEqual(out["problems"], ["the disk is full", None, None, None])
+        self.assertEqual(out["problemNumbers"], [7, None, None])
         # The recording it decodes and its channel's recording; none from a malformed field or an older engine.
         self.assertEqual(out["decoded"], [{"name": "r.sigmf-data", "seconds": 720.5, "read": 0.25, "ended": False},
                                           None, None, None, None])

@@ -1569,6 +1569,9 @@ class ImageTest(RecordingCase):
         self.assertEqual(plugin_entry(radio.plugins_state(), "probe_imaging")["image_problem"],
                          "the simulated band is not recorded")
         self.assertIn("an image of probe_imaging was not saved", logs.output[0])
+        # Each image that ends meanwhile is the one not saved, told once in the output.
+        first = plugin_entry(radio.plugins_state(), "probe_imaging")["image_problem_number"]
+        await eventually(lambda: plugin_entry(radio.plugins_state(), "probe_imaging")["image_problem_number"] > first)
         with self.assertRaisesRegex(ValueError, "^the simulated band is not recorded$"):
             radio.configure_plugin({"id": "probe_imaging", "save": 1}, follower)
         self.assertFalse(self.folder.exists())
@@ -1584,13 +1587,15 @@ class ImageTest(RecordingCase):
             error = await self.message_of(client, "error")
         self.assertEqual(error, {"type": "error", "command": "plugin",
                                  "message": "not saved: less than 2 GiB would stay free on its disk"})
-        self.assertEqual(plugin_entry(radio.plugins_state(), "probe_imaging")["image_problem"],
-                         "less than 2 GiB would stay free on its disk")
+        entry = plugin_entry(radio.plugins_state(), "probe_imaging")
+        self.assertEqual((entry["image_problem"], entry["image_problem_number"]),
+                         ("less than 2 GiB would stay free on its disk", 1))
         self.assertNotIn(".png", "".join(logs.output))
         self.assertEqual(list(self.folder.glob("*.png")), [])
         # Saved once the disk has room: the problem goes.
         radio.configure_plugin({"id": "probe_imaging", "save": 1}, client)
         await eventually(lambda: plugin_entry(radio.plugins_state(), "probe_imaging")["image_problem"] is None)
+        self.assertNotIn("image_problem_number", plugin_entry(radio.plugins_state(), "probe_imaging"))
         self.assertEqual(len(list(self.folder.glob("*.png"))), 1)
 
 
