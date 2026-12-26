@@ -4209,8 +4209,9 @@ little; a second measure on an idle computer.
   without the common head, each line a frame's object alone, in a
   `.jsonl` file (`2026-12-14_14-30-00Z_ism.jsonl`), listed, downloaded
   and deleted as the other journals, as text; the object
-  (`ism.json_line`): `time`, the frame's, from its block's time and its
-  place among the chain's samples, `model`, `id`, as a text, the
+  (`ism.json_line`): `time`, the frame's, from its block's time, its last
+  sample's, and how far before it the frame lies (a block late, 33 ms, or
+  100 ms from a recording, until 2026-12-26), `model`, `id`, as a text, the
   protocols' own, and `channel` where it has one, then the protocol's
   fields as it read them, rtl_433's names where it has them, Radiolack's
   for the others, the meters' values among them, then `freq` in MHz and
@@ -4963,8 +4964,10 @@ static data, each carrier up to 1 kHz and each clock up to 50 ppm off.
   the sentences of one frame, the fill bits on the last, and NMEA
   4.10's tag block of its time, from the standards' layout. Every frame
   that passes its checks has its sentences, an addressed message's
-  included, as received. The saved journal (`.nmea`) leads each with its
-  tag block, without the common head, the core's `NMEA` format beside
+  included, as received. A frame's time is its first data bit's, counted
+  back from its block's last sample, whose time the block carries (a
+  block late, 33 ms, or 100 ms from a recording, until 2026-12-26). The
+  saved journal (`.nmea`) leads each with its tag block, without the common head, the core's `NMEA` format beside
   `JSON_LINES`, `recordings` naming a journal by its format's suffix;
   the NMEA output gives the bare sentences, ended by CR LF, on port
   10110; the JSON output, a line per message that reads, its `time`,
