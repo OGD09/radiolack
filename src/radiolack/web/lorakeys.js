@@ -244,7 +244,7 @@ export class KeysPart {
   /** The settings close: what was typed is forgotten, which the part says next if Save had no answer. */
   close() {
     this.#removing = null;
-    const forgotten = this.#form ? this.#form.unanswered : this.#status.textContent === FORGOTTEN;
+    const forgotten = [UNANSWERED, FORGOTTEN].includes(this.#status.textContent ?? '');
     this.#closeForm(false);
     if (forgotten) this.#say(FORGOTTEN);
   }

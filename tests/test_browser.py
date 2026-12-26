@@ -5621,9 +5621,10 @@ class BrowserTest(unittest.TestCase):
                 cut.append(False)
                 save.click()
                 expect(said).to_contain_text("No answer")
+                expect(page.locator("#status")).to_contain_text("1.024 MS/s", timeout=20_000)
+                page.wait_for_timeout(500)      # the keys' names came again too
                 page.get_by_role("button", name="LoRa's settings").click()
                 expect(page.locator("#pane-settings")).to_be_hidden()
-                expect(page.locator("#status")).to_contain_text("1.024 MS/s", timeout=20_000)
                 page.get_by_role("button", name="LoRa's settings").click()
                 expect(said).to_have_text("The connection was lost before the latest key was answered: type it again.")
                 keys.get_by_role("button", name="Replace Boats").click()
@@ -5634,6 +5635,87 @@ class BrowserTest(unittest.TestCase):
                 self.assertEqual(errors, [])
                 context.close()
             server.stop()       # before the next browser's, as above
+
+    @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
+    def test_a_decoder_or_a_receiver_gone_while_away_takes_its_settings_and_the_key_typed(self):
+        # The settings stay open over a connection lost, but not those of a decoder stopped meanwhile, nor of a
+        # receiver removed meanwhile, nor of another receiver than the one shown: they close, the key typed forgotten.
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program and the radio's process import from
+        typed = base64.b64encode(bytes(range(0x41, 0x51))).decode()
+        cases = ("decoder stopped", "receiver removed", "receiver not the first")
+        for browser, case in itertools.product(BROWSERS, cases):
+            source = RtlSdrSource("lora-mesh", program=FAKE_RTL_TCP, centre_hz=434_100_000, sample_rate_hz=1_024_000)
+            alone = case == "decoder stopped"
+            server = LocalServer(source=source) if alone else LocalServer(more_sources=[source])
+            server.start()
+            self.addCleanup(server.stop)
+            away = threading.Event()
+
+            def route(socket, away=away) -> None:
+                if away.is_set():
+                    socket.close(code=1012)
+                    return
+                engine = socket.connect_to_server()
+
+                def sent(message) -> None:
+                    if isinstance(message, str) and '"lora_keys"' in message:
+                        away.set()
+                        socket.close(code=1012)
+                    else:
+                        engine.send(message)
+
+                socket.on_message(sent)
+
+            with self.subTest(browser=browser, case=case):
+                context = self.browsers[browser].new_context()
+                self.addCleanup(context.close)
+                errors: list[str] = []
+                page = self.watched_page(context, browser, errors)
+                page.route_web_socket(re.compile(r"/stream$"), route)
+                page.goto(server.url)
+                if not alone:
+                    self.open_menu(page, "receiver")
+                    page.locator('#radio-cards button[aria-label^="Show receiver"]').click()
+                    expect(page.locator("#radio-chip")).to_contain_text("RTL-SDR")
+                page.keyboard.press("Escape")       # the Receivers menu
+                page.locator("#plugin-chips .plugin-suggest", has_text="Decode LoRa").click()
+                page.get_by_role("button", name="LoRa's settings").click()
+                panel = page.locator("#pane-settings")
+                keys = panel.locator("fieldset.lora-keys")
+                keys.get_by_role("button", name="Add a key\u2026").click()
+                keys.get_by_label("Channel name").fill("Boats")
+                field = keys.get_by_label("Key", exact=True)
+                field.fill(typed)
+                held = field.element_handle()
+                keys.get_by_role("button", name="Save").click()
+                expect(keys.get_by_role("status")).to_have_text("No answer: the connection was lost. Press Save again.")
+                self.assertEqual(held.evaluate("node => node.value"), typed)
+                engine, loop = server._engine, server._loop
+                assert engine is not None and loop is not None
+                if alone:
+                    loop.call_soon_threadsafe(engine.radios[0].configure_plugin, {"id": "lora", "run": False})
+                elif case == "receiver removed":
+                    loop.call_soon_threadsafe(engine.remove_radio, engine.radios[1])
+                away.clear()
+                if case == "receiver not the first":        # the connection begins on the first one, then shows it again
+                    expect(page.locator("#status")).to_contain_text("1.024 MS/s", timeout=20_000)
+                    page.locator("#plugin-chips .plugin-chip", has_text="LoRa").wait_for()
+                else:
+                    expect(panel).to_be_hidden(timeout=20_000)
+                    expect(page.locator("#plugin-chips .plugin-chip")).to_have_count(0)
+                    expect(page.locator("#status")).to_contain_text("MS/s", timeout=20_000)
+                    expect(panel).to_be_hidden()
+                self.assertEqual(held.evaluate("node => node.value"), "")
+                self.assertNotIn(typed, page.content())
+                self.assertEqual(engine.lora_keys_state()["keys"], [])
+                if case == "receiver not the first":
+                    if panel.is_hidden():
+                        page.get_by_role("button", name="LoRa's settings").click()
+                    expect(keys.get_by_role("status")).to_have_text(
+                        "The connection was lost before the latest key was answered: type it again.")
+                self.assertEqual(errors, [])
+                context.close()
+            server.stop()       # before the next one's: three at once on one computer lose frames
 
     @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
     def test_a_lorawan_device_reads_once_its_session_keys_are_typed(self):

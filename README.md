@@ -3301,7 +3301,8 @@ frames' counter, which only goes up, went down: someone sent an old frame
 again, or the device started again. Once saved, a key is never shown again:
 its name alone stays, to replace or remove it. If the connection is lost
 before Radiolack answers **Save**, the form stays open and asks you to press
-it again. Keys are typed on the
+it again. In an ordinary browser, its password manager may offer to keep the
+key: decline it. Radiolack's own window has none. Keys are typed on the
 computer that runs Radiolack alone, 50 at most;
 paired devices see their names, and what they decrypt. They stay in a
 file that only you can read ([Settings and bookmarks](#settings-and-bookmarks)), as they are: whoever

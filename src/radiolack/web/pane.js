@@ -624,6 +624,7 @@ export class PluginsPane {
       // Its plugins' state comes after this message, once its process can send it: until then, nothing runs
       // on it that the pane would show, rather than the former receiver's plugins as its own.
       this.#state = null;
+      this.#reopening = false;      // nor the former receiver's settings
     }
     this.#radios = radios;
     this.#satSettings.auto.setRadios(radios.radios, this.#host.radioLabel);
