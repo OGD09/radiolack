@@ -6761,7 +6761,9 @@ receiver never came, beyond what a message from its process may hold.
 - **The sound first**: TCP alone would fill the link's queue with the
   image, the sound waiting behind it. What is on its way to a device of
   an image, sent and not acknowledged, stays within what its link carries
-  in 60 ms, measured as it goes, 16 KiB at least (`_Pace`).
+  in its round trip and 20 ms, both measured as it goes, 8 KiB at least
+  (`_Pace`, from Linux's sockets): the sound waits 20 ms behind it, and a
+  link with a long round trip carries it as fast.
 - **A thumbnail** (`THUMBNAIL_VIEW`), the first view averaged to 384
   pixels on its longest side, made in the plugin's thread and counted in
   the 256 MiB: three device pixels for each of the gallery's on a phone.
@@ -6771,7 +6773,20 @@ receiver never came, beyond what a message from its process may hold.
 - **The stream still gives whole images**, to an interface that asks for
   them so; one beyond a process's bound is now answered by an error.
 
-MEASURED
+Measured on roamer, a device's link held to a rate by Linux's `tc`,
+four 12-minute passes in the tab, the sound through a model of the
+player, which holds 150 ms:
+
+| Link | Receiver | Before | Now |
+| --- | --- | --- | --- |
+| 0.5 MB/s | first | no sound nor spectrum for the 120 s measured, first image after 46 s | thumbnails in 0.8 s, the image in 45 s, the reserve 48 ms at least, 59 without images |
+| 0.5 MB/s | second | no image, the sound cut once | the same times, 35 ms, 57 without images |
+| 1 MB/s | first | no sound nor spectrum for 120 s, first image after 24 s | thumbnails in 0.4 s, the image in 22 s, 20 ms |
+| 1 MB/s | second | no image, the sound cut once | the same times, 50 ms |
+
+No frame of the sound was lost now, and the player never ran dry. The
+same with a round trip of 50 ms more at 0.5 MB/s: the image in 47 s, 56 ms.
+A real phone on Wi-Fi was not measured.
 
 The interface takes the files this way in a pull request of its own.
 

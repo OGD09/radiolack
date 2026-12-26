@@ -116,9 +116,11 @@ _DOWNLOAD_TYPES = {".wav": "audio/wav", ".txt": "text/plain; charset=utf-8", ".j
                    ".nmea": "text/plain; charset=utf-8", ".png": "image/png"}     # SigMF's files: bytes
 _IMAGE_PART = 32 * 1024         # a plugin's image goes out in parts this large, each asked from its radio in turn
 _IMAGE_REMOTE_PART = 8 * 1024   # to a device, whose sound goes out between them
-_IMAGE_AHEAD_S = 0.06           # on its way to a device, what its link carries in this long: the player holds 0.15 s
-_IMAGE_AHEAD_LEAST = 16 * 1024  # but no fewer bytes than this
+_IMAGE_QUEUE_S = 0.02           # how long what is on its way to a device waits in its link's queue: its player holds 0.15 s
+_IMAGE_AHEAD_LEAST = 8 * 1024   # bytes on their way at least
 _IMAGE_AHEAD_MOST = 1024 * 1024
+_TCP_MIN_RTT = 148              # where Linux's tcp_info holds the shortest round trip, tcpi_min_rtt
+_ROUND_TRIP_MOST_S = 1.0        # a longer one, or 2^32 - 1 before any, counts as this
 _IMAGE_MEASURE_S = 0.1          # what the link carries is measured over this long at least
 _IMAGE_LOOK_S = 0.004           # and what it acknowledged looked at this often
 _IMAGE_STALL_S = 20.0           # a part that a client does not take within this long ends its download
@@ -1051,10 +1053,11 @@ def _limit_unsent(transport: asyncio.BaseTransport | None) -> None:
 
 class _Pace:
     """Keeps what is on its way to a device of an image, sent and not
-    acknowledged, to what the link carries in _IMAGE_AHEAD_S, measured as
-    it goes: left to TCP alone, the image fills the link's queue, where
-    the device's sound then waits. On Linux, whose sockets tell what is
-    not acknowledged; elsewhere, the image goes at TCP's own pace."""
+    acknowledged, to what the link carries in its own round trip, the
+    shortest seen, and _IMAGE_QUEUE_S, measured as it goes: left to TCP
+    alone, the image fills the link's queue, where the device's sound then
+    waits. On Linux, whose sockets tell both; elsewhere, the image goes at
+    TCP's own pace."""
 
     def __init__(self, transport: asyncio.BaseTransport | None) -> None:
         _limit_unsent(transport)
@@ -1074,8 +1077,18 @@ class _Pace:
         now, (then, before) = time.monotonic(), self._measured
         if now - then >= _IMAGE_MEASURE_S:
             self._measured = now, acknowledged
-            carried = (acknowledged - before) / (now - then) * _IMAGE_AHEAD_S
+            carried = (acknowledged - before) / (now - then) * (self._round_trip_s() + _IMAGE_QUEUE_S)
             self._bound = min(max(carried, _IMAGE_AHEAD_LEAST), _IMAGE_AHEAD_MOST)
+
+    def _round_trip_s(self) -> float:
+        """The link's shortest round trip: Linux's tcp_info gives it, in
+        microseconds, after its first 148 bytes."""
+        try:
+            info = self._socket.getsockopt(socket.IPPROTO_TCP, socket.TCP_INFO, _TCP_MIN_RTT + 4)
+            [shortest] = struct.unpack_from("I", info, _TCP_MIN_RTT)
+        except (OSError, struct.error):     # it closed, or an old kernel gives less
+            return 0.0
+        return min(shortest / 1e6, _ROUND_TRIP_MOST_S)
 
     def _ahead(self) -> int:
         """The bytes written that the device has not acknowledged."""

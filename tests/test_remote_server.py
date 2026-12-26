@@ -795,6 +795,7 @@ class UnsentLimitTest(unittest.IsolatedAsyncioTestCase):
             self.enterContext(mock.patch("radiolack.server._IMAGE_AHEAD_LEAST", 4096))     # less than waits unread
             pace = _Pace(transport)
             await asyncio.wait_for(pace.sent(0), 5)
+            self.assertTrue(0 < pace._round_trip_s() < 1)
             left = sending.send(bytes(32 * 1024))
             waits = asyncio.ensure_future(pace.sent(left))
             self.assertEqual(await asyncio.wait({waits}, timeout=0.3), (set(), {waits}))
@@ -809,9 +810,11 @@ class UnsentLimitTest(unittest.IsolatedAsyncioTestCase):
         now_s = 100.0
         with mock.patch("radiolack.server.time.monotonic", lambda: now_s):
             pace = _Pace(None)
-            self.assertEqual(pace._bound, 16 * 1024)
-            for rate, bound in ((1e6, 60_000), (5e5, 30_000), (1e4, 16 * 1024), (1e9, 1024 * 1024)):
-                with self.subTest(rate=rate):
+            self.assertEqual(pace._bound, 8 * 1024)
+            for rate, round_trip_s, bound in ((1e6, 0.0, 20_000), (1e6, 0.05, 70_000), (5e5, 0.03, 25_000),
+                                              (1e4, 0.05, 8 * 1024), (1e9, 0.05, 1024 * 1024)):
+                with (self.subTest(rate=rate, round_trip_s=round_trip_s),
+                      mock.patch.object(pace, "_round_trip_s", return_value=round_trip_s)):
                     now_s += 0.2
                     pace._measure(pace._measured[1] + int(rate * 0.2))
                     self.assertAlmostEqual(pace._bound, bound, delta=1)
