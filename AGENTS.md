@@ -632,7 +632,8 @@ the history under the tag `v0.1.0`.
   browser), `plugins` (the plugins, docs/design/plugins.md; `PLUGINS`
   names the modules whose `PLUGIN` the engine offers, ADS-B's, APRS's,
   the satellites', SSTV's, the ISM sensors', AIS's, the pagers',
-  Meteor-M's, FT8, FT4 and WSPR's, LoRa's and NAVTEX's; `core`
+  Meteor-M's, FT8, FT4 and WSPR's, LoRa's, NAVTEX's and the weather
+  fax's; `core`
   declares a plugin, its settings, a text among them checked by the
   plugin (`Setting.check`, `TEXT_LIMIT`), what a number's or a text's
   field shows while empty (`Setting.hint`, `HINT_LIMIT`), input and rates, the VFO's channel
@@ -1540,7 +1541,7 @@ the history under the tag `v0.1.0`.
   (`JSON_PORT`); received only,
   no transmit function;
   `fax`, the weather fax's decoding blocks from its spike (plugins.md,
-  Weather fax, the twelfth plugin), which no plugin uses yet, written for
+  Weather fax, the twelfth plugin), apart from the plugin, written for
   Radiolack from WMO-No. 386: a station's channel 3 kHz wide at 12 kS/s
   into charts (`FaxDecoder`, `Chart`), the frequency over any span from a
   running sum of each sample times the conjugate of the one before
@@ -1553,6 +1554,19 @@ the history under the tag `v0.1.0`.
   (`_forget`), the receiver's correction its `clock`, and a chart's lines
   shifted and straightened by hand, those received left as they are
   (`corrected`);
+  `faxplugin`, the weather fax's plugin (plugins.md, Where the fax
+  stands), of the open family: a station's channel, chosen among
+  `web/fax-stations.json`'s (`stations`, `Station`, its signal's middle,
+  a dial's frequency raised by `CENTRE_HZ`), or another frequency typed,
+  waiting while neither is (`NO_CHANNEL`, its `Plugin.no_channels`), the receiver reserved beside
+  it (`_reservation`), or the VFO's audio in USB brought to the same
+  place (`_brought_down`), through one `FaxDecoder`; what it shows, the
+  spectrum from 1000 to 2800 Hz, the stage and the chart being received
+  in grey, its room growing by `ROOM` lines, its key and start fixed at
+  its first sight; the charts that ended, the latest 50, and a message
+  each (`_line`), one ended by a minute without samples (`idle`), a
+  recording's holes told by its blocks' times; received only, no
+  transmit function, not even greyed (the owner's exception);
   `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look
@@ -1968,7 +1982,11 @@ the history under the tag `v0.1.0`.
   `.bin` files as `application/octet-stream`. `navtex-stations.json` is
   the NAVTEX stations' list, an entry a line, the facts of the IMO's
   GMDSS.1/Circ.22, Annex 7, whose date it gives; a newer edition replaces
-  it whole (`tests/test_navtex_plugin.py` checks it).
+  it whole (`tests/test_navtex_plugin.py` checks it). `fax-stations.json`
+  is the weather fax's stations' list, an entry a line, the facts of the
+  United States' National Weather Service's list, whose date it gives,
+  each saying whether its frequencies are the signal's middle or a
+  receiver's dial (`tests/test_fax_plugin.py`).
   `pair.html`, `pair.css` and `pair.js` (typed) are the pairing page that
   remote access serves to a device that is not paired, with `style.css`
   and the icons. `favicon.svg` and `apple-touch-icon.png` (the iPhone's
@@ -2341,7 +2359,11 @@ the history under the tag `v0.1.0`.
   carrier offset and the clock off, at an SNR in 3 kHz over white noise,
   a carrier alone at rest (`Transmission`, `Scene`), and the measure's
   scenes (`framed`, `whole`, `joined`, `resting`, `quiet`);
-  `tests/test_fax.py` tests the blocks against it.
+  `tests/test_fax.py` tests the blocks against it. It also sends two
+  short charts round and round (`Charts`), which the fake rtl_tcp
+  program's `fax` device serves at 7.880 MHz, and
+  `tests/test_fax_plugin.py` tests the plugin (`tests/test_radioproc.py`
+  runs it on the device, reserved).
   `tests/drm_modulator.py` is DRM's test
   transmitter, written apart from the decoder: robustness modes A to D
   at every occupancy that each takes (`Service.robustness`,

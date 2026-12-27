@@ -135,7 +135,7 @@ class ChannelRatesTest(unittest.TestCase):
                 with self.subTest(plugin=taken.plugin.id, channel_rate_hz=taken.channel.rate_hz, rate_hz=rate_hz):
                     self.assertEqual(core.channel_rate(rate_hz, taken.channel.rate_hz), taken.channel.rate_hz)
             reserved.add(taken.plugin.id)
-        self.assertEqual(reserved, {"ism", "ais", "pagers", "meteor", "ft8", "lora", "navtex"})
+        self.assertEqual(reserved, {"ism", "ais", "pagers", "meteor", "ft8", "lora", "navtex", "fax"})
 
     def test_a_channel_s_rate_stays_near_at_a_rate_without_an_exact_ratio(self) -> None:
         # As an I/Q recording of another program may have.

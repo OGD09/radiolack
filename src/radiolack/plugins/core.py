@@ -256,6 +256,7 @@ THUMBNAIL_SIDE = 384            # a thumbnail's longest side, a gallery's item o
 MESH_POINTS_MAX = 4096          # an image's mesh's points at most
 LIVE_BYTES = 128 * 1024         # of the image being received, sent at once at most: the rest a moment later
 CHANNEL_ATTENUATION_DB = 70.0   # a channel's filter, as the VFO's front filter
+NO_CHANNELS = "the band plan names none of its channels"    # why a "channels" plugin waits, unless it says
 MAX_WHY = 200                   # characters of an error kept in a plugin's state
 RECORDING_ENDED = "it decoded the recording to its end"     # a run on a recording, once it read the whole
 STATES = ("running", "waiting", "stopped")
@@ -886,7 +887,9 @@ class Plugin:
     (report.py). ``keys``, for one that decrypts with the keys that the
     user types, LoRa's (lorakeys.py): its blocks carry them, and its
     settings show their list. ``no_channels`` is why a "channels" plugin
-    waits while its settings and the band plan give it none.
+    waits while its settings and the band plan give it none, and a
+    "channel" plugin while its settings give it no frequency, its own
+    words, the weather fax's, or the core's (``no_channel_why``).
     ``still_shown``, for a plugin whose settings choose what it shows,
     the pagers' Only these addresses, takes the fields of an entity or a
     message kept and the settings, and gives those that these settings
@@ -931,7 +934,7 @@ class Plugin:
     private_errors: bool = False
     unreported: bool = False
     keys: bool = False
-    no_channels: str = "the band plan names none of its channels"
+    no_channels: str = NO_CHANNELS
     still_shown: Callable[[Mapping[str, Any], Mapping[str, Value]], Mapping[str, Any] | None] | None = None
 
     def __post_init__(self) -> None:
@@ -1570,6 +1573,12 @@ def held_first(channels: Sequence[ChannelInput], held_hz: Collection[float]) -> 
     return tuple(sorted(channels, key=lambda channel: channel.frequency_hz not in held_hz))
 
 
+def no_channel_why(plugin: Plugin) -> str:
+    """Why ``plugin``, of the "channel" input, whose settings give it no
+    frequency, waits: in its own words, if it has any."""
+    return "its channel's frequency is not set" if plugin.no_channels == NO_CHANNELS else plugin.no_channels
+
+
 def channels_wait(plugin: Plugin, channels: Sequence[ChannelInput], rate_hz: float) -> str:
     """Why ``plugin``, of the "channels" input, none of whose ``channels``
     lies within samples at ``rate_hz``, cannot decode them."""
@@ -2086,7 +2095,7 @@ class PluginRun:
                 elif taken_input == "channel":
                     assert plugin.channel is not None
                     wanted = plugin.channel(settings)
-                    why = "its channel's frequency is not set" if wanted is None else channel_waits(
+                    why = no_channel_why(plugin) if wanted is None else channel_waits(
                         wanted, frequency_hz, rate_hz)
                     if why is not None:
                         channel = None

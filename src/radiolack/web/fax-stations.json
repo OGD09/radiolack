@@ -1,0 +1,28 @@
+{
+  "source": "National Weather Service, Worldwide Marine Radiofacsimile Broadcast Schedules, 7 March 2025",
+  "date": "2025-03-07",
+  "note": "Stations that send weather charts by fax on shortwave, from that list, which says itself that it may be incomplete or wrong. frequencies_hz are given as the list gives them: the signal's middle, or, where given says dial, a receiver's dial in USB, 1900 Hz below it.",
+  "stations": [
+    {"id": "athens", "name": "Athens", "country": "Greece", "given": "dial", "frequencies_hz": [4481000, 8105000]},
+    {"id": "bangkok", "name": "Bangkok", "country": "Thailand", "given": "dial", "frequencies_hz": [7395000]},
+    {"id": "boston", "name": "Boston", "country": "United States", "given": "middle", "frequencies_hz": [4235000, 6340500, 9110000, 12750000]},
+    {"id": "charleville", "name": "Charleville", "country": "Australia", "given": "middle", "frequencies_hz": [2628000, 5100000, 11030000, 13920000, 20469000]},
+    {"id": "guangzhou", "name": "Guangzhou", "country": "China", "given": "middle", "frequencies_hz": [4199750, 8412500, 12629250, 16826250]},
+    {"id": "hamburg", "name": "Hamburg", "country": "Germany", "given": "middle", "frequencies_hz": [3855000, 7880000, 13882500]},
+    {"id": "honolulu", "name": "Honolulu", "country": "United States", "given": "middle", "frequencies_hz": [9982500, 11090000, 16135000]},
+    {"id": "kagoshima", "name": "Kagoshima", "country": "Japan", "given": "middle", "frequencies_hz": [4274000, 8658000, 13074000, 16907500, 22559600]},
+    {"id": "kodiak", "name": "Kodiak", "country": "United States", "given": "middle", "frequencies_hz": [2054000, 4298000, 8459000, 12412500]},
+    {"id": "kyodo", "name": "Kyodo News", "country": "Japan and Singapore", "given": "middle", "frequencies_hz": [16971000]},
+    {"id": "murmansk", "name": "Murmansk", "country": "Russia", "given": "middle", "frequencies_hz": [5336000, 6445500, 7908800, 8444000, 10130000]},
+    {"id": "neworleans", "name": "New Orleans", "country": "United States", "given": "middle", "frequencies_hz": [4317900, 8503900, 12789900, 17146400]},
+    {"id": "northwood", "name": "Northwood", "country": "United Kingdom", "given": "middle", "frequencies_hz": [2618500, 4610000, 8040000, 11086500]},
+    {"id": "pevek", "name": "Pevek", "country": "Russia", "given": "middle", "frequencies_hz": [148000]},
+    {"id": "pointreyes", "name": "Point Reyes", "country": "United States", "given": "middle", "frequencies_hz": [4346000, 8682000, 12786000, 17151200, 22527000]},
+    {"id": "puntaarenas", "name": "Punta Arenas", "country": "Chile", "given": "middle", "frequencies_hz": [4322000, 8696000]},
+    {"id": "seoul", "name": "Seoul", "country": "Republic of Korea", "given": "middle", "frequencies_hz": [3585000, 5857500, 7433500, 9165000, 13570000]},
+    {"id": "sydney", "name": "Sydney, Nova Scotia", "country": "Canada", "given": "middle", "frequencies_hz": [4416000, 6915100]},
+    {"id": "tokyo", "name": "Tokyo", "country": "Japan", "given": "middle", "frequencies_hz": [3622500, 7795000, 13988500]},
+    {"id": "valparaiso", "name": "Valparaiso", "country": "Chile", "given": "middle", "frequencies_hz": [4228000, 8677000, 17146400]},
+    {"id": "wiluna", "name": "Wiluna", "country": "Australia", "given": "middle", "frequencies_hz": [5755000, 7535000, 10555000, 15615000, 18060000]}
+  ]
+}

@@ -20,10 +20,10 @@ import aiohttp
 
 from radiolack.rtltcp import RtlTcpSource
 from radiolack.server import LocalServer
-from tests import (ais_modulator, flex_modulator, ft8_modulator, ism_modulator, lora_modulator, lrpt_modulator,
-                   navtex_modulator, pocsag_modulator, satellite_sky, sstv_modulator)
-from tests.fake_rtl_tcp import ADSB_HZ, AIS_HZ, APRS_HZ, FLIGHTS, ISM_HZ, LORA_HZ, METEOR_HZ, PAGERS_HZ, SSTV_HZ, \
-    aprs_beacons
+from tests import (ais_modulator, fax_modulator, flex_modulator, ft8_modulator, ism_modulator, lora_modulator,
+                   lrpt_modulator, navtex_modulator, pocsag_modulator, satellite_sky, sstv_modulator)
+from tests.fake_rtl_tcp import (ADSB_HZ, AIS_HZ, APRS_HZ, FAX_HZ, FLIGHTS, ISM_HZ, LORA_HZ, METEOR_HZ, PAGERS_HZ,
+                                SSTV_HZ, aprs_beacons)
 from tests.fakes import LOOPBACK, FakeRtlTcp, Turns
 from tests.mode_s_modulator import Traffic
 from tests.test_satellites_plugin import needs_sgp4
@@ -252,6 +252,29 @@ class NavtexTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("NAVTEX: running", out.getvalue())
         # One line per message, its text's lines included.
         self.assertRegex(out.getvalue(), r"(?m)^490 TB03 +.*TB03 .*TEST GALE SEA ROUGH\.")
+
+
+class FaxTest(unittest.IsolatedAsyncioTestCase):
+    async def test_prints_the_charts_received(self):
+        fake = FakeRtlTcp(carriers={}, chunk_bytes=16_384, interval_s=0.004, sky=(FAX_HZ, fax_modulator.Charts()))
+        await fake.__aenter__()
+        self.addAsyncCleanup(fake.__aexit__, None, None, None)
+        source = RtlTcpSource(LOOPBACK, fake.port, centre_hz=145_000_000, sample_rate_hz=1_024_000, settle_s=0.1)
+        source.configure({"hf_input": "q", "centre_hz": 7_974_000})
+        server = LocalServer(source=source)
+        server.start()
+        self.addCleanup(server.stop)
+        origin = f"http://{LOOPBACK}:{server.port}"
+        async with aiohttp.ClientSession() as session, \
+                session.ws_connect(f"{origin}/stream", origin=origin) as operator:
+            await operator.send_json({"type": "plugin", "id": "fax", "run": True,
+                                      "settings": {"station": f"hamburg:{FAX_HZ}"}})
+            out, err = io.StringIO(), io.StringIO()
+            code = await tool.run([str(server.port), "fax", "--seconds", "40", "--no-clear"], out, err)
+        self.assertEqual((code, err.getvalue()), (0, ""))
+        self.assertIn("Weather fax: running", out.getvalue())
+        self.assertRegex(out.getvalue(), r"receiving Hamburg, \d+ lines")
+        self.assertRegex(out.getvalue(), r"(?m)^1 +\d\d:\d\d:\d\d +1810x(59|60) +Hamburg ")
 
 
 class PagersTest(unittest.IsolatedAsyncioTestCase):

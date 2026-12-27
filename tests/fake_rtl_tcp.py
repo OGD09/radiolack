@@ -80,6 +80,9 @@ port given. The device decides what it does:
 - "navtex": serves noise and, on 518 and 490 kHz, the messages of
   fictitious coast stations (tests/navtex_modulator.py's ``Broadcasts``),
   round and round, until SIGTERM.
+- "fax": serves noise and, at FAX_HZ, two short weather charts of a
+  weather that never was (tests/fax_modulator.py's ``Charts``), one after
+  another, round and round, until SIGTERM.
 - any other value: serves until SIGTERM.
 
 Like rtl_tcp, it opens the receiver for a moment before it listens. Each run
@@ -97,8 +100,8 @@ import sys
 import time
 
 from radiolack import r82xx
-from tests import (afsk_modulator, ais_modulator, flex_modulator, ft8_modulator, ism_modulator, lora_modulator,
-                   lrpt_modulator, navtex_modulator, pocsag_modulator, satellite_sky, sstv_modulator)
+from tests import (afsk_modulator, ais_modulator, fax_modulator, flex_modulator, ft8_modulator, ism_modulator,
+                   lora_modulator, lrpt_modulator, navtex_modulator, pocsag_modulator, satellite_sky, sstv_modulator)
 from tests.fakes import FakeRtlTcp, Turns, reference_carriers
 from tests.mode_s_modulator import Flight, Traffic
 
@@ -119,6 +122,7 @@ AIS_HZ = 162_000_000                # between AIS 1 and AIS 2
 PAGERS_HZ = 439_987_500             # the amateur paging frequency
 METEOR_HZ = 137_900_000
 LORA_HZ = 433_775_000
+FAX_HZ = 7_880_000                  # the signal's middle, one of web/fax-stations.json's
 SATELLITE_LEAD_S = 120.0            # the "satellite" device's pass: highest this long after it starts, by default
 
 
@@ -206,6 +210,8 @@ async def serve(port: int, device: str) -> None:
         scene = {"carriers": {}, "sky": (LORA_HZ, lora_modulator.Band())}
     elif device == "navtex":
         scene = {"carriers": {}, "sky": (navtex_modulator.NAVTEX_HZ, navtex_modulator.Broadcasts())}
+    elif device == "fax":
+        scene = {"carriers": {}, "sky": (FAX_HZ, fax_modulator.Charts())}
     async with FakeRtlTcp(port=port, chunk_bytes=8000, **scene) as fake:
         fake.on_command = lambda command, value: log(f"command {command} {value}")
         await asyncio.Event().wait()

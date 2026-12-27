@@ -80,6 +80,12 @@ LORA_RESERVATION = {"label": "433 MHz", "frequencies_hz": [433_775_000.0, 433_90
 LORA_CHANNELS = [{"frequency_hz": frequency_hz, "width_hz": 140_000.0, "rate_hz": 250_000.0, "label": "LoRa APRS",
                   "cost": 1.0}
                  for frequency_hz in (433_775_000.0, 433_900_000.0, 439_912_500.0)]
+# The weather fax's at first: no station chosen.
+FAX = {"id": "fax", "state": "off", "why": None,
+       "settings": {"listen": "channel", "station": "none", "other_hz": 0, "speed": "auto", "index": "auto",
+                    "save_all": False},
+       "lost_s": 0.0, "frequency_hz": None, "input": "channel", "channel": None, "channels": None, "from_plan": [],
+       "journal": None, "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None}
 # NAVTEX's state at first: its three frequencies, which every plan names, 518 and 490 kHz held by a reserved receiver.
 NAVTEX = {"id": "navtex", "state": "off", "why": None,
           "settings": {"f518": True, "f490": True, "f4209": True, "free_hz": 0},
@@ -332,7 +338,7 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
              "lost_s": 0.0, "frequency_hz": None, "input": "channels", "channel": None, "channels": LORA_CHANNELS,
              "from_plan": [], "journal": None, "journal_stopped": None, "outputs": LORA_OUTPUTS, "refused": 0,
              "image_problem": None, **RECORDINGS_OFF, "reservation": LORA_RESERVATION},
-            {**RECORDINGS_OFF, **NAVTEX}],
+            {**RECORDINGS_OFF, **NAVTEX}, {**RECORDINGS_OFF, **FAX}],
             "holder": None})
         # No satellite followed, none ever.
         self.assertEqual(subscription.get_nowait(), {"type": "follow", "number": None, "ended": None})

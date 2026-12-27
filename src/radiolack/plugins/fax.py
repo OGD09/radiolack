@@ -180,6 +180,11 @@ class _Track:
     def end(self) -> int:
         return self.base + self._count
 
+    @property
+    def given(self) -> int:
+        """The samples given so far, those that no chunk took yet too."""
+        return self.end + len(self._waiting)
+
     def add(self, samples: np.ndarray) -> None:
         """Filter ``samples``, whose whole chunks ``step`` then takes."""
         samples = np.asarray(samples, np.complex64)
@@ -350,6 +355,12 @@ class FaxDecoder:
     def receiving(self) -> Chart | None:
         """The chart being received, its lines so far."""
         return None if self._lines is None else self._lines.chart
+
+    @property
+    def now_s(self) -> float:
+        """When the latest sample given came, in seconds of the stream, as
+        ``Chart.start_s`` counts them."""
+        return self._before_s + self._track.given / (CHANNEL_RATE_HZ * self._clock)
 
     @property
     def signal(self) -> bool:
