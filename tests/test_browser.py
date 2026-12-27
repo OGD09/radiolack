@@ -5453,13 +5453,25 @@ class BrowserTest(unittest.TestCase):
                 expect(buoy).to_contain_text("TEST BUOY UNLIT 45-12.3S 120-04.5W.")
                 pick = buoy.locator(".pick")
                 expect(pick).to_have_attribute("aria-label", "Pinneberg: select it on the map, its details and name")
-                before = self.selection_pixels(page)
+                canvas = body.locator(".map canvas")
+                # The selection's blue in the map's right half, where the stations stand, the antenna and its range
+                # rings, in the same blue, on the left.
+                blue = """(canvas) => {
+                    const half = Math.round(canvas.width / 2);
+                    const { data } = canvas.getContext('2d').getImageData(half, 0, half, canvas.height);
+                    let n = 0;
+                    for (let i = 0; i < data.length; i += 4) {
+                      if ([0x59, 0xa7, 0xff].every((value, at) => Math.abs(data[i + at] - value) <= 40)) n += 1;
+                    }
+                    return n;
+                  }"""
+                self.assertLess(canvas.evaluate(blue), 10)
                 pick.click()
                 # The view holds the far stations: the chosen one's mast and name turn blue where they stand.
                 deadline = time.monotonic() + 10
-                while self.selection_pixels(page) < before + 60 and time.monotonic() < deadline:
+                while canvas.evaluate(blue) < 30 and time.monotonic() < deadline:
                     page.wait_for_timeout(100)
-                self.assertGreaterEqual(self.selection_pixels(page), before + 60)
+                self.assertGreaterEqual(canvas.evaluate(blue), 30)
                 expect(card.locator("h3")).to_have_text("Pinneberg \u00b7 SA12")
                 expect(card).to_contain_text("StationLetter S, probable")
                 self.assertEqual(card.bounding_box()["width"], 460)

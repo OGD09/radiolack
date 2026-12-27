@@ -88,7 +88,8 @@ NAVTEX = {"id": "navtex", "state": "off", "why": None,
                         "cost": 1.0}
                        for frequency_hz, label in ((518_000.0, "518 kHz"), (490_000.0, "490 kHz"),
                                                    (4_209_500.0, "4209.5 kHz"))],
-          "from_plan": [], "journal": None, "journal_stopped": None, "outputs": [], "refused": 0,
+          "from_plan": [], "journal": None, "journal_stopped": None, "outputs": [
+              {"name": "json", "on": False, "port": 8440, "listening": None, "clients": 0, "why": None}], "refused": 0,
           "image_problem": None,
           "reservation": {"label": "518 and 490 kHz", "frequencies_hz": [518_000.0, 490_000.0], "why": None,
                           "offered": {}}}

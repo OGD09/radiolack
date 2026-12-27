@@ -9078,6 +9078,19 @@ no real NAVTEX station has been received with it yet.
     with its day once 12 hours have passed.
   - **The name** given is that of one letter on one frequency; two names
     given to one place show side by side on its mast.
+- **Pull request 5, its journal and output**, both off at first, a
+  reception as it came in each, not the best copy, and one whose identity
+  did not come whole too.
+  - **The saved journal**, a text file with the common head, the time of
+    the message's last character: `518 kHz, SA45, Port Alder (probable),
+    Navigational warning, 2nd reception, 4 characters lost: ` then the
+    text on the same line, its line breaks written as spaces.
+  - **JSON** on port 8440, beside LoRa's 8439: `time`, `frequency_hz`,
+    `identity`, `letter`, `type`, `kind`, `number`, `probable_station`
+    (`name`, `country`), `reception`, counted from 1, `lost`, `complete`
+    and `text`, its line breaks kept. Without its whole identity,
+    `identity` is null and `heard` gives the characters that came. The
+    names that the user gives stay in the interface.
 
 ## Weather fax, the twelfth plugin
 
