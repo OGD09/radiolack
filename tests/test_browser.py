@@ -4082,10 +4082,29 @@ class BrowserTest(unittest.TestCase):
                   canvas.height).data).filter((_, at) => at % 4 === 0)"""
                 for one in tabs:
                     self.assertEqual(one.locator(".images-live").evaluate(drawn), pixels.reshape(-1).tolist())
+                # A file's pixels, as the page reads them.
+                read = """async (url) => {
+                    const file = new Image();
+                    file.src = url;
+                    await file.decode();
+                    const canvas = document.createElement('canvas');
+                    [canvas.width, canvas.height] = [file.naturalWidth, file.naturalHeight];
+                    const context = canvas.getContext('2d');
+                    context.drawImage(file, 0, 0);
+                    return Array.from(context.getImageData(0, 0, canvas.width, canvas.height).data)
+                      .filter((_, at) => at % 4 === 0);
+                  }"""
+                received = first.evaluate(read, tab.locator(".images-picture").get_attribute("src"))
+                self.assertNotEqual(received, pixels.reshape(-1).tolist())
                 with first.expect_download() as downloading:
                     tab.locator(".images-tools").get_by_role("button", name="Download").click()
                 self.assertEqual(downloading.value.suggested_filename, saved.name)
-                self.assertEqual(Path(downloading.value.path()).read_bytes()[:8], b"\x89PNG\r\n\x1a\n")
+                # Read in a page of its own, whose policy lets a data URL in.
+                downloaded = base64.b64encode(Path(downloading.value.path()).read_bytes()).decode()
+                blank = first.context.new_page()
+                self.assertEqual(blank.evaluate(read, f"data:image/png;base64,{downloaded}"),
+                                 pixels.reshape(-1).tolist())
+                blank.close()
                 # At its own size, a pixel each, it scrolls; whole again, it does not.
                 frame = tab.locator(".images-frame")
                 tab.get_by_role("button", name="Full size").click()
@@ -4097,6 +4116,7 @@ class BrowserTest(unittest.TestCase):
                 for one in tabs:
                     expect(one.locator(".images-adjust output")).to_have_text(["0", "0"])
                     expect(one.locator(".images-picture")).to_be_visible()
+                self.assertEqual(first.evaluate(read, tab.locator(".images-picture").get_attribute("src")), received)
                 expect(tab.locator(".images-tools").get_by_role("button", name="Save")).to_be_visible()
                 # The mouse moves the chart at its own size.
                 tab.get_by_role("button", name="Full size").click()

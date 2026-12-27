@@ -21,6 +21,7 @@ from unittest import mock
 import numpy as np
 
 from radiolack import recordings
+from radiolack import pngfile
 from radiolack.bandplan import PLAN_FORMAT, BandPlan
 from radiolack.demod import FRAME_KIND_AUDIO
 from radiolack.engine import Engine, Subscription
@@ -1602,6 +1603,16 @@ class ImageTest(RecordingCase):
                                                            for each in message.get("images", [])))
         [saved] = list(self.folder.iterdir())
         self.assertEqual(png_pixels(saved.read_bytes()), (width, rows, bytes([77]) * (width * rows * 3)))
+        # Taken back, it is saved as received, to the byte.
+        saved.unlink()
+        radio.configure_plugin({"id": "probe_imaging", "adjust": {"key": key, "shift": 0, "slant_ppm": 0}}, other)
+        await results_where(follower, lambda message: any(
+            each["key"] == key and not each["saved"] and "shift" not in each["fields"]
+            for each in message.get("images", [])))
+        radio.configure_plugin({"id": "probe_imaging", "save": image["number"]}, other)
+        await eventually(lambda: list(self.folder.glob("*.png")))
+        [saved] = self.folder.glob("*.png")
+        await eventually(lambda: saved.read_bytes() == base64.b64decode(sent["data"]))
         limits = "^an image is shifted by 8192 pixels at most and straightened by 100000 parts per million at most$"
         for adjust, refusal in (({"key": key, "shift": 1.5, "slant_ppm": 0}, limits),
                                 ({"key": key, "shift": True, "slant_ppm": 0}, limits),
@@ -1619,6 +1630,26 @@ class ImageTest(RecordingCase):
             radio.configure_plugin({"id": "probe_imaging", "adjust": right, "run": True}, other)
         with self.assertRaisesRegex(ValueError, "^Probe's images are not adjusted$"):
             radio.configure_plugin({"id": "probe", "adjust": right}, other)
+
+    async def test_images_corrected_are_saved_one_at_a_time(self):
+        # Each takes seconds of a worker thread, which the samples' processing needs too.
+        engine = self.engine()
+        radio = engine.radios[0]
+        running, most = [], []
+
+        def made(number):
+            running.append(number)
+            most.append(len(running))
+            time.sleep(0.02)
+            running.remove(number)
+            return pngfile.encode(np.full((2, 2), number, np.uint8))
+
+        names = await asyncio.gather(*(radio._save_image("fax", 1_800_000_000.0 + number, "Port", lambda n=number: made(n))
+                                       for number in range(5)))
+        self.assertEqual((len(set(names)), max(most)), (5, 1))
+        radio.close()
+        with self.assertRaisesRegex(ValueError, "^Radiolack was closing$"):
+            await radio._save_image("fax", 1_800_000_009.0, "Port", lambda: made(9))
 
     async def test_save_every_image_saves_each_as_it_ends(self):
         engine = self.engine()

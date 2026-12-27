@@ -1004,6 +1004,8 @@ class PluginHost:
 
         def done(finished: Any) -> None:     # on the event loop
             self._saving.discard(key)
+            if finished.cancelled():        # Radiolack ends
+                return
             try:
                 finished.result()
             except (ValueError, OSError) as error:

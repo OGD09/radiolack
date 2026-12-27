@@ -353,6 +353,7 @@ class Radio:
         # again.
         self._carrier: CarrierMeasure | None = None
         self._carrier_waiting: dict[Subscription, int | None] = {}
+        self._making_image = asyncio.Lock()     # an image corrected by hand as it is saved, one at a time
         self._carrier_began = 0.0
         self._source_changes = 0
         # The check of the driver's computation while one runs (pllcheck.py).
@@ -2571,7 +2572,8 @@ class Radio:
         (plugins/host.py): from a worker thread, into the
         recordings folder, a future of its file's name. Raises ValueError,
         writing nothing, without a recordings folder and on the simulated
-        band."""
+        band. Images that a function makes are saved one at a time: the
+        worker threads that process the samples stay free."""
         folder = self._recording_folder()
         make_folder = folder == self._engine.default_recordings
 
@@ -2579,7 +2581,17 @@ class Radio:
             return save_image(folder, started_s, plugin_id, label, data() if callable(data) else data,
                               make_folder=make_folder, view=view)
 
-        return asyncio.get_running_loop().run_in_executor(None, write)
+        loop = asyncio.get_running_loop()
+        if not callable(data):
+            return loop.run_in_executor(None, write)
+
+        async def in_turn() -> str:
+            async with self._making_image:
+                if self._closed:
+                    raise ValueError("Radiolack was closing")
+                return await loop.run_in_executor(None, write)
+
+        return asyncio.ensure_future(in_turn())
 
     def _recording_event(self, recording: Recording, event: str, value: Any) -> None:
         """What a recording's thread told: its file was made ("opened", its
