@@ -530,7 +530,12 @@ class FaxDecoder:
         while phasing.start + (phasing.lines + 1) * phasing.period <= self._track.end:
             white, black = self._levels(phasing, np.array([phasing.lines]))
             swing = phasing.white_hz - phasing.black_hz
-            phasing.misses = 0 if white[0] - black[0] > PHASING_MATCH * swing else phasing.misses + 1
+            alike = white[0] - black[0] > PHASING_MATCH * swing
+            if not alike and not phasing.lines:
+                # Still the start's tone: the phasing begins with its first line.
+                phasing.start += phasing.period
+                continue
+            phasing.misses = 0 if alike else phasing.misses + 1
             phasing.lines += 1
             if phasing.misses == PHASING_MISSES:
                 self._frame(phasing)
