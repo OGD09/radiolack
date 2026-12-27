@@ -1433,5 +1433,108 @@ class NavtexRunTest(unittest.TestCase):
                          (plugins.NAVTEX_RUNS, plugins.NAVTEX_SECONDS, plugins.NAVTEX_MESSAGES, plugins.NOISE_S))
 
 
+
+class FaxRulesTest(unittest.TestCase):
+    """The weather fax's rules' arithmetic, on figures given, and its
+    tally."""
+
+    @staticmethod
+    def verdicts(percent=6.0, framed=95, black=95.0, white=95.0, grey=2.0, slant=1, late=95, invented=()):
+        result = plugins.FaxMeasure(percent=[percent], blacks={10.0: [black]}, whites={10.0: [white]},
+                                    greys={20.0: [0.5, -grey]}, slants=[0, -slant], late=100, late_kept=late,
+                                    invented=list(invented), noise_s=3600.0)
+        result.charts[3.0], result.framed[3.0] = 100, framed
+        return "\n".join(plugins.fax_verdicts(result))
+
+    def test_every_rule_passes(self):
+        text = self.verdicts()
+        self.assertNotIn("fails", text)
+        self.assertRegex(text, r"^1\. .* 6\.0% of one core \(rule 10%\): passes\.")
+        self.assertRegex(text, r"\n2\. At 3 dB in 3 kHz: 95\.0% of the charts .* \(rule 95%\): passes\.")
+        self.assertRegex(text, r"\n3\. .* \(rule 95%\): passes; .* \(rule 2%\): passes; .* \(rule 1\): passes\.")
+        self.assertRegex(text, r"\n4\. .* \(rule 95%\): passes\.\n5\. .* \(rule 0\): passes\.$")
+
+    def test_each_rule_fails_on_its_limit(self):
+        for figures in ({"percent": 10.0}, {"framed": 94}, {"black": 94.9}, {"white": 94.9}, {"grey": 2.1},
+                        {"slant": 2}, {"late": 94}, {"invented": ("a chart",)}):
+            with self.subTest(**figures):
+                self.assertEqual(self.verdicts(**figures).count("fails"), 1)
+        self.assertEqual("\n".join(plugins.fax_verdicts(plugins.FaxMeasure(percent=[1.0]))).count("fails"), 5)
+
+    def scene(self, clock_ppm=0.0):
+        modulator = plugins.fax_modulator
+        pixels = modulator.chart(np.random.default_rng(1), 60)
+        sent = modulator.Transmission(pixels, 12_000, 10.0, clock_ppm=clock_ppm)
+        return modulator.Scene(12_000.0, [sent], 1, sent.end(12_000.0)), sent
+
+    def chart(self, sent, points=0.0, pixels=None, **changes):
+        fields = {"start_s": 1.0 + sent.first_line_s + points * sent.line_s / 1810, "speed": 120, "index": 576,
+                  "found": "tones", "framed": True, "tuning_hz": 0.0, "ended": "tone",
+                  "pixels": sent.pixels if pixels is None else pixels, **changes}
+        return plugins.fax.Chart(**fields)
+
+    def test_charts_framed(self):
+        scene, sent = self.scene()
+        for changes, framed in (({"points": 4.0}, 1), ({"points": -6.0}, 0), ({"speed": 90}, 0), ({"index": 288}, 0),
+                                ({"found": "phasing"}, 0), ({"framed": False}, 0), ({"ended": "next"}, 0)):
+            with self.subTest(**changes):
+                result = plugins.FaxMeasure()
+                plugins.fax_framing(result, scene, [self.chart(sent, **changes)])
+                self.assertEqual((result.charts[10.0], result.framed[10.0], result.invented), (1, framed, []))
+
+    def test_a_chart_in_two_or_not_sent_is_invented(self):
+        scene, sent = self.scene()
+        result = plugins.FaxMeasure()
+        found = plugins.fax_sent(result, scene, [self.chart(sent), self.chart(sent, start_s=60.0),
+                                                 self.chart(sent, start_s=500.0)])
+        self.assertEqual((len(found), len(result.invented)), (1, 2))
+
+    def test_points_are_compared_with_what_was_sent_during_them(self):
+        scene, sent = self.scene()
+        result = plugins.FaxMeasure()
+        plugins.fax_image(result, scene, [self.chart(sent, 0.3)])
+        self.assertEqual((result.blacks[10.0], result.whites[10.0], result.slants), ([100.0], [100.0], [0]))
+        self.assertEqual(max(map(abs, result.greys[10.0])), 0.0)
+        result = plugins.FaxMeasure()
+        plugins.fax_image(result, scene, [self.chart(sent, pixels=np.full_like(sent.pixels, 255))])
+        self.assertEqual((result.blacks[10.0], result.whites[10.0]), ([0.0], [100.0]))
+
+
+class FaxRunTest(unittest.TestCase):
+    def test_a_short_measure_writes_its_tables(self):
+        # One SNR, one short chart of each: a run that never reads its figures.
+        modulator = plugins.fax_modulator
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(modulator, "framed", functools.partial(modulator.framed, levels=(3.0,))), \
+                mock.patch.object(modulator, "whole", functools.partial(modulator.whole, lines=60)), \
+                mock.patch.object(plugins, "time_fax", return_value=(6.0, 4.0)):
+            output = Path(folder) / "table.md"
+            out, err = io.StringIO(), io.StringIO()
+            status = plugins.main(["--plugin", "fax", "--runs", "1", "--charts", "1", "--noise-s", "3",
+                                   "--output", str(output)], out, err)
+            self.assertEqual(status, plugins.EXIT_DONE, err.getvalue())
+            text = output.read_text(encoding="utf-8")
+        self.assertEqual(text, out.getvalue())
+        for number in range(1, 6):
+            self.assertRegex(text, rf"\n{number}\. .*(passes|fails)")
+        self.assertEqual([row[0] for row in tables_of(text)[0][1:]], [f"{level:g}" for level in modulator.LEVELS_DB])
+
+    def test_the_time_is_a_chart_s(self):
+        # From 2.4 MS/s, a tenth of a second of a chart, once its phasing has been read.
+        percent, filter_percent = plugins.time_fax(0.1, 1)
+        self.assertGreater(percent, filter_percent)
+        self.assertGreater(filter_percent, 0.0)
+
+    def test_its_options(self):
+        for argv in (["--plugin", "fax", "--messages", "1"], ["--plugin", "fax", "--charts", "0"],
+                     ["--plugin", "navtex", "--charts", "1"]):
+            with self.subTest(argv=argv), self.assertRaises(SystemExit):
+                with mock.patch("sys.stderr", io.StringIO()):
+                    plugins.parse_options(argv)
+        options = plugins.parse_options(["--plugin", "fax"])
+        self.assertEqual((options.runs, options.seconds, options.charts, options.noise_s),
+                         (plugins.FAX_RUNS, plugins.FAX_SECONDS, plugins.FAX_CHARTS, plugins.NOISE_S))
+
+
 if __name__ == "__main__":
     unittest.main()

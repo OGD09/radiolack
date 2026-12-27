@@ -4,7 +4,7 @@ Tests, and spike 11 of scoping.md. ADS-B's decoding core
 (radiolack/plugins/mode_s.py) is the first, measured by default; each
 plugin's spike adds its own measure, which ``--plugin`` chooses: APRS's,
 SSTV's, the ISM sensors', AIS's, the pagers', FLEX's, Meteor-M's, FT8 and
-WSPR's, FT4's, LoRa's and NAVTEX's follow ADS-B's below.
+WSPR's, FT4's, LoRa's, NAVTEX's and the weather fax's follow ADS-B's below.
 
 The scene is the test modulator's (tests/mode_s_modulator.py, loaded from
 its file): a busy sky of ``--frames-per-s`` frames a second on average,
@@ -299,6 +299,33 @@ on 2026-12-27, before the measure:
    thousand shown wrong without being marked, over every level, one read
    in the wrong case, a shift before it lost, counted as wrong.
 
+``--plugin fax`` measures the weather fax's decoding
+(radiolack/plugins/fax.py; docs/design/plugins.md, The fax's spike) on the
+charts of its test modulator (tests/fax_modulator.py, loaded from its
+file): made-up charts, their SNR in 3 kHz over white noise, each carrier
+within 50 Hz of the channel's centre and each clock 30 ppm off, against the
+rules that the owner set on 2026-12-27, before the measure:
+
+1. Processor time: from 2.4 MS/s, back to back, the channel's filter
+   included, a chart being received takes under 10% of one core.
+2. Charts framed: at 3 dB, 95% of short charts of every speed, index and
+   phasing are started by their tone at the right speed and index, framed
+   within 5 points of 1,810, and ended by their tone.
+3. The image: on charts of ten minutes, 95% of the black points and 95% of
+   the white ones right at 10 dB, each on its side of the middle grey, a
+   point received compared with what the station sent during it, and left
+   out where that was two greys; each grey within 2% of the scale on
+   average at 20 dB; and, straightened by the clock's error, the last lines
+   within one point of the first ones. The points of the chart straightened
+   and shifted are compared one for one with those sent too, apart from the
+   rule: half a point aside, which nobody sees, turns a stroke's edges.
+4. Charts joined late: at 10 dB, 95% are kept, shown within 30 s and marked
+   incomplete.
+5. Nothing invented: no chart over ``--noise-s`` of noise alone, nor over
+   as long of a station's carrier at rest, black, grey and white in turn,
+   and no chart returned that was not sent, nor any in two, over the whole
+   measure.
+
 It needs no receiver and no network, and runs from a checkout of the
 repository; the Debian package does not install it.
 """
@@ -331,7 +358,7 @@ from radiolack.allocator import keep_freed_memory  # noqa: E402
 from radiolack.demod import (AUDIO_HIGH_PASS_HZ, CHANNEL_RATE_HZ, MODE_BANDWIDTHS_HZ, SQUELCH_RANGE_DB,  # noqa: E402
                               Demodulator, DemodSettings)
 from radiolack.dsp import FftFilter, FilterBank, shaped  # noqa: E402
-from radiolack.plugins import (afsk, ais_link, ax25, ccsds, flex, ft4, ft8, gmsk, ism, ism_meters,  # noqa: E402
+from radiolack.plugins import (afsk, ais_link, ax25, ccsds, fax, flex, ft4, ft8, gmsk, ism, ism_meters,  # noqa: E402
                                 ism_remotes, ism_rtl433_nexus, ism_rtl433_tpms_renault, ism_weather, lora_phy, lrpt,
                                 lrpt_demod, msumr, navtex, pocsag, pulses, sstv, wspr)
 from radiolack.plugins.core import ChannelInput, _Channel  # noqa: E402
@@ -350,6 +377,7 @@ LRPT_MODULATOR = REPOSITORY / "tests" / "lrpt_modulator.py"
 FT8_MODULATOR = REPOSITORY / "tests" / "ft8_modulator.py"
 LORA_MODULATOR = REPOSITORY / "tests" / "lora_modulator.py"
 NAVTEX_MODULATOR = REPOSITORY / "tests" / "navtex_modulator.py"
+FAX_MODULATOR = REPOSITORY / "tests" / "fax_modulator.py"
 RATES_HZ = (2_000_000.0, 2_400_000.0, 3_200_000.0)
 RULE_RATE_HZ = 2_400_000.0
 LIMIT_PCT = 20.0            # rule 1: of one core, back to back at 2.4 MS/s
@@ -386,6 +414,7 @@ lrpt_modulator = load_modulator(LRPT_MODULATOR, "lrpt_modulator")
 ft8_modulator = load_modulator(FT8_MODULATOR, "ft8_modulator")
 lora_modulator = load_modulator(LORA_MODULATOR, "lora_modulator")
 navtex_modulator = load_modulator(NAVTEX_MODULATOR, "navtex_modulator")
+fax_modulator = load_modulator(FAX_MODULATOR, "fax_modulator")
 
 
 def block_size(rate_hz: float) -> int:
@@ -4091,6 +4120,306 @@ def main_navtex(options: argparse.Namespace, out: TextIO, err: TextIO, started: 
     return write_tables("\n".join(navtex_report(result, options, started, first_load)) + "\n", options, out, err)
 
 
+# ---------------------------------------------------------------- The weather fax
+
+FAX_RUNS = 3
+FAX_CHARTS = 8                              # at each SNR, and joined late, in each run: each kind once
+FAX_SECONDS = 20.0                          # of a chart, timed in each run
+FAX_CENTRE_HZ = 400_000.0                   # the station timed, from the receiver's centre
+FAX_LIMIT_PCT = 10.0                        # rule 1: of one core
+FAX_FRAMED_DB = 3.0                         # rule 2: at this SNR in 3 kHz,
+FAX_FRAMED_PCT = 95.0                       # of the charts,
+FAX_FRAMED_POINTS = 5.0                     # within this many of a line's 1,810 points
+FAX_IMAGE_DB = 10.0                         # rule 3: at this SNR,
+FAX_IMAGE_PCT = 95.0                        # of the black points, and of the white ones
+FAX_GREY_DB = 20.0                          # at this one,
+FAX_GREY_PCT = 2.0                          # each grey's mean error, of the scale
+FAX_SLANT_POINTS = 1                        # the last lines from the first ones
+FAX_LATE_DB = 10.0                          # rule 4: at this SNR,
+FAX_LATE_PCT = 95.0                         # of the charts joined late,
+FAX_LATE_S = 30.0                           # shown within this
+FAX_REST_DB = 20.0                          # rule 5: the carrier at rest
+FAX_ENDS = 100                              # lines at each end of a chart that tell its slant
+
+
+@dataclass
+class FaxMeasure:
+    percent: list[float] = field(default_factory=list)          # rule 1's, each run
+    filter_percent: list[float] = field(default_factory=list)   # its filter's part
+    loads: list[str] = field(default_factory=list)
+    charts: Counter[float] = field(default_factory=Counter)     # sent, by SNR
+    framed: Counter[float] = field(default_factory=Counter)     # rule 2's
+    points: dict[float, list[float]] = field(default_factory=dict)  # how far each framed chart is, by SNR
+    blacks: dict[float, list[float]] = field(default_factory=dict)  # percent right, each whole chart, by SNR
+    whites: dict[float, list[float]] = field(default_factory=dict)
+    one_for_one: dict[float, list[float]] = field(default_factory=dict)     # of the black points, once corrected
+    greys: dict[float, list[float]] = field(default_factory=dict)   # each grey's mean error, percent of the scale
+    slants: list[int] = field(default_factory=list)
+    late: int = 0                                               # charts joined late
+    late_kept: int = 0
+    late_s: list[float] = field(default_factory=list)           # when each was shown
+    invented: list[str] = field(default_factory=list)           # returned, not sent, or in two
+    noise_s: float = 0.0
+    noise_charts: int = 0
+    rest_charts: int = 0
+
+
+def decode_fax(scene: Any) -> tuple[list[fax.Chart], float | None]:
+    """A scene at the channel's rate through the core's channel filter: its
+    charts, and when the first one was shown."""
+    filtering = _Channel(ChannelInput(0.0, fax.CHANNEL_WIDTH_HZ, fax.CHANNEL_RATE_HZ), 0.0, scene.rate_hz, 1.0)
+    delay_s = filtering.filter._delay / scene.rate_hz
+    decoder = fax.FaxDecoder()
+    charts: list[fax.Chart] = []
+    shown = None
+    step = round(scene.rate_hz)
+    for start in range(0, scene.end + step, step):
+        charts += decoder.process(filtering.filter.process(scene.block(start, step)))
+        if shown is None and decoder.receiving is not None:
+            shown = (start + step) / scene.rate_hz
+    charts += decoder.finish()
+    for chart in charts:
+        chart.start_s -= delay_s
+    return charts, shown
+
+
+def fax_sent(result: FaxMeasure, scene: Any, charts: Sequence[fax.Chart]) -> list[tuple[Any, float, fax.Chart]]:
+    """Each chart sent in a scene with the time of its first line and the
+    chart returned for it; those returned besides were invented."""
+    found = []
+    left = list(charts)
+    for each in scene.transmissions:
+        first_s = each.start / scene.rate_hz + each.first_line_s
+        last_s = each.start / scene.rate_hz + each.last_line_s
+        near = [chart for chart in left if first_s - 5 < chart.start_s < last_s]
+        if near:
+            found.append((each, first_s, near[0]))
+            left.remove(near[0])
+    for chart in left:
+        result.invented.append(f"{chart.lines} lines at {chart.start_s:.1f} s, found by its {chart.found}")
+    return found
+
+
+def fax_framing(result: FaxMeasure, scene: Any, charts: Sequence[fax.Chart]) -> None:
+    """Rule 2's tally."""
+    for each in scene.transmissions:
+        result.charts[each.level_db] += 1
+    for each, first_s, chart in fax_sent(result, scene, charts):
+        away = (chart.start_s - first_s) / each.line_s * fax.width(576)
+        if chart.framed:
+            result.points.setdefault(each.level_db, []).append(away)
+        result.framed[each.level_db] += (
+            chart.found == "tones" and (chart.speed, chart.index) == (each.speed, each.index) and chart.framed
+            and abs(away) <= FAX_FRAMED_POINTS and chart.ended == "tone")
+
+
+def fax_away(received: np.ndarray, sent: np.ndarray) -> int:
+    """How many points to the right of those sent the lines received are."""
+    spectra = [np.fft.rfft(each - each.mean(), axis=1) for each in (received.astype(float), sent.astype(float))]
+    match = np.fft.irfft((spectra[0] * np.conj(spectra[1])).sum(axis=0), sent.shape[1])
+    place = int(np.argmax(match))
+    return place if place <= sent.shape[1] // 2 else place - sent.shape[1]
+
+
+def fax_image(result: FaxMeasure, scene: Any, charts: Sequence[fax.Chart]) -> None:
+    """Rule 3's tally, on a whole chart."""
+    for each, first_s, chart in fax_sent(result, scene, charts):
+        level, across = each.level_db, chart.pixels.shape[1]
+        count = min(chart.lines, len(each.pixels))
+        sent, received = each.pixels[:count], chart.pixels[:count]
+        # Where each point received begins and ends among those sent.
+        points = np.arange(count * across + 1) * (60 / each.speed) / each.line_s
+        points += (chart.start_s - first_s) / each.line_s * across
+        places = np.clip(points.astype(np.int64), 0, count * across - 1)
+        flat = sent.reshape(-1)
+        begun, ended = flat[places[:-1]], flat[places[1:]]
+        during = np.where(begun == ended, begun.astype(np.int16), np.int16(-1)).reshape(count, across)
+        result.blacks.setdefault(level, []).append(100 * float((received[during == 0] < 128).mean()))
+        result.whites.setdefault(level, []).append(100 * float((received[during == 255] >= 128).mean()))
+        for grey in fax_modulator.GREYS[1:-1]:
+            error = float(received[during == grey].mean()) - grey
+            result.greys.setdefault(level, []).append(100 * error / 255)
+        slant_ppm = -each.clock_ppm             # a slow clock's lines are longer, and lean to the right
+        straight = fax.corrected(received, 0, slant_ppm)
+        ends = min(FAX_ENDS, count // 2)
+        first, last = fax_away(straight[:ends], sent[:ends]), fax_away(straight[-ends:], sent[-ends:])
+        result.slants.append(last - first)
+        straight = fax.corrected(received, -first, slant_ppm)
+        result.one_for_one.setdefault(level, []).append(100 * float((straight[sent == 0] < 128).mean()))
+
+
+def time_fax(seconds: float, seed: int) -> tuple[float, float]:
+    """A chart being received from the receiver's rate: percent of one core,
+    and the filter's part."""
+    size = block_size(RECEIVER_RATE_HZ)
+    scene = fax_modulator.whole(RECEIVER_RATE_HZ, FAX_IMAGE_DB, seed, lines=2 * math.ceil(seconds) + 60)
+    sent = scene.transmissions[0]
+    sent.offset_hz += FAX_CENTRE_HZ
+    channel = ChannelInput(FAX_CENTRE_HZ, fax.CHANNEL_WIDTH_HZ, fax.CHANNEL_RATE_HZ)
+    filtering = _Channel(channel, 0.0, RECEIVER_RATE_HZ, 1.0)
+    decoder = fax.FaxDecoder()
+    # Its last seconds of phasing and what follows, the decoder on the chart.
+    start = sent.start + round((sent.first_line_s - 12.0) * RECEIVER_RATE_HZ)
+    filtered = whole = blocks = 0
+    while blocks * size < seconds * RECEIVER_RATE_HZ:
+        samples = scene.block(start, size)
+        start += size
+        timed = decoder.receiving is not None
+        began = time.thread_time_ns()
+        part = filtering.filter.process(samples)
+        between = time.thread_time_ns()
+        decoder.process(part)
+        if timed:
+            whole += time.thread_time_ns() - began
+            filtered += between - began
+            blocks += 1
+        elif start > sent.end(RECEIVER_RATE_HZ):
+            raise RuntimeError("the chart to time was not found")
+    period = blocks * size / RECEIVER_RATE_HZ
+    return whole / 1e9 / period * 100, filtered / 1e9 / period * 100
+
+
+def measure_fax(options: argparse.Namespace, progress: Callable[[str], None]) -> FaxMeasure:
+    result = FaxMeasure()
+    rate_hz = fax.CHANNEL_RATE_HZ
+    for number in range(options.runs):
+        seed = options.seed + number
+        progress(f"Run {number + 1} of {options.runs}")
+        progress("  processor time")
+        percent, filter_percent = time_fax(options.seconds, seed)
+        result.percent.append(percent)
+        result.filter_percent.append(filter_percent)
+        result.loads.append(load())
+        progress("  short charts at each SNR")
+        scene = fax_modulator.framed(rate_hz, options.charts, seed)
+        fax_framing(result, scene, decode_fax(scene)[0])
+        progress("  whole charts")
+        for level in (FAX_IMAGE_DB, FAX_GREY_DB):
+            scene = fax_modulator.whole(rate_hz, level, seed)
+            fax_image(result, scene, decode_fax(scene)[0])
+        progress("  charts joined late")
+        for scene in fax_modulator.joined(rate_hz, options.charts, FAX_LATE_DB, seed):
+            charts, shown = decode_fax(scene)
+            result.late += 1
+            for _, _, chart in fax_sent(result, scene, charts):
+                if shown is not None:
+                    result.late_s.append(shown)
+                    result.late_kept += shown <= FAX_LATE_S and not chart.complete
+    result.noise_s = options.noise_s
+    seed = options.seed + options.runs
+    progress(f"Noise alone, {options.noise_s:g} s")
+    scene = fax_modulator.quiet(rate_hz, options.noise_s, seed)
+    charts = decode_fax(scene)[0]
+    result.noise_charts = len(charts)
+    fax_sent(result, scene, charts)
+    progress(f"A carrier at rest, {options.noise_s:g} s")
+    for offset_hz in (-fax.DEVIATION_HZ, 0.0, fax.DEVIATION_HZ):
+        scene = fax_modulator.resting(rate_hz, options.noise_s / 3, seed, FAX_REST_DB, offset_hz)
+        charts = decode_fax(scene)[0]
+        result.rest_charts += len(charts)
+        fax_sent(result, scene, charts)
+    return result
+
+
+def fax_verdicts(result: FaxMeasure) -> list[str]:
+    def verdict(passes: bool) -> str:
+        return "passes" if passes else "fails"
+
+    cost = statistics.median(result.percent)
+    framed = 100 * result.framed[FAX_FRAMED_DB] / max(result.charts[FAX_FRAMED_DB], 1)
+    black, white = (statistics.fmean(each.get(FAX_IMAGE_DB, [0.0])) for each in (result.blacks, result.whites))
+    grey = max((abs(error) for error in result.greys.get(FAX_GREY_DB, [100.0])))
+    slant = max((abs(points) for points in result.slants), default=fax.width(576))
+    late = 100 * result.late_kept / max(result.late, 1)
+    return [
+        f"1. Processor time, the filter included, median of the runs: a chart being received {cost:.1f}% of one core"
+        f" (rule {FAX_LIMIT_PCT:g}%): {verdict(cost < FAX_LIMIT_PCT)}.",
+        f"2. At {FAX_FRAMED_DB:g} dB in 3 kHz: {framed:.1f}% of the charts started by their tone, framed within"
+        f" {FAX_FRAMED_POINTS:g} points and ended by their tone (rule {FAX_FRAMED_PCT:g}%):"
+        f" {verdict(framed >= FAX_FRAMED_PCT)}.",
+        f"3. At {FAX_IMAGE_DB:g} dB: {black:.1f}% of the black points and {white:.1f}% of the white ones right"
+        f" (rule {FAX_IMAGE_PCT:g}%): {verdict(min(black, white) >= FAX_IMAGE_PCT)}; at {FAX_GREY_DB:g} dB, the greys"
+        f" within {grey:.1f}% (rule {FAX_GREY_PCT:g}%): {verdict(grey <= FAX_GREY_PCT)}; the last lines within"
+        f" {slant} points of the first ones, once straightened (rule {FAX_SLANT_POINTS}):"
+        f" {verdict(slant <= FAX_SLANT_POINTS)}.",
+        f"4. At {FAX_LATE_DB:g} dB: {late:.1f}% of the charts joined late kept, shown within {FAX_LATE_S:g} s and"
+        f" marked incomplete (rule {FAX_LATE_PCT:g}%): {verdict(late >= FAX_LATE_PCT)}.",
+        f"5. Charts returned, not sent or in two: {len(result.invented)}, of which {result.noise_charts} over"
+        f" {result.noise_s:g} s of noise alone and {result.rest_charts} over as long of a carrier at rest (rule 0):"
+        f" {verdict(not result.invented)}.",
+    ]
+
+
+def fax_report(result: FaxMeasure, options: argparse.Namespace, started: datetime, first_load: str) -> list[str]:
+    lines = [
+        "# The weather fax's decoding: processor time, framing and image (the fax's spike)",
+        "",
+        f"- Measured on {started:%Y-%m-%d %H:%M} UTC, {options.runs} runs; seeds {options.seed} to"
+        f" {options.seed + options.runs - 1}; then {result.noise_s:g} s of noise alone and of a carrier at rest.",
+        f"- Processor: {processor()}, {os.cpu_count()} logical processors; load average {first_load} at start,"
+        f" {', '.join(result.loads)} after each run's processor time.",
+        f"- Python {platform.python_version()}, NumPy {np.__version__}.",
+        f"- Each run, {options.charts} short charts at each SNR, of every speed, index and phasing, a chart of ten"
+        f" minutes at {FAX_IMAGE_DB:g} and at {FAX_GREY_DB:g} dB, and {options.charts} joined late, each carrier within"
+        f" {fax_modulator.OFFSET_HZ:g} Hz and each clock {fax_modulator.CLOCK_PPM:g} ppm off, over white noise, the SNR"
+        f" in 3 kHz; and a chart at {FAX_IMAGE_DB:g} dB from {megas(RECEIVER_RATE_HZ)} MS/s, {options.seconds:g} s.",
+        "",
+        "## Verdicts",
+        "",
+        *fax_verdicts(result),
+        "",
+        "## Charts framed",
+        "",
+        "| SNR (dB) | Charts | Started, framed and ended | Farthest from their first point |",
+        "| --- | --- | --- | --- |",
+    ]
+    for level in fax_modulator.LEVELS_DB:
+        away = max((abs(points) for points in result.points.get(level, [])), default=None)
+        lines.append(f"| {level:g} | {result.charts[level]} | {share(result.framed[level], result.charts[level])}"
+                     f" | {'none framed' if away is None else f'{away:.1f} points'} |")
+    lines += [
+        "",
+        "## The image",
+        "",
+        "| SNR (dB) | Black points right | White points right | Greys, farthest mean error"
+        " | Black points one for one |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    for level in sorted(result.blacks):
+        lines.append(f"| {level:g} | {statistics.fmean(result.blacks[level]):.1f}%"
+                     f" | {statistics.fmean(result.whites[level]):.1f}%"
+                     f" | {max(abs(error) for error in result.greys[level]):.1f}%"
+                     f" | {statistics.fmean(result.one_for_one[level]):.1f}% |")
+    lines += [
+        "",
+        "## Processor time",
+        "",
+        f"Percent of one core, each run: a chart {', '.join(f'{percent:.1f}' for percent in result.percent)}, of which"
+        f" its filter {', '.join(f'{percent:.1f}' for percent in result.filter_percent)}.",
+        "",
+        "## Apart from the rules",
+        "",
+        "Charts joined late, shown after at most"
+        f" {max(result.late_s, default=0.0):.0f} s.",
+    ]
+    if result.invented:
+        lines += ["", "## Returned, not sent, or in two", ""] + [f"- {each}" for each in result.invented[:20]]
+    return lines
+
+
+def main_fax(options: argparse.Namespace, out: TextIO, err: TextIO, started: datetime, first_load: str) -> int:
+    """The weather fax's measure, its tables printed and written."""
+    def progress(line: str) -> None:
+        print(line, file=err, flush=True)
+
+    try:
+        result = measure_fax(options, progress)
+    except KeyboardInterrupt:
+        print("Interrupted: no table.", file=err)
+        return EXIT_INTERRUPTED
+    return write_tables("\n".join(fax_report(result, options, started, first_load)) + "\n", options, out, err)
+
+
 def positive(kind: type) -> Callable[[str], object]:
     def parse(text: str) -> object:
         value = kind(text)
@@ -4126,6 +4455,7 @@ OWN = {
     "ft4": {"runs": FT4_RUNS, "noise_s": NOISE_S, "slots": FT8_SLOTS},
     "lora": {"runs": LORA_RUNS, "seconds": LORA_SECONDS, "noise_s": NOISE_S, "frames": LORA_FRAMES},
     "navtex": {"runs": NAVTEX_RUNS, "seconds": NAVTEX_SECONDS, "noise_s": NOISE_S, "messages": NAVTEX_MESSAGES},
+    "fax": {"runs": FAX_RUNS, "seconds": FAX_SECONDS, "noise_s": NOISE_S, "charts": FAX_CHARTS},
 }
 
 
@@ -4161,14 +4491,17 @@ def build_parser() -> argparse.ArgumentParser:
                     " frames found at each SNR, and any frame returned that was not sent, over the noise alone"
                     " too. NAVTEX's, on fictitious stations' messages: the processor time of four channels, the"
                     " characters read at each SNR, and any message returned that was not sent, over the noise"
-                    " alone too. No receiver, no network.")
+                    " alone too. The weather fax's, on made-up charts: the processor time of one being received,"
+                    " the charts framed at each SNR, the image's points and slant, the charts joined late, and any"
+                    " chart returned that was not sent, over the noise and a carrier alone too. No receiver, no"
+                    " network.")
     parser.add_argument("--plugin", choices=tuple(OWN), default="adsb",
                         help="the plugin whose decoding is measured (default adsb)")
     parser.add_argument("--runs", type=positive(int),
                         help=f"runs, each with fresh state (default 5, SSTV {SSTV_RUNS}, ISM {ISM_RUNS},"
                              f" AIS {AIS_RUNS}, pagers {PAGERS_RUNS}, FLEX {FLEX_RUNS}, Meteor-M {METEOR_RUNS},"
                              f" FT8 {FT8_RUNS}, FT4 {FT4_RUNS}, LoRa {LORA_RUNS},"
-                             f" NAVTEX {NAVTEX_RUNS})")
+                             f" NAVTEX {NAVTEX_RUNS}, fax {FAX_RUNS})")
     parser.add_argument("--seconds", type=positive(float),
                         help="ADS-B, APRS, ISM, AIS, pagers and FLEX: seconds of signal timed at each rate in each"
                              f" run and each measure (default 10, AIS {AIS_SECONDS:g}, pagers {PAGERS_SECONDS:g},"
@@ -4176,7 +4509,8 @@ def build_parser() -> argparse.ArgumentParser:
                              f" each mode (default {METEOR_SECONDS:g}); FT8: seconds of a band's channel timed in"
                              f" each run (default 10); LoRa: seconds of busy channels timed in each run"
                              f" (default {LORA_SECONDS:g}); NAVTEX: seconds of four busy channels timed in each run"
-                             f" (default {NAVTEX_SECONDS:g})")
+                             f" (default {NAVTEX_SECONDS:g}); fax: seconds of a chart timed in each run"
+                             f" (default {FAX_SECONDS:g})")
     parser.add_argument("--warmup-s", type=positive(float),
                         help="ADS-B: seconds of signal decoded first in each run, not timed (default 1)")
     parser.add_argument("--rates", type=rate_list,
@@ -4187,8 +4521,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help=f"APRS: packets in each run, near the channel's centre and again off it"
                              f" (default {PACKETS})")
     parser.add_argument("--noise-s", type=positive(float),
-                        help=f"APRS, SSTV, ISM, AIS, pagers, FLEX, Meteor-M, FT8, FT4, LoRa and NAVTEX: seconds of noise"
-                             f" alone decoded after the runs, on each of ISM's channels and in each of Meteor-M's and FT8's modes"
+                        help=f"every plugin but ADS-B: seconds of noise alone decoded after the runs, on each of ISM's"
+                             f" channels and in each of Meteor-M's and FT8's modes; fax: and as long of a carrier alone"
                              f" (default {NOISE_S:g})")
     parser.add_argument("--images", type=positive(int),
                         help=f"SSTV: images of each family with their VIS at each level, each way and each run"
@@ -4209,6 +4543,9 @@ def build_parser() -> argparse.ArgumentParser:
                              f" run (default {NAVTEX_MESSAGES})")
     parser.add_argument("--pages", type=positive(int),
                         help=f"pagers: pages at each C/N at each rate in each run (default {PAGERS_PAGES})")
+    parser.add_argument("--charts", type=positive(int),
+                        help=f"fax: short charts at each SNR, and charts joined late, in each run"
+                             f" (default {FAX_CHARTS})")
     parser.add_argument("--slots", type=positive(int),
                         help=f"FT8: FT8's slots at each SNR in each run, WSPR's two minutes a fifth as many;"
                              f" FT4: its slots at each SNR in each run (default {FT8_SLOTS})")
@@ -4261,6 +4598,8 @@ def main(argv: Sequence[str] | None = None, out: TextIO = sys.stdout, err: TextI
         return main_lora(options, out, err, started, first_load)
     if options.plugin == "navtex":
         return main_navtex(options, out, err, started, first_load)
+    if options.plugin == "fax":
+        return main_fax(options, out, err, started, first_load)
     runs: list[Run] = []
     paced_runs: list[PacedRun] = []
     tallies = {rate: Tally() for rate in options.rates}
