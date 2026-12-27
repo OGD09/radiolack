@@ -388,6 +388,56 @@ class ImagesTest(unittest.TestCase):
         results.add(Output(messages=[{"n": 1}]), 5.0)
         self.assertEqual(results.live_version, version)
 
+    def test_a_grey_image_that_grows(self) -> None:
+        # A weather chart: grey, and nothing tells its length beforehand.
+        results = Results(images=2)
+        rows = np.arange(24, dtype=np.uint8).reshape(6, 4)
+        results.add(Output(live=Live({}, Picture("c", 1.0, "chart", rows[:2], 4))), 1.0)
+        _, image, pixels = results.live(None, 0)
+        self.assertEqual((image["width"], image["height"], image["rows"], image["grey"]), (4, 4, 2, True))
+        self.assertEqual(pixels, rows[:2].tobytes())
+        # More room for it: a client keeps the rows it holds and receives the next ones alone.
+        results.add(Output(live=Live({}, Picture("c", 1.0, "chart", rows[:5], 8))), 2.0)
+        _, image, pixels = results.live("c", 2)
+        self.assertEqual((image["height"], image["rows"], image["first_row"]), (8, 5, 1))
+        self.assertEqual(pixels, rows[1:5].tobytes())
+        self.assertEqual(results.live(None, 0)[2], rows[:5].tobytes())
+        # Ended, a grey file, and one of its thumbnail; its overlay drawn in its colour.
+        chart = np.full((600, 500), 200, np.uint8)
+        overlay = np.zeros_like(chart)
+        overlay[7, 9] = 255
+        results.add(Output(pictures=[Picture("c", 1.0, "chart", chart, 600, overlay=overlay, overlay_rgb=(1, 2, 3))]),
+                    3.0)
+        kept = results.image(1)
+        assert kept is not None
+        self.assertEqual(png_pixels(kept["png"], colour=0), (500, 600, chart.tobytes()))
+        self.assertEqual(png_pixels(kept["thumbnail"], colour=0), (320, 384, bytes([200]) * 320 * 384))
+        width, _, lined = png_pixels(kept["png_saved"])
+        at = 3 * (7 * width + 9)
+        self.assertEqual((lined[at:at + 3], lined[:3]), (bytes((1, 2, 3)), bytes([200] * 3)))
+
+    def test_a_large_image_joined_late_goes_a_part_at_a_time(self) -> None:
+        results = Results(images=2)
+        rows = np.random.default_rng(5).integers(0, 256, (400, 1810), np.uint8)
+        results.add(Output(live=Live({}, Picture("c", 1.0, "chart", rows, 500))), 1.0)
+        held, received = 0, bytearray()
+        for part in range(1, 20):
+            _, image, pixels = results.live("c" if held else None, held)
+            self.assertLessEqual(len(pixels), core.LIVE_BYTES)
+            del received[image["first_row"] * 1810:]
+            received += pixels
+            self.assertGreater(image["rows"], held)
+            held = image["rows"]
+            if held == results.live_rows:
+                break
+        self.assertEqual((bytes(received), part), (rows.tobytes(), 6))
+        # However wide its rows, two at least, so that it goes on.
+        results.add(Output(live=Live({}, Picture("w", 1.0, "wide", np.zeros((4, 8192, 3), np.uint8), 4))), 2.0)
+        with mock.patch.object(core, "LIVE_BYTES", 1000):
+            self.assertEqual([results.live("w", rows)[1]["rows"] for rows in (0, 2, 3)], [2, 3, 4])
+        results.add(Output(live=Live({})), 3.0)
+        self.assertEqual(results.live_rows, 0)
+
     def test_keeps_the_latest_images_as_png_files(self) -> None:
         results = Results(images=2)
         version = results.version
@@ -417,7 +467,8 @@ class ImagesTest(unittest.TestCase):
 
     def test_refuses_images_it_cannot_keep(self) -> None:
         results = Results(images=2)
-        for output in (Output(pictures=[Picture("a", 1.0, "x", np.zeros((2, 3), np.uint8), 2)]),
+        for output in (Output(pictures=[Picture("a", 1.0, "x", np.zeros(6, np.uint8), 2)]),
+                       Output(pictures=[Picture("a", 1.0, "x", np.zeros((2, 3, 4), np.uint8), 2)]),
                        Output(pictures=[Picture("a", 1.0, "x", np.zeros((2, 3, 3), np.float32), 2)]),
                        Output(live=Live({}, self.picture("a", 5, height=4))),
                        Output(live=Live({}, self.picture("a", 1, height=pngfile.MAX_SIDE + 1)))):

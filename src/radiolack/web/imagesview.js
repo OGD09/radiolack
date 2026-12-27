@@ -71,8 +71,9 @@ const TUNE_RANGE_DB = 40;
 
 /**
  * The image being received with the rows that the `plugin_live` message
- * brings: `held` filled in place, or a new image for another key or size.
- * Null while none is being received.
+ * brings: `held` filled in place, or a new image for another key or size,
+ * which keeps the rows held when the same image has more room. Null while
+ * none is being received.
  * @param {LiveImage | null} held
  * @param {LiveRows | null} rows
  * @returns {LiveImage | null}
@@ -83,15 +84,19 @@ export function receive(held, rows) {
   if (!image || image.key !== rows.key || image.width !== rows.width || image.height !== rows.height) {
     const rgba = new Uint8ClampedArray(rows.width * rows.height * 4);
     for (let n = 3; n < rgba.length; n += 4) rgba[n] = 255;
+    if (image && image.key === rows.key && image.width === rows.width) {
+      rgba.set(image.rgba.subarray(0, Math.min(image.rows, rows.height) * rows.width * 4));
+    }
     image = { key: rows.key, startedS: rows.startedS, label: rows.label, width: rows.width, height: rows.height,
       rows: 0, fields: {}, rgba };
   }
-  const { pixels, firstRow } = rows;
+  const { pixels, firstRow, grey } = rows;
+  const each = grey ? 1 : 3;
   let at = firstRow * rows.width * 4;
-  for (let n = 0; n + 2 < pixels.length; n += 3, at += 4) {
+  for (let n = 0; n + each <= pixels.length; n += each, at += 4) {
     image.rgba[at] = pixels[n];
-    image.rgba[at + 1] = pixels[n + 1];
-    image.rgba[at + 2] = pixels[n + 2];
+    image.rgba[at + 1] = pixels[grey ? n : n + 1];
+    image.rgba[at + 2] = pixels[grey ? n : n + 2];
   }
   image.rows = rows.rows;
   image.label = rows.label;

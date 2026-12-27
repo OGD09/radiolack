@@ -1854,7 +1854,8 @@ def _coalesced(waiting: dict[str, Any], message: dict[str, Any]) -> dict[str, An
         first, gap = before["first_row"], image["first_row"] - before["first_row"]
         if gap <= 0 or image["first_row"] > before["rows"]:
             return message      # the second carries every row the first did, or neither has some
-        kept = base64.b64decode(before["pixels"], validate=True)[:gap * image["width"] * 3]
+        row_bytes = image["width"] * (1 if image.get("grey") else 3)
+        kept = base64.b64decode(before["pixels"], validate=True)[:gap * row_bytes]
         pixels = kept + base64.b64decode(image["pixels"], validate=True)
     except (KeyError, TypeError, binascii.Error):
         return message

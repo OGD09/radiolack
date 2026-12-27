@@ -1592,7 +1592,13 @@ preferences apart from this computer's.
     the rows from `first_row` to `rows`, RGB, 8 bits a colour, row after
     row: the rows that this interface lacks of that image, from the one
     before the latest it received, which a mode may finish with its next
-    line, or every row of an image it has not received. Its `fields`, the
+    line, or those from the first of an image it has not received, 128 KiB
+    of them at most: `rows` is then the last of those sent, and the next
+    ones follow in the next messages, a few a second. `grey`, true for an
+    image in grey, a weather chart, whose `pixels` are then one byte each;
+    absent for the others. `height` may grow from a message to the next
+    for an image whose length nothing tells beforehand, the rows received
+    staying. Its `fields`, the
     plugin's own, are those of the results' images, SSTV's with
     `left_s`, the seconds the image has left, and `vfo_mode`, the VFO's.
     As the plugin stops, an empty `fields` and a null `image` go to the
@@ -3004,6 +3010,11 @@ and later.
   `mesh`. An older interface ignores the fields and asks for the files
   through the stream, which still gives them; an older engine gives no
   such field, and an interface then asks it through the stream.
+  On 2026-12-27, an image being received in grey, `grey`, one whose
+  `height` grows, and 128 KiB of its rows at most in a message
+  (plugins.md, Weather fax), without a new version: only the weather fax
+  sends the first two, which an older interface does not decode, and an
+  older engine sends every row at once.
 - 8 (2026-12-06): a field's key between braces in a plugin's message's
   `says`, such as `{speed_km_h}`, which the message carries as a number
   beside it and which the interface shows in the units it chooses, as

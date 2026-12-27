@@ -17,7 +17,9 @@ among its settings names (``Plugin.input_setting``), as APRS's Listen:
 
 - "audio": the VFO's audio, 16-bit samples given as floats from -1 to 1,
   at the audio rate, 12 kHz or 32 kHz in WFM, with the VFO's mode; a
-  plugin that names the modes it decodes waits in any other;
+  plugin that names the modes it decodes waits in any other; one that may
+  take a channel too, and reserves its receiver for it, takes its channel
+  while it holds it, as one of the VFO's channel does;
 - "channel": a channel of the span, which a ``dsp.FftFilter`` shifts and
   resamples from the receiver's samples without moving the receiver or the
   VFO; the plugin names its frequency, width and rate from its settings,
@@ -128,7 +130,8 @@ the latest kept within a limit; and, for a plugin that gives images
 (``Plugin.images``; docs/design/plugins.md, SSTV's images), its images:
 what it shows as it decodes (``Live``), the image being received among
 it, whose rows the results copy as they come, a few times a second to
-the interfaces, and the images that ended, complete or not, each kept as
+the interfaces, ``LIVE_BYTES`` at most each time, so that a large image
+joined late holds nothing up, and the images that ended, complete or not, each kept as
 a PNG file's bytes, the latest ``Plugin.images`` of them, numbered from 1
 in each run, which an interface asks for one by one and which the radio
 saves into the recordings folder when asked, or as each ends while the
@@ -251,6 +254,7 @@ MESH_VIEW = "mesh"              # its mesh alone, without a file
 _OWN_VIEWS = (OVERLAY_VIEW, FIRST_VIEW, THUMBNAIL_VIEW, MESH_VIEW)     # no plugin's view takes these names
 THUMBNAIL_SIDE = 384            # a thumbnail's longest side, a gallery's item on a phone; a smaller image has none
 MESH_POINTS_MAX = 4096          # an image's mesh's points at most
+LIVE_BYTES = 128 * 1024         # of the image being received, sent at once at most: the rest a moment later
 CHANNEL_ATTENUATION_DB = 70.0   # a channel's filter, as the VFO's front filter
 MAX_WHY = 200                   # characters of an error kept in a plugin's state
 RECORDING_ENDED = "it decoded the recording to its end"     # a run on a recording, once it read the whole
@@ -530,8 +534,10 @@ class Picture:
     plugin's own, the same while it is received; ``started_s``, when it
     started, as ``time.time()``; ``label``, what names its file after its
     plugin, such as its mode; ``pixels``, its rows so far, RGB from 0 to
-    255 (rows, width, 3), and ``height``, its rows once whole; ``fields``,
-    JSON values that tell of it, such as its mode, its frequency and
+    255 (rows, width, 3), or grey (rows, width), and ``height``, its rows
+    once whole, or, for an image whose length nothing tells beforehand, a
+    weather chart, as many as it has room for, which may grow while it is
+    received; ``fields``, JSON values that tell of it, such as its mode, its frequency and
     whether it is complete. An image seen several ways, such as a Meteor-M
     pass's composite and its channels, names its first view, ``pixels``,
     with ``view``, and gives the others in ``views``, by their names, each
@@ -956,7 +962,7 @@ class Plugin:
             raise ValueError(f"plugin {self.id}: a plugin that may take the VFO's channel alone names it")
         if self.reserve is not None and self.inputs != ("receiver",) and (
                 not {"channel", "channels"} & set(self.inputs)
-                or not set(self.inputs) <= {"channel", "channels", "vfo"}):
+                or not set(self.inputs) <= {"channel", "channels", "vfo", "audio"}):
             raise ValueError(f"plugin {self.id}: a receiver or channel plugin alone reserves its receiver")
         if self.reserve_planned is not None and (self.reserve is not None or self.inputs != ("channels",)):
             raise ValueError(f"plugin {self.id}: a plugin that takes several channels alone reserves its receiver by"
@@ -1283,7 +1289,7 @@ class Results:
         encoded here, in the plugin's thread."""
         ended = []
         for picture in output.pictures:
-            pixels = _rgb(picture.pixels, "an image that ended")
+            pixels = _pixels(picture.pixels, "an image that ended")
             if not len(pixels):
                 continue        # not a row came: nothing to show
             views = _views(picture, pixels.shape[:2])
@@ -1292,7 +1298,7 @@ class Results:
             drawn = overlay is not None and colour is not None and bool(overlay.any())
             if drawn:
                 assert overlay is not None and colour is not None
-                lined = pixels.copy()
+                lined = pixels.copy() if pixels.ndim == 3 else np.repeat(pixels[:, :, None], 3, axis=2)
                 lined[overlay > 0] = colour
             small = _thumbnail(pixels)
             ended.append({"key": str(picture.key), "started_s": float(picture.started_s), "label": str(picture.label),
@@ -1326,19 +1332,21 @@ class Results:
     def _receive(self, picture: Picture | None) -> None:
         """Copy the image being received's rows that came since the latest
         block, and the one before them, which a mode may finish with the
-        next line; another image starts a new array. Under the lock."""
+        next line; another image, or more room for this one, starts a new
+        array. Under the lock."""
         if picture is None:
             self._received = None
             return
-        pixels = _rgb(picture.pixels, "the image being received")
-        height, width = int(picture.height), pixels.shape[1] if pixels.ndim == 3 else 0
-        if not (0 < height <= pngfile.MAX_SIDE and 0 < width <= pngfile.MAX_SIDE and len(pixels) <= height):
+        pixels = _pixels(picture.pixels, "the image being received")
+        height = int(picture.height)
+        if not (0 < height <= pngfile.MAX_SIDE and len(pixels) <= height):
             raise ValueError(f"the image being received has 1 to {pngfile.MAX_SIDE} pixels a side, "
                              "its rows within its height")
         received = self._received
-        if received is None or received.key != picture.key or received.pixels.shape[:2] != (height, width):
+        shape = (height, *pixels.shape[1:])
+        if received is None or received.key != picture.key or received.pixels.shape != shape:
             received = self._received = _Received(str(picture.key), float(picture.started_s), str(picture.label),
-                                                  np.zeros((height, width, 3), np.uint8), 0, {})
+                                                  np.zeros(shape, np.uint8), 0, {})
         first = max(0, min(received.rows, len(pixels)) - 1)
         received.pixels[first:len(pixels)] = pixels[first:]
         received.rows = len(pixels)
@@ -1348,16 +1356,27 @@ class Results:
         """What the plugin shows: its fields, and the image being received,
         if any, with the rows to send to an interface that holds ``rows``
         of the image ``key`` (from the one before the latest it holds), or
-        all of them for another image; their pixels, RGB, row after row."""
+        from the first for another image, ``LIVE_BYTES`` of them at most, the
+        next ones going after them (``live_rows``); their pixels, RGB, or
+        grey where the image says so, row after row."""
         with self._lock:
             received = self._received
             if received is None:
                 return dict(self._live_fields), None, b""
+            pixels = received.pixels
             first = max(0, min(rows, received.rows) - 1) if key == received.key else 0
+            last = min(received.rows, first + max(2, LIVE_BYTES // pixels[:1].nbytes))
             image = {"key": received.key, "started_s": received.started_s, "label": received.label,
-                     "width": received.pixels.shape[1], "height": received.pixels.shape[0],
-                     "rows": received.rows, "first_row": first, "fields": dict(received.fields)}
-            return dict(self._live_fields), image, received.pixels[first:received.rows].tobytes()
+                     "width": pixels.shape[1], "height": pixels.shape[0],
+                     "rows": last, "first_row": first, "fields": dict(received.fields),
+                     **({"grey": True} if pixels.ndim == 2 else {})}
+            return dict(self._live_fields), image, pixels[first:last].tobytes()
+
+    @property
+    def live_rows(self) -> int:
+        """The rows of the image being received so far, 0 without one."""
+        with self._lock:
+            return 0 if self._received is None else self._received.rows
 
     def images(self) -> list[dict[str, Any]]:
         """The images kept, the newest first, without their bytes: each
@@ -2194,13 +2213,13 @@ def _code_lines(error: BaseException) -> str:
     return ", ".join(f"{frame.filename.rsplit('/', 1)[-1]}:{frame.lineno} in {frame.name}" for frame in frames)
 
 
-def _rgb(pixels: object, what: str) -> np.ndarray:
-    """``pixels`` as rows of RGB bytes (rows, width, 3); raises TypeError
-    for anything else."""
+def _pixels(pixels: object, what: str) -> np.ndarray:
+    """``pixels`` as rows of RGB bytes (rows, width, 3), or of grey ones
+    (rows, width); raises TypeError for anything else."""
     array = np.asarray(pixels)
-    if array.ndim != 3 or array.shape[2] != 3 or not len(array) <= pngfile.MAX_SIDE \
+    if array.ndim not in (2, 3) or array.shape[2:] not in ((), (3,)) or not len(array) <= pngfile.MAX_SIDE \
             or not 0 < array.shape[1] <= pngfile.MAX_SIDE or not (array.dtype == np.uint8 or not len(array)):
-        raise TypeError(f"{what}'s pixels are rows of RGB bytes, 1 to {pngfile.MAX_SIDE} a side")
+        raise TypeError(f"{what}'s pixels are rows of RGB or grey bytes, 1 to {pngfile.MAX_SIDE} a side")
     return array.astype(np.uint8, copy=False)
 
 
@@ -2285,18 +2304,18 @@ def _averages(length: int, shorter: int) -> np.ndarray:
 
 
 def _thumbnail(pixels: np.ndarray) -> np.ndarray | None:
-    """RGB ``pixels`` averaged down to ``THUMBNAIL_SIDE`` on their longest
-    side, or None where they are no larger."""
+    """``pixels``, RGB or grey, averaged down to ``THUMBNAIL_SIDE`` on their
+    longest side, or None where they are no larger."""
     height, width = pixels.shape[:2]
     longest = max(height, width)
     if longest <= THUMBNAIL_SIDE:
         return None
     rows, columns = (max(1, round(side * THUMBNAIL_SIDE / longest)) for side in (height, width))
-    small = np.empty((rows, width, 3), np.float32)
+    small = np.empty((rows, *pixels.shape[1:]), np.float32)
     for n, weights in enumerate(_averages(height, rows)):      # a row at a time: the whole in floats would be heavy
         [covered] = np.nonzero(weights)
         small[n] = np.tensordot(weights[covered], pixels[covered[0]:covered[-1] + 1].astype(np.float32), 1)
-    across = np.einsum("cw,rwk->rck", _averages(width, columns), small, optimize=True)
+    across = np.einsum("cw,rw...->rc...", _averages(width, columns), small, optimize=True)
     return np.clip(np.rint(across), 0, 255).astype(np.uint8)
 
 

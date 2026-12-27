@@ -139,7 +139,7 @@ export function stateText(state, radio, holds) {
 
 /**
  * Where a plugin's own channel lies, for the reservation of one that
- * listens to the VFO: its planned frequency setting's value in MHz, or
+ * listens to the VFO, its channel or its audio: its planned frequency setting's value in MHz, or
  * "its frequency" while none is set.
  * @param {PluginEntry} entry
  * @param {PluginState | undefined} state
@@ -176,7 +176,7 @@ function channelAt(entry, state) {
 export function startChoices(entry, state, radios, shownTunes, plugins, label) {
   const input = takenInput(entry, state);
   const at = state && state.frequencyHz !== null ? `${formatFrequency(state.frequencyHz)} MHz`
-    : input === 'vfo' ? channelAt(entry, state) : 'its frequency';
+    : input === 'vfo' || input === 'audio' ? channelAt(entry, state) : 'its frequency';
   /**
    * The receiver reserved: refused while another plugin holds it.
    * @param {boolean} tunes  the receiver tunes, which the simulated band does not
@@ -246,7 +246,7 @@ export function startChoices(entry, state, radios, shownTunes, plugins, label) {
     // Listening to the VFO, the reservation tunes for its channel, which it then takes (the pagers'), or its
     // channels (FT8 and WSPR's).
     const own = input === 'channel' || input === 'channels'
-      || (input === 'vfo' && (entry.inputs.includes('channel') || entry.inputs.includes('channels')));
+      || ((input === 'vfo' || input === 'audio') && (entry.inputs.includes('channel') || entry.inputs.includes('channels')));
     if (!own || !entry.reserves || runs) {
       return [first];
     }
