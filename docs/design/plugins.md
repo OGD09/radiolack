@@ -9096,7 +9096,9 @@ no real NAVTEX station has been received with it yet.
 
 Designed with the owner on 2026-12-27, right after NAVTEX: the weather
 charts that about twenty-five stations send by fax on shortwave, received only.
-Nothing is built; it comes after NAVTEX.
+Its spike's rules passed the same day
+([The fax's spike's result](#the-faxs-spikes-result-2026-12-27)); the
+plugin is not built.
 
 ### The fax's decisions (2026-12-27)
 
@@ -9181,12 +9183,89 @@ From the WMO's Manual on the Global Telecommunication System (WMO-No.
 - The 60 and 240 lines a minute, and the index 288: written from the WMO's
   manual, no station of the list uses them.
 
+### The fax's spike
+
+On the test modulator's made-up charts, needing no receiver
+(`tools/measure_plugins.py --plugin fax`). Its rules, set with the owner
+on 2026-12-27 before the measure, each SNR in 3 kHz; if one fails, the
+blocks are reworked, twice at most, then the owner decides:
+
+| Question | Passes when |
+| --- | --- |
+| What does it cost? | From 2.4 MS/s, back to back, the channel's filter included, receiving a chart takes under 10% of one core. |
+| Are the charts framed? | At 3 dB, 95% of the charts are started by their tone, at the right speed, framed within 5 points of 1810, and stopped at their end. |
+| Is the image right? | At 10 dB, 95% of the black points and 95% of the white ones are right; at 20 dB, the greys are right within 2% on average; a chart of ten minutes, once straightened, stays straight within one point. |
+| Is a chart joined late kept? | At 10 dB, 95% of them are, begun within 30 s and marked incomplete. |
+| Does it invent? | No chart over an hour of noise alone, nor from a station at rest, its carrier alone, and no chart cut in two. |
+
+White noise is kinder than shortwave, whose fading and interference the
+measure does not reproduce; the owner's reception tells.
+
+`tests/test_measure_plugins.py` runs the measure briefly, never reading
+its figures.
+
+### The fax's spike's result (2026-12-27)
+
+Measured on the owner's laptop, roamer, an Intel Core i7-7500U, with
+`tools/measure_plugins.py --plugin fax` at its defaults, in about four
+minutes, at a load of 1 to 2: three runs, each 20 s of a chart from
+2.4 MS/s, 8 short charts at each of five SNRs, of every speed, index and
+phasing, a chart of ten minutes at 10 and at 20 dB and 8 charts joined
+late; then an hour of noise alone and an hour of a carrier at rest. Each
+carrier is up to 50 Hz off, each clock 30 parts per million. The decoder
+is `fax`, written from the WMO's manual; the test transmitter,
+`tests/fax_modulator.py`, is written from it too, apart from it. The five
+rules pass:
+
+- **Processor time**: a chart being received takes 5.8% of one core at
+  the median, 6.5% at most, within the rule's 10%, the channel's filter
+  about 5% of it.
+- **Framing**: at 3 dB, the 24 charts sent were all started by their tone,
+  at the right speed, framed within 3.6 points and ended by their tone.
+  At 0 dB, 23 of 24.
+- **The image**: at 10 dB, 99.3% of the black points and 99.9% of the
+  white ones right, within the rule's 95%; at 20 dB, all of them, the
+  greys within 0.2%, for the rule's 2%. Straightened by the clock's
+  error, the last lines of a chart of ten minutes are in line with the
+  first ones, to the point.
+- **Joined late**: the 24 charts were all kept, marked incomplete, and
+  shown 16 s at most after they were joined.
+- **Nothing invented**: no chart returned that was not sent, over the
+  noise nor the carrier, and none in two.
+
+| SNR in 3 kHz | Charts framed | Farthest from their first point |
+| --- | --- | --- |
+| 0 dB | 95.8% | 5.2 points |
+| 3 dB | 100% | 3.6 points |
+| 6 dB | 100% | 3.4 points |
+| 10 dB | 100% | 1.9 points |
+| 20 dB | 100% | 1.7 points |
+
+**How a point is judged.** A received point is compared with what the
+station sent while it lasted, and left out where that was two greys. A
+received line never begins exactly with a sent point: compared one for
+one instead, after the shift and the straightening that a hand gives,
+94.2% of the black points are right at 10 dB and 92.1% at 20 dB, under
+the rule's 95%. That is half a point's place at the edges of strokes two
+points wide, not noise, since it does not fall as the signal rises; no
+eye sees it. The rule was read the first way, which tells what the
+reception does.
+
+**Before this measure**, brief trials set the thresholds, so that a tone
+and a phasing are found at 0 dB, and tried a wider channel, 5.6 kHz, which
+costs more and gives no better an image. On trials apart from the rules,
+charts through two paths of 0.5 to 2 ms fading 0.2 to 1 time a second,
+from 10 to 20 dB, were framed and never cut, 12 of 12, and
+radioteletype at 50 and 75 bauds, which the same stations send, started
+no chart.
+
 ### The fax's pull requests
 
 After NAVTEX's, the owner's mock-up approval before the tab's:
 
 1. The spike: the decoding blocks, `tests/fax_modulator.py`, and a measure
-   whose rules are settled with the owner first.
+   whose rules are settled with the owner first
+   ([The fax's spike's result](#the-faxs-spikes-result-2026-12-27)).
 2. The plugin's engine, its list, `--decode fax`.
 3. Its tab: the gallery, the chart being received, Shift and Straighten.
 

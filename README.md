@@ -985,6 +985,13 @@ spreading factor and SNR; about fourteen minutes. With
 channels, the characters read right, lost and wrong at each SNR, and any
 message returned that was not sent, over an hour of noise alone too;
 `--messages` sets how many each run sends at each SNR; about four
+minutes. With `--plugin fax`, the decoding of the weather fax, which no
+decoder uses yet, on made-up charts at SNRs in 3 kHz from 0 to 20 dB,
+their carriers and clocks off: the processor time of a chart, the charts
+started, framed and ended by their tones, the black, white and grey
+points right, the charts joined late, and any chart returned that was not
+sent, over an hour of noise alone and of a carrier at rest too;
+`--charts` sets how many each run sends at each SNR; about four
 minutes. None of them needs a receiver.
 
 `tools/measure_drm.py` measures DRM's channel decoder on I/Q recordings

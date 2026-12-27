@@ -1537,6 +1537,20 @@ the history under the tag `v0.1.0`.
   JSON, an object per reception (`json_line`), on port 8440
   (`JSON_PORT`); received only,
   no transmit function;
+  `fax`, the weather fax's decoding blocks from its spike (plugins.md,
+  Weather fax, the twelfth plugin), which no plugin uses yet, written for
+  Radiolack from WMO-No. 386: a station's channel 3 kHz wide at 12 kS/s
+  into charts (`FaxDecoder`, `Chart`), the frequency over any span from a
+  running sum of each sample times the conjugate of the one before
+  (`_Track`), the start's tones, 300 and 675 Hz, and the end's, 450 Hz
+  (`_Tones`), the phasing, which gives the speed, the first line and the
+  levels (`_phasing_in`, `_frame`), a chart joined late found by its lines
+  alike (`_search_lines`), kept, not framed, one without its end's tone
+  ended by the next one, a minute without lines or `LINES_MAX`, the
+  samples lost replaced with silence, more than `QUIET_S` ending the chart
+  (`_forget`), the receiver's correction its `clock`, and a chart's lines
+  shifted and straightened by hand, those received left as they are
+  (`corrected`);
   `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look
@@ -2318,6 +2332,14 @@ the history under the tag `v0.1.0`.
   round and round (`Broadcasts`), which the fake rtl_tcp program's
   `navtex` device serves, and `tests/test_navtex_plugin.py` tests the
   plugin (`tests/test_radioproc.py` runs it on the device, reserved).
+  `tests/fax_modulator.py` makes weather charts of a weather that never
+  was, importing NumPy alone, as the measure loads it from its file,
+  written from WMO-No. 386 apart from the decoder: the drawing (`chart`),
+  the tones, the phasing and the lines at every speed and index, a
+  carrier offset and the clock off, at an SNR in 3 kHz over white noise,
+  a carrier alone at rest (`Transmission`, `Scene`), and the measure's
+  scenes (`framed`, `whole`, `joined`, `resting`, `quiet`);
+  `tests/test_fax.py` tests the blocks against it.
   `tests/drm_modulator.py` is DRM's test
   transmitter, written apart from the decoder: robustness modes A to D
   at every occupancy that each takes (`Service.robustness`,
@@ -2497,8 +2519,14 @@ the history under the tag `v0.1.0`.
   clocks 30 ppm off: the processor time of four channels from 2.4 MS/s,
   the characters right, lost and wrong and the messages with their
   identity at each SNR, and any message returned that was not sent, over
-  an hour of noise alone too; needing no
-  receiver; `tests/test_measure_plugins.py` runs the twelve briefly,
+  an hour of noise alone too; with `--plugin fax`, the weather fax's spike
+  (plugins.md, The fax's spike), on the test modulator's charts at SNRs in
+  3 kHz from 0 to 20 dB, their carriers up to 50 Hz and their clocks
+  30 ppm off: the processor time of a chart from 2.4 MS/s, the charts
+  started, framed and ended by their tones, the points right, the charts
+  joined late kept, and any chart returned that was not sent, over an hour
+  of noise alone and of a carrier at rest too; needing no
+  receiver; `tests/test_measure_plugins.py` runs the thirteen briefly,
   never reading their figures. `watch_plugin.py` (plugins.md, pull request 6) prints a
   plugin's entities, such as ADS-B's aircraft, APRS's stations, the
   ISM sensors, AIS's stations, the pagers' addresses, FT8 and
@@ -2638,7 +2666,10 @@ the history under the tag `v0.1.0`.
   [--output FILE]`; about fourteen minutes with its defaults. NAVTEX's:
   `python3 tools/measure_plugins.py --plugin navtex [--runs N]
   [--messages M] [--seconds S] [--noise-s S] [--seed N] [--output FILE]`;
-  about four minutes with its defaults.
+  about four minutes with its defaults. The weather fax's: `python3
+  tools/measure_plugins.py --plugin fax [--runs N] [--charts C]
+  [--seconds S] [--noise-s S] [--seed N] [--output FILE]`; about four
+  minutes with its defaults.
 - DRM's decoder on recordings: `python3 tools/measure_drm.py RECORDING ...
   [--frequency HZ] [--iterations 0,1,2] [--seconds S] [--output FILE]`,
   with radiolack-drm's library or `RADIOLACK_DRM_LIBRARY`; recordings stay

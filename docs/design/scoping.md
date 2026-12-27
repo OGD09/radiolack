@@ -776,9 +776,11 @@ receivers hear into data.
    in 0.50.0; then NAVTEX and the weather fax, designed on 2026-12-27
    (see Decisions), NAVTEX's spike's three rules passed the same day
    ([`plugins.md`](plugins.md), NAVTEX's spike's result), NAVTEX's pull
-   requests merged the same day too (#419 and #421 to #423), unreleased,
-   no station received yet ([`plugins.md`](plugins.md), Where NAVTEX
-   stands), the fax to build. The map's online tiles, brought forward,
+   requests merged the same day too (#419 and #421 to #423) and released
+   in 0.51.0, no station received yet ([`plugins.md`](plugins.md), Where
+   NAVTEX stands); the fax's spike's five rules passed the same day too
+   ([`plugins.md`](plugins.md), The fax's spike's result), its plugin to
+   build. The map's online tiles, brought forward,
    are done (0.33.0, and the satellite background in 0.37.1).
 
 Done when, for ADS-B's step: started with `--decode adsb` next to the
