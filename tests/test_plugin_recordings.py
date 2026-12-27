@@ -446,7 +446,8 @@ class RadioTest(RecordingCase):
                 used = host._recording_settings(plugin, chosen)
                 self.assertEqual((chosen, used), (kept, {**chosen, plugin.input_setting: plugin.own_channels}))
                 found[plugin_id] = plugin.own_channels
-        self.assertEqual(found, {"aprs": "channel", "pagers": "channel", "ft8": "channels"})
+        self.assertEqual(found, {"aprs": "channel", "pagers": "channel", "ft8": "channels",
+                                 "fax": "channel"})
 
     async def test_a_plugin_of_several_channels_decodes_those_that_a_recording_holds(self):
         engine = self.engine()
