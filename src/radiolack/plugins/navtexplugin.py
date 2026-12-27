@@ -31,6 +31,11 @@ position, the letter alone tells it.
 
 The receiver may be reserved for it (``_reservation``), 518 and 490 kHz held
 together.
+
+Its saved journal has a line per reception (``journal_line``), and its local
+output, JSON, an object per reception (``json_line``) on port 8440
+(``JSON_PORT``), a message whose identity did not come whole included in
+both.
 """
 
 from __future__ import annotations
@@ -41,6 +46,7 @@ import json
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -48,7 +54,7 @@ import numpy as np
 
 from ..sky import Sky
 from . import maidenhead, navtex
-from .core import NAME_KEY_FIELD, Block, ChannelInput, Output, Plugin, Reservation, Setting, Value
+from .core import NAME_KEY_FIELD, Block, ChannelInput, LocalOutput, Output, Plugin, Reservation, Setting, Value
 from .navtex import LOST, Message, Reader, Receiver
 
 log = logging.getLogger(__name__)
@@ -58,6 +64,8 @@ NAME = "NAVTEX"
 RATE_HZ = navtex.CHANNEL_RATE_HZ
 RATE_TOLERANCE = 1e-6           # the channel's rate, as the core computes it, this close to 12 kS/s
 STATIONS_FILE = Path(__file__).parents[1] / "web" / "navtex-stations.json"
+
+JSON_PORT = 8440                # the JSON output's, beside LoRa's 8439
 
 KEPT_S = 72 * 3600.0            # a message leaves this long after its latest reception: the IMO manual's 72 hours
 KEPT_MAX = 500                  # the messages kept at most, those received the longest ago leaving first
@@ -217,10 +225,55 @@ def _ordinal(count: int) -> str:
     return f"{count}{ending}"
 
 
+def _identity(message: Message) -> str:
+    """A message's identity, which came whole: "SA45"."""
+    return f"{message.station}{message.subject}{message.number:02d}"
+
+
 def _received(message: Message) -> str:
     """How a reception came: "whole", "4 characters lost, cut short"."""
     lost = f"{message.lost} character{'' if message.lost == 1 else 's'} lost" if message.lost else ""
     return ", ".join(filter(None, (lost, "" if message.complete else "cut short"))) or "whole"
+
+
+def journal_line(frequency_hz: int, message: Message, receptions: int, station: Station | None) -> str:
+    """A reception's line of the saved journal, after its time: ``518 kHz,
+    SA45, Port Alder (probable), Navigational warning, 2nd reception, 4
+    characters lost: text``, or, its identity not whole, ``518 kHz, identity
+    not received whole (*A8*), whole: text``."""
+    if message.station is None or message.subject is None or message.number is None:
+        heard = f" ({message.heard})" if message.heard else ""
+        said = [f"identity not received whole{heard}"]
+    else:
+        said = [_identity(message), *([] if station is None else [f"{station.name} (probable)"]),
+                kind_of(message.subject)[1], f"{_ordinal(receptions)} reception"]
+    return f"{', '.join([f'{khz_text(frequency_hz)} kHz', *said, _received(message)])}: {message.text}"
+
+
+def json_line(received_s: float, frequency_hz: int, message: Message, receptions: int, station: Station | None) -> str:
+    """A reception's line of the JSON output: its ``time`` in UTC, ISO 8601
+    to the millisecond, ``frequency_hz``, its ``identity``, with the
+    station's ``letter``, the ``type``'s, its ``kind`` and the ``number``, or
+    null and what was ``heard`` of it, the ``probable_station``'s name and
+    country where one is known, its ``reception``, counted from 1, the
+    characters ``lost``, whether it is ``complete``, and its ``text``, a
+    character lost as ``*``."""
+    utc = datetime.fromtimestamp(received_s, timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    told: dict[str, Any] = {"time": utc, "frequency_hz": frequency_hz}
+    if message.station is None or message.subject is None or message.number is None:
+        told.update(identity=None, heard=message.heard)
+    else:
+        told.update(identity=_identity(message), letter=message.station, type=message.subject,
+                    kind=kind_of(message.subject)[1], number=message.number)
+        if station is not None:
+            told["probable_station"] = {"name": station.name, "country": station.country}
+        told["reception"] = receptions
+    return json.dumps({**told, "lost": message.lost, "complete": message.complete, "text": message.text})
+
+
+def json_lines(frames: Sequence[str]) -> bytes:
+    """The JSON output's bytes of a block's receptions: a line each."""
+    return "".join(f"{frame}\n" for frame in frames).encode()
 
 
 class _Listening:
@@ -366,8 +419,9 @@ class NavtexDecoder:
                 heard = f": {message.heard}" if message.heard else ""
                 output.messages.append({"says": f"Identity not received whole{heard}, kept here alone",
                                         "frequency_hz": frequency_hz, "frame": message.text})
+                self._save(frequency_hz, received_s, message, output)
             return
-        identity = f"{message.station}{message.subject}{message.number:02d}"
+        identity = _identity(message)
         first = f"{khz_text(frequency_hz)} {identity}"
         alike = sorted((key for key in self._kept if key == first or key.startswith(f"{first} ")),
                        key=lambda key: self._kept[key].received_s, reverse=True)
@@ -390,6 +444,16 @@ class NavtexDecoder:
             "frequency_hz": frequency_hz, "identity": identity, "letter": message.station,
             NAME_KEY_FIELD: name_key(frequency_hz, message.station),
             **({} if kept.station is None else {"station": kept.station.name})})
+        self._save(frequency_hz, received_s, message, output, kept)
+
+    @staticmethod
+    def _save(frequency_hz: int, received_s: float, message: Message, output: Output,
+              kept: _Kept | None = None) -> None:
+        """A reception, as it came rather than the best copy, for the saved
+        journal and the JSON output."""
+        receptions, station = (1, None) if kept is None else (kept.receptions, kept.station)
+        output.journal.append((received_s, journal_line(frequency_hz, message, receptions, station)))
+        output.frames.append(json_line(received_s, frequency_hz, message, receptions, station))
 
     def _tell(self, key: str, output: Output) -> None:
         """A message kept, as its entity."""
@@ -398,7 +462,7 @@ class NavtexDecoder:
         assert copy.station is not None and copy.subject is not None and copy.number is not None
         family, kind = kind_of(copy.subject)
         output.entities[key] = {
-            "family": family, "identity": f"{copy.station}{copy.subject}{copy.number:02d}", "letter": copy.station,
+            "family": family, "identity": _identity(copy), "letter": copy.station,
             "kind": kind, "number": f"{copy.number:02d}", "frequency_hz": kept.frequency_hz, "lost": copy.lost,
             "complete": copy.complete, "receptions": kept.receptions, "received_s": round(kept.received_s, 1),
             "text": copy.text, NAME_KEY_FIELD: name_key(kept.frequency_hz, copy.station)}
@@ -428,6 +492,7 @@ PLUGIN = Plugin(
     reserve_planned=_reservation,
     # The decoder says when a message leaves, KEPT_S after its latest reception: this only follows it.
     entity_s=KEPT_S + 3600.0, entity_names=("message", "messages"), groups=GROUPS, names=True, map_once_placed=True,
+    journal=NAME, outputs=(LocalOutput("json", "JSON", JSON_PORT, json_lines),),
     notes=((FREQUENCIES, NOT_FOR_NAVIGATION),), no_channels=NO_CHANNELS,
     # A press on "Decode NAVTEX" decodes the entry it was on, whatever the boxes said.
     suggested={"": {setting.key: True for _, setting in BOXES}})

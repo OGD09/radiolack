@@ -12,6 +12,7 @@ from radiolack.bandplan import PLANS, load_plan
 from radiolack.plugins import navtex, navtexplugin
 from radiolack.plugins.core import Block, ChannelInput, Output
 from radiolack.plugins.navtexplugin import PLUGIN, Station, better, plainly_differs
+from radiolack.recordings import journal_line
 from radiolack.sky import Sky
 from tests.navtex_modulator import Message, Scene, Transmission
 
@@ -47,6 +48,7 @@ class Radio:
         self.time_s = START_S
         self.lost_s = 0.0
         self.entities, self.messages, self.gone = {}, [], []
+        self.journal, self.frames = [], []
 
     def note(self, output):
         """An output's results, as the core keeps them."""
@@ -59,6 +61,8 @@ class Radio:
             del self.entities[key]
             self.gone.append(key)
         self.messages += (output or Output()).messages
+        self.journal += (output or Output()).journal
+        self.frames += (output or Output()).frames
         return output
 
     def wait(self, seconds):
@@ -369,6 +373,40 @@ class ChannelsTest(unittest.TestCase):
                 self.assertGreaterEqual(centre_hz, reservation.rates_hz[0] / 2)
         with self.assertRaisesRegex(ValueError, "NAVTEX cannot reserve the receiver: no frequency to decode"):
             PLUGIN.reservation({"f518": False, "f490": False, "f4209": False, "free_hz": 0}, planned)
+
+    def test_the_saved_journal_and_the_json_output_give_each_reception_as_it_came(self):
+        with mock.patch.object(navtexplugin, "stations", lambda: STATIONS):
+            radio = Radio(position=SEA)
+            radio.broadcast(BUOY)
+            radio.wait(3600)
+            radio.broadcast(BUOY, silent=((6.0, 7.5),))
+            radio.wait(3600)
+            radio.broadcast(BUOY, silent=((3.3, 3.75),))
+        text = "TEST BUOY UNLIT\n45-12.3S 120-04.5W.\nWIDE BERTH REQUESTED."
+        first, again, unnamed = (json.loads(line) for line in navtexplugin.json_lines(radio.frames).splitlines())
+        self.assertRegex(first.pop("time"), r"^2027-01-15T08:00:\d\d\.\d{3}Z$")
+        self.assertEqual(first, {
+            "frequency_hz": 518_000, "identity": "SA12", "letter": "S", "type": "A", "kind": "Navigational warning",
+            "number": 12, "probable_station": {"name": "Port Alder", "country": "Nowhere"}, "reception": 1, "lost": 0,
+            "complete": True, "text": text})
+        # The second copy, worse than the one that the table keeps.
+        self.assertEqual((again["reception"], again["lost"]), (2, again["text"].count("*")))
+        self.assertGreater(again["lost"], 5)
+        self.assertIsNone(unnamed["identity"])
+        self.assertFalse({"letter", "probable_station", "reception"} & set(unnamed))
+        self.assertIn("*", unnamed["heard"])
+        self.assertTrue(unnamed["text"].endswith("WIDE BERTH REQUESTED."))
+        whole, worse, alone = (line for _, line in radio.journal)
+        self.assertEqual(whole, "518 kHz, SA12, Port Alder (probable), Navigational warning, 1st reception, whole: "
+                                f"{text}")
+        self.assertTrue(worse.startswith("518 kHz, SA12, Port Alder (probable), Navigational warning, 2nd reception, "
+                                         f"{again['lost']} characters lost: "), worse)
+        self.assertTrue(alone.startswith(f"518 kHz, identity not received whole ({unnamed['heard']}), "), alone)
+        self.assertAlmostEqual(radio.journal[0][0], START_S + 20, delta=20)
+        # A line of the file each, the text's line breaks written as spaces.
+        self.assertEqual(journal_line(*radio.journal[0]).count("\n"), 1)
+        self.assertEqual([(each.name, each.label, each.port) for each in PLUGIN.outputs], [("json", "JSON", 8440)])
+        self.assertEqual(PLUGIN.journal, "NAVTEX")
 
     def test_it_is_received_only(self):
         self.assertEqual((PLUGIN.family, PLUGIN.transmit, PLUGIN.transmit_part), ("open", (), None))
