@@ -120,8 +120,9 @@ class Signal:
 class Message:
     """A message: when its ``ZCZC`` began, its identity (none when it did
     not come whole), its text, its characters lost and whether its
-    ``NNNN`` came; and each character of the text as received, with when
-    it began."""
+    ``NNNN`` came; each character of the text as received, with when it
+    began; and its identity's characters as they came, those lost
+    ``LOST``, whole or not."""
 
     time_s: float
     station: str | None
@@ -130,6 +131,7 @@ class Message:
     text: str
     complete: bool
     characters: tuple[tuple[float, str], ...] = field(default=(), repr=False)
+    heard: str = ""
 
     @property
     def lost(self) -> int:
@@ -333,6 +335,22 @@ class _Open:
     number: int | None = None
     text: list[Signal] = field(default_factory=list)
     figures: bool | None = True
+    heard: str = ""
+
+
+def _heard(codes: Sequence[int]) -> str:
+    """The identity's characters in the signals after ``ZCZC``, as they
+    came: two letters, then figures, whatever shifts were lost."""
+    heard = ""
+    for code in codes:
+        if code in (RETURN, FEED):
+            break
+        if code == NO_SIGNAL:
+            heard += LOST
+        elif code in LETTERS:
+            letter = LETTERS[code]
+            heard += letter if len(heard) < 2 else FIGURES.get(letter, letter)
+    return heard
 
 
 def _identity(codes: Sequence[int]) -> tuple[str, str, int] | None:
@@ -456,6 +474,7 @@ class Reader:
             if code in (RETURN, FEED) or sum(each in LETTERS for each in self._open.identity) == 4 \
                     or len(self._open.identity) == IDENTITY_MAX:
                 found = _identity(self._open.identity)
+                self._open.heard = _heard(self._open.identity)
                 if found is not None:
                     self._open.station, self._open.subject, self._open.number = found
                 elif TO_LETTERS in self._open.identity:         # the text has begun
@@ -492,7 +511,8 @@ class Reader:
         shown = _shown([each.code for each in opened.text], opened.figures, complete)
         # Without ``NNNN``, what is lost at the end may be ``NNNN`` itself, or come after the station stopped.
         lines = "".join(shown).replace("\r", "").lstrip(" \n").rstrip(" \n" if complete else " \n" + LOST).split("\n")
+        heard = opened.heard if opened.identity is None else _heard(opened.identity)
         messages.append(Message(opened.time_s, opened.station, opened.subject, opened.number,
                                 "\n".join(line.rstrip(" ") for line in lines), complete,
                                 tuple((each.time_s, character) for each, character in zip(opened.text, shown)
-                                      if character)))
+                                      if character), heard))

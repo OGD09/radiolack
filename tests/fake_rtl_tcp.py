@@ -77,6 +77,9 @@ port given. The device decides what it does:
   fictitious stations far out at sea, and a frame of an unknown format
   lora_modulator.BAND_RAW_SHIFT_HZ above them (tests/lora_modulator.py's
   ``Band``), one after another, round and round, until SIGTERM.
+- "navtex": serves noise and, on 518 and 490 kHz, the messages of
+  fictitious coast stations (tests/navtex_modulator.py's ``Broadcasts``),
+  round and round, until SIGTERM.
 - any other value: serves until SIGTERM.
 
 Like rtl_tcp, it opens the receiver for a moment before it listens. Each run
@@ -95,7 +98,7 @@ import time
 
 from radiolack import r82xx
 from tests import (afsk_modulator, ais_modulator, flex_modulator, ft8_modulator, ism_modulator, lora_modulator,
-                   lrpt_modulator, pocsag_modulator, satellite_sky, sstv_modulator)
+                   lrpt_modulator, navtex_modulator, pocsag_modulator, satellite_sky, sstv_modulator)
 from tests.fakes import FakeRtlTcp, Turns, reference_carriers
 from tests.mode_s_modulator import Flight, Traffic
 
@@ -201,6 +204,8 @@ async def serve(port: int, device: str) -> None:
         scene = {"carriers": {}, "sky": (lora_modulator.WAN_HZ, lora_modulator.Band(sent=lora_modulator.wan_joined()))}
     elif device == "lora":
         scene = {"carriers": {}, "sky": (LORA_HZ, lora_modulator.Band())}
+    elif device == "navtex":
+        scene = {"carriers": {}, "sky": (navtex_modulator.NAVTEX_HZ, navtex_modulator.Broadcasts())}
     async with FakeRtlTcp(port=port, chunk_bytes=8000, **scene) as fake:
         fake.on_command = lambda command, value: log(f"command {command} {value}")
         await asyncio.Event().wait()

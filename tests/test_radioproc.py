@@ -1127,6 +1127,32 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([(each["frequency_hz"], each["label"]) for each in lora_state(plugins)["channels"]],
                          [(fake_rtl_tcp.LORA_HZ, "Free")])
 
+    async def test_navtex_decodes_the_fake_stations_reserving_the_receiver(self):
+        # NAVTEX (plugins.md, Where NAVTEX stands), from Start…'s second choice: the receiver in direct sampling, 518
+        # and 490 kHz held together, then brought back at the release.
+        self.engine.close()
+        self.engine = self.started(plugins=PLUGINS)
+        radio, subscription = await self.shown({"kind": "rtl_sdr", "device": "navtex"})
+        radio.configure({"centre_hz": 145_000_000, "hf_input": "q"})
+        await message_where(subscription, state("source", lambda message: message["centre_hz"] == 145_000_000))
+        radio.configure_plugin({"id": "navtex", "reserve": True}, subscription)
+        await message_where(subscription, state("source", lambda message: (
+            message["centre_hz"], message["sample_rate_hz"]) == (612_000, 1_024_000)))
+        await message_where(subscription, state("plugins", lambda message: message["holder"] == "navtex" and any(
+            entry["id"] == "navtex" and entry["state"] == "running" for entry in message["plugins"])))
+        radio.configure_plugin({"results": ["navtex"]}, subscription)
+        seen: dict[str, dict] = {}
+
+        def heard(message: object) -> bool:
+            if isinstance(message, dict) and message.get("type") == "plugin_results" and message["id"] == "navtex":
+                seen.update({entity["key"]: entity["fields"] for entity in message["entities"]})
+            return {"518 SA12", "518 SE05", "518 UD07", "490 TB03"} <= set(seen)
+        await message_where(subscription, heard, timeout=120)
+        self.assertEqual({(fields["lost"], fields["complete"]) for fields in seen.values()}, {(0, True)})
+        self.assertEqual(seen["518 SA12"]["text"], "TEST BUOY UNLIT\n45-12.3S 120-04.5W.")
+        radio.configure_plugin({"id": "navtex", "run": False}, subscription)
+        await message_where(subscription, state("source", lambda message: message["centre_hz"] == 145_000_000))
+
     async def test_pagers_decode_the_vfo_s_channel_whatever_its_mode(self):
         # Listen's default, "The VFO" (plugins.md, Where Pagers stands, pull request 4): the channel at the VFO's
         # frequency, in AM as in any mode, without a Frequency typed.
