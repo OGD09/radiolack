@@ -1504,6 +1504,20 @@ the history under the tag `v0.1.0`.
   message, argument or environment variable may hold one, which
   `tests/test_lorakeys.py` checks by looking for a made-up key
   everywhere: a new place where a key could go joins that test;
+  `navtex`, NAVTEX's decoding blocks from its spike (plugins.md, NAVTEX,
+  the eleventh plugin), apart from the plugin that comes after it,
+  written for Radiolack from ITU-R M.476-5, M.625-4 and the IMO's NAVTEX
+  Manual: a channel 600 Hz wide at 12 kS/s, brought to 2 kS/s, into
+  signals (`Receiver`, `Signal`), each tone's amplitude over an element
+  at every sample and 21 carriers, a station found by the signals that
+  come back five signals later, at any timing, and read from the first of
+  them, another taking its place when it repeats twice as often, each
+  signal read from its two copies together and lost unless `MARGIN`
+  likelier than any other; and signals into messages (`Reader`,
+  `Message`), `ZCZC` and `NNNN` with one letter lost at most, an
+  identity whole or none, a signal lost `LOST`, never guessed, and the
+  characters whose case nothing tells, a shift perhaps lost, lost too
+  (`_shown`);
   `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look
@@ -2260,6 +2274,15 @@ the history under the tag `v0.1.0`.
   `lora-wan-join` devices serve at 868.1 MHz; lora-packet's published
   examples check both there (`PublishedTest`). `tests/test_lora_outputs.py`
   reads its journal's lines and its outputs back.
+  `tests/navtex_modulator.py` makes NAVTEX's broadcasts of fictitious
+  messages, positions far out at sea, importing NumPy alone, as the
+  measure loads it from its file, written from ITU-R M.476-5 and M.625-4
+  apart from the decoder: the signals as the recommendation prints them,
+  their two positions, the phasing and idle signals, frequency-shift
+  keying at a carrier offset with the clock off, at an SNR in 500 Hz over
+  white noise (`Transmission`, `Scene`), and the measure's scenes
+  (`alone`, `busy`, `quiet`); `tests/test_navtex.py` tests the blocks
+  against it.
   `tests/drm_modulator.py` is DRM's test
   transmitter, written apart from the decoder: robustness modes A to D
   at every occupancy that each takes (`Service.robustness`,
@@ -2433,8 +2456,14 @@ the history under the tag `v0.1.0`.
   under the SX1276 datasheet's limit to 2 dB above it: the processor
   time of one channel and of six from 2.4 MS/s, busy and quiet, the
   frames found at each SNR, and any frame returned that was not sent,
-  over an hour of noise alone too; needing no
-  receiver; `tests/test_measure_plugins.py` runs the eleven briefly,
+  over an hour of noise alone too; with `--plugin navtex`, NAVTEX's
+  spike (plugins.md, NAVTEX's spike), on the test modulator's messages at
+  SNRs in 500 Hz from -2 to 10 dB, their carriers up to 50 Hz and their
+  clocks 30 ppm off: the processor time of four channels from 2.4 MS/s,
+  the characters right, lost and wrong and the messages with their
+  identity at each SNR, and any message returned that was not sent, over
+  an hour of noise alone too; needing no
+  receiver; `tests/test_measure_plugins.py` runs the twelve briefly,
   never reading their figures. `watch_plugin.py` (plugins.md, pull request 6) prints a
   plugin's entities, such as ADS-B's aircraft, APRS's stations, the
   ISM sensors, AIS's stations, the pagers' addresses, FT8 and
@@ -2570,7 +2599,10 @@ the history under the tag `v0.1.0`.
   [--noise-s S] [--seed N] [--output FILE]`; about four minutes with
   its defaults. LoRa's: `python3 tools/measure_plugins.py --plugin lora
   [--runs N] [--frames F] [--seconds S] [--noise-s S] [--seed N]
-  [--output FILE]`; about fourteen minutes with its defaults.
+  [--output FILE]`; about fourteen minutes with its defaults. NAVTEX's:
+  `python3 tools/measure_plugins.py --plugin navtex [--runs N]
+  [--messages M] [--seconds S] [--noise-s S] [--seed N] [--output FILE]`;
+  about four minutes with its defaults.
 - DRM's decoder on recordings: `python3 tools/measure_drm.py RECORDING ...
   [--frequency HZ] [--iterations 0,1,2] [--seconds S] [--output FILE]`,
   with radiolack-drm's library or `RADIOLACK_DRM_LIBRARY`; recordings stay

@@ -974,7 +974,19 @@ minutes. With `--plugin ft4`, the decoding of FT4 likewise, the clock
 1 s off, at SNRs from -17 to -10 dB: the processor time of a busy slot,
 the messages found at each SNR, and any message returned that was not
 sent, over an hour of noise alone too; `--slots` likewise; about
-four minutes. None of them needs a receiver.
+four minutes. With `--plugin lora`, LoRa's demodulation, on fictitious
+frames at spreading factors 7 to 12: the processor time of one channel
+and of six, the frames found around the limit of a LoRa chip's
+datasheet, and any frame returned that was not sent, over an hour of
+noise alone too; `--frames` sets how many each run sends at each
+spreading factor and SNR; about fourteen minutes. With
+`--plugin navtex`, the decoding of NAVTEX, which no decoder offers yet,
+on fictitious coast stations' messages at SNRs in 500 Hz from -2 to
+10 dB, their carriers and clocks off: the processor time of four
+channels, the characters read right, lost and wrong at each SNR, and any
+message returned that was not sent, over an hour of noise alone too;
+`--messages` sets how many each run sends at each SNR; about four
+minutes. None of them needs a receiver.
 
 `tools/measure_drm.py` measures DRM's channel decoder on I/Q recordings
 that Radiolack made of DRM broadcasts
