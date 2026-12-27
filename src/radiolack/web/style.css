@@ -985,7 +985,14 @@ html.pane-full:not(.one-view) .images-tab:not(.side-map) .images-gallery > .imag
   content: ""; position: absolute; left: calc(50% - 1px); top: calc(50% - 7px); width: 2px; height: 14px;
   background: var(--muted); border-radius: 1px;
 }
-.adjust-slider input { position: relative; }
+/* Its zero at the middle, so that no side of the track fills, as a native slider's does. */
+.adjust-slider input { position: relative; appearance: none; height: 24px; background: transparent; }
+.adjust-slider input::-webkit-slider-runnable-track { height: 3px; border-radius: 2px; background: var(--line); }
+.adjust-slider input::-moz-range-track { height: 3px; border-radius: 2px; background: var(--line); }
+.adjust-slider input::-webkit-slider-thumb {
+  appearance: none; width: 16px; height: 16px; margin-top: -6.5px; border-radius: 50%; background: var(--accent);
+}
+.adjust-slider input::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--accent); }
 .adjust-row output { flex: 0 0 40px; text-align: right; font-variant-numeric: tabular-nums; }
 .adjust-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .adjust-foot .note { margin: 0; }
