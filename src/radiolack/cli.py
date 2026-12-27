@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import queue
 import shutil
 import signal
 import sys
-import threading
 import webbrowser
 from collections.abc import Iterator
 
@@ -348,10 +348,31 @@ def _turn_on_output(server: LocalServer, given: str) -> None:
         print(f"radiolack: --output {given} was not turned on in time", file=sys.stderr)
 
 
+class _StopRequest:
+    """A request to stop that a signal handler sets while the same thread
+    waits for it. A threading.Event would not do: its lock, which the wait
+    holds for a moment, would block the handler for good. SimpleQueue's put
+    may interrupt its get."""
+
+    def __init__(self) -> None:
+        self._requests: queue.SimpleQueue[None] = queue.SimpleQueue()
+
+    def set(self) -> None:
+        self._requests.put(None)
+
+    def wait(self, timeout: float) -> bool:
+        """Whether a request came within ``timeout`` seconds."""
+        try:
+            self._requests.get(timeout=timeout)
+        except queue.Empty:
+            return False
+        return True
+
+
 @contextlib.contextmanager
-def _stop_signals() -> Iterator[threading.Event]:
-    """Turn SIGINT and SIGTERM into an event while the block runs."""
-    stop = threading.Event()
+def _stop_signals() -> Iterator[_StopRequest]:
+    """Turn SIGINT and SIGTERM into a request to stop while the block runs."""
+    stop = _StopRequest()
 
     def request_stop(_signum, _frame):
         stop.set()
