@@ -1697,8 +1697,9 @@ the history under the tag `v0.1.0`.
   (the map drawn on a canvas, only when something changed or while it
   glides, its mouse, fingers, keys and buttons, + and − joined, Map
   settings, which opens the card that its owner gives, a sheet on one
-  view, the foot that its owner fills, the satellites' world map
-  (`setWorld`), whose view it keeps apart, out to the whole world, and
+  view, the foot that its owner fills, the kinds of map (`setKind`),
+  whose views it keeps apart, the satellites' out to the whole world and
+  NAVTEX's fitted to its far stations, and
   the ground track and circle that its owner gives (`setOrbit`), an
   image laid on the map over its background, warped triangle by
   triangle on a layer of its own, with its ground track, the view
@@ -1843,6 +1844,15 @@ the history under the tag `v0.1.0`.
   before each format; an entity's card, its format then all its fields
   (`loraDetails`); each journal line's format and sender (`lineHead`);
   and the map's legend, a colour per format),
+  `navtextab.js` (plugins.md, Where NAVTEX stands, pull request 4: the
+  line under the head, the frequencies decoded and those outside the span
+  (`frequenciesLine`); its table, one set of columns for every type
+  (`navtexRow`), drawn as LoRa's, the latest first; the stations that the
+  map draws in place of the entities, a mast each, made from the messages
+  (`navtexStations`, `stationKey`), one of which picks out its messages'
+  rows; a message's card, its text with the characters lost apart
+  (`navtexDetails`, `lostParts`); and each journal line's frequency,
+  identity and station (`navtexHead`)),
   `journaline.js` (DRM's Journaline pages: the `drm_page` message
   decoded, the path through the pages and what the pane's DRM tab
   shows, which `pane.js` draws beside the plugins' tabs, appearing as
@@ -1914,7 +1924,7 @@ the history under the tag `v0.1.0`.
   `tests/test_meteortab.py` `meteortab.js`, in UTC, its views' names against the
   engine's, `tests/test_ft8tab.py` `ft8tab.js`, in UTC, its constants against
   the plugin's, `tests/test_loratab.py` `loratab.js`, its constants against
-  the engine's, skipped where Node is missing. `tests/test_style.py` computes the contrast of
+  the engine's, `tests/test_navtextab.py` `navtextab.js` likewise, skipped where Node is missing. `tests/test_style.py` computes the contrast of
   style.css's colour tokens on the grounds that they sit on, checks that
   the rules of style.css and pair.css take their colours from the tokens
   alone, through `var()`, or at another opacity through `rgba()` of a

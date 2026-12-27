@@ -5427,6 +5427,73 @@ class BrowserTest(unittest.TestCase):
           }""")
 
     @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
+    def test_navtex_s_tab_shows_its_messages_by_type_and_its_stations_on_the_map(self):
+        # NAVTEX (plugins.md, NAVTEX's tab), started by its suggestion at 612 kHz: the frequencies decoded under its
+        # head, a mast per probable station over Messages | Journal, the messages under their types' headings, a
+        # message's card with its text and its station's name, which the user changes; then a phone's three views.
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
+        for browser in BROWSERS:
+            store = Store(self.enterContext(tempfile.TemporaryDirectory()))
+            store.save(SETTINGS_FILE, {"antenna_position": {"latitude": 45.0, "longitude": -20.0}})
+            source = RtlSdrSource("navtex", program=FAKE_RTL_TCP, centre_hz=145_000_000, sample_rate_hz=1_024_000)
+            source.configure({"hf_input": "q", "centre_hz": 612_000})
+            url = self.serve(source, store=store)
+            with self.subTest(browser=browser), self.interfaces(browser, url, 1) as [page]:
+                page.keyboard.press("Escape")       # the Receivers menu
+                page.locator("#plugin-chips .plugin-suggest", has_text="Decode NAVTEX").click()
+                line, body, card = page.locator("#pane-slots"), page.locator("#pane-body"), page.locator("#plugin-card")
+                expect(line).to_have_text("518 and 490 kHz decoded \u00b7 4209.5 kHz outside the span")
+                expect(body.locator("tr.group")).to_have_text(
+                    ["Search and rescue", "Navigational warnings", "Weather warnings", "Forecasts"], timeout=90_000)
+                expect(body.locator(".map")).to_be_visible()
+                expect(body.locator("thead")).to_have_count(1)
+                expect(body.locator("thead th")).to_have_text(["Station", "Identity", "kHz", "Copy", "Seen", "Message"])
+                buoy, sea = body.locator('tr[data-key="518 SA12"]'), body.locator('tr[data-key="518 SE05"]')
+                expect(buoy).to_contain_text("PinnebergSA12518Whole")
+                expect(buoy).to_contain_text("TEST BUOY UNLIT 45-12.3S 120-04.5W.")
+                pick = buoy.locator(".pick")
+                expect(pick).to_have_attribute("aria-label", "Pinneberg: select it on the map, its details and name")
+                before = self.selection_pixels(page)
+                pick.click()
+                # The view holds the far stations: the chosen one's mast and name turn blue where they stand.
+                deadline = time.monotonic() + 10
+                while self.selection_pixels(page) < before + 60 and time.monotonic() < deadline:
+                    page.wait_for_timeout(100)
+                self.assertGreaterEqual(self.selection_pixels(page), before + 60)
+                expect(card.locator("h3")).to_have_text("Pinneberg \u00b7 SA12")
+                expect(card).to_contain_text("StationLetter S, probable")
+                self.assertEqual(card.bounding_box()["width"], 460)
+                expect(card.locator(".long dd")).to_have_text("TEST BUOY UNLIT\n45-12.3S 120-04.5W.", use_inner_text=True)
+                expect(body.locator("tr.picked")).to_have_count(1)
+                name = card.get_by_label("Name of 518 kHz's station S")
+                expect(name).to_have_attribute("placeholder", "Pinneberg")
+                name.fill("The far cape")
+                card.get_by_role("button", name="Save").click()
+                expect(card).to_be_hidden()
+                # Its station's two messages, picked out once the card is closed, and both renamed.
+                expect(body.locator("tr.picked")).to_have_count(2)
+                expect(sea).to_contain_text("The far cape")
+                self.assert_card_fits_a_short_window(page, pick)
+                expect(body.locator("tr.picked")).to_have_count(2)
+                body.locator('tr[data-key="490 TB03"] .pick').click()
+                expect(card.locator("h3")).to_have_text("Niton \u00b7 TB03")
+                expect(body.locator("tr.picked")).to_have_attribute("data-key", "490 TB03")
+                page.keyboard.press("Escape")
+                expect(card).to_be_hidden()
+                expect(body.locator("tr.picked")).to_have_attribute("data-key", "490 TB03")
+                body.get_by_role("button", name="Journal", exact=True).click()
+                first = body.locator("ol.journal li", has_text="SA12").first
+                expect(first.locator(".who")).to_have_text("SA12 The far cape")
+                expect(first.locator(".format")).to_have_text("518")
+                expect(first).to_contain_text("Navigational warning, ")
+                page.set_viewport_size({"width": 390, "height": 700})
+                views = body.locator(".map-switch button")
+                expect(views).to_have_text(["Map", "Messages", "Journal"])
+                views.nth(1).click()
+                expect(body.locator("thead th")).to_have_text(["Station", "Seen", "Message"])
+                self.assertTrue(body.evaluate("node => node.scrollWidth <= node.clientWidth"))
+
+    @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
     def test_meshtastic_shows_encrypted_until_its_default_channel_is_ticked(self):
         # LoRa's second format (plugins.md, Where LoRa stands, pull request 7a): unticked at first under the line on
         # private correspondence, then its nodes by their number, encrypted; its default channel's box brings the

@@ -424,9 +424,10 @@ def name_key(frequency_hz: int, letter: str) -> str:
 PLUGIN = Plugin(
     id=ID, name=NAME, family="open", input="channels",
     rates=(RATE_HZ * (1 - RATE_TOLERANCE), RATE_HZ * (1 + RATE_TOLERANCE)),
-    make=NavtexDecoder, settings=SETTINGS, channels=_channels, reserve_planned=_reservation,
+    make=NavtexDecoder, settings=SETTINGS, views=("map", "table", "journal"), channels=_channels,
+    reserve_planned=_reservation,
     # The decoder says when a message leaves, KEPT_S after its latest reception: this only follows it.
-    entity_s=KEPT_S + 3600.0, entity_names=("message", "messages"), groups=GROUPS, names=True,
+    entity_s=KEPT_S + 3600.0, entity_names=("message", "messages"), groups=GROUPS, names=True, map_once_placed=True,
     notes=((FREQUENCIES, NOT_FOR_NAVIGATION),), no_channels=NO_CHANNELS,
     # A press on "Decode NAVTEX" decodes the entry it was on, whatever the boxes said.
     suggested={"": {setting.key: True for _, setting in BOXES}})

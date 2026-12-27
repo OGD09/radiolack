@@ -77,6 +77,10 @@ import {
   LORA_ID, channelsLine, formatLegend, lineHead, loraCell, loraColumns, loraDetails, loraRow,
 } from './loratab.js';
 import { KeysPart } from './lorakeys.js';
+import {
+  NAVTEX_ID, STATION_KEYS, frequenciesLine, lostParts, nameLabel, navtexCell, navtexColumns, navtexDetails, navtexHead,
+  navtexRow, navtexSeen, navtexStations, stationKey, stationName,
+} from './navtextab.js';
 import { SatelliteSettings } from './satelliteform.js';
 import { PassTimeline, SkyPlot, groundTrack, passId, seenCircle, selectedSatellite, skyScene, timelineRows }
   from './satelliteviews.js';
@@ -881,7 +885,7 @@ export class PluginsPane {
    */
   #pluginMap(entry) {
     const map = this.#mapView();
-    map.setWorld(false);
+    map.setKind(entry.id === NAVTEX_ID ? 'far' : 'near');
     map.setOrbit([], []);
     map.setNames(entry.entityNames.several);
     const { mapSettings } = this.#host;
@@ -1963,9 +1967,10 @@ export class PluginsPane {
         : entry.id === SATELLITES_ID ? headText(this.#satellites?.satellites ?? null,
           this.#results.get(entry.id)?.entities ?? [], Date.now() / 1000)
           : entry.id === FT8_ID ? headWhere(state, this.#host.capture()) ?? inputText(entry, state)
-            // LoRa's line under the head names its channels.
+            // LoRa's and NAVTEX's line under the head names their channels.
             : takenInput(entry, state) === 'receiver' 
-              || channelsLine(state, this.#host.capture(), holds) ? null : inputText(entry, state),
+              || (entry.id === NAVTEX_ID ? frequenciesLine(state, this.#host.capture())
+                : channelsLine(state, this.#host.capture(), holds)) ? null : inputText(entry, state),
       capture ? `${(capture.centreHz / 1e6).toFixed(3)} MHz · ${(capture.rateHz / 1e6).toFixed(1)} MS/s` : null,
       state.lostS > 0 ? `${state.lostS.toFixed(1)} s of input lost` : null,
       journalStopText(state) || null, iqStopText(state) || null].filter(Boolean).join(' · ');
@@ -2056,8 +2061,9 @@ export class PluginsPane {
   /**
    * FT8 and WSPR's line under the head (ft8tab.js): each mode's slot, the
    * clock's offset, or what to do while none of its frequencies lies
-   * within the span; or LoRa's channels (loratab.js), in the place of the
-   * band hopping, or the pagers' FLEX messages dropped (`droppedLine`);
+   * within the span; or LoRa's channels (loratab.js) or NAVTEX's
+   * frequencies (navtextab.js), in the place of the band hopping, or the
+   * pagers' FLEX messages dropped (`droppedLine`);
    * hidden for the other tabs. Made again only when what it holds
    * changes, its figures moving on in place each second.
    * @param {PluginEntry | undefined} entry
@@ -2068,6 +2074,8 @@ export class PluginsPane {
       ? slotsLine(state, this.#results.get(entry.id)?.messages ?? [], this.#host.capture(), Date.now() / 1000)
       : entry?.id === LORA_ID ? { slots: [], clock: null, advice: null, 
         hop: channelsLine(state, this.#host.capture(), this.#state?.holder === entry.id) }
+        : entry?.id === NAVTEX_ID
+          ? { slots: [], clock: null, advice: null, hop: frequenciesLine(state, this.#host.capture()) }
         : entry?.id === PAGERS_ID
           ? { slots: [], clock: null, advice: null, hop: droppedLine(this.#results.get(entry.id)) }
           : null;
@@ -2438,6 +2446,9 @@ export class PluginsPane {
     // A plugin whose entities take names: each named one's name in its first column.
     const entities = !kept ? [] : entry.names ? namedEntities(entry.id, kept.entities, this.#entityNames)
       : kept.entities;
+    // What the map draws and selects: the entities, or, for NAVTEX, the stations of its messages.
+    const navtex = entry.id === NAVTEX_ID;
+    const placed = navtex ? navtexStations(entities) : entities;
     // The ISM sensors' map comes once a sensor gives its position.
     const withMap = showsMap(entry, entities);
     this.#mapShown = withMap;
@@ -2461,9 +2472,9 @@ export class PluginsPane {
     const list = shows === 'map' ? (hasTable ? 'table' : 'journal') : shows;
     const showsTable = hasTable && (list === null || list === 'table');
     const showsJournal = hasJournal && (list === null || list === 'journal');
-    if (this.#selected !== null && !entities.some((entity) => entity.key === this.#selected)) this.#selected = null;
+    if (this.#selected !== null && !placed.some((entity) => entity.key === this.#selected)) this.#selected = null;
     // The entities that a tap's list offers, those still there: one left is the one meant.
-    this.#choices = this.#choices.filter((key) => entities.some((entity) => entity.key === key));
+    this.#choices = this.#choices.filter((key) => placed.some((entity) => entity.key === key));
     if (this.#choices.length === 1) this.#selected = this.#choices.pop() ?? null;
     /** @type {(() => HTMLElement)[]} */
     const parts = [];         // the tables and the journal, made only when they are drawn again
@@ -2472,40 +2483,47 @@ export class PluginsPane {
     /** @type {Map<string, string>} */
     const seen = new Map();   // each row's "Seen", which moves on in place every second
     if (showsTable) {
-      // A table per group that the plugin declares, each with its own columns, or one table; LoRa's, one table
-      // whose groups share their columns, a heading's row before each.
-      const lora = entry.id === LORA_ID;
+      // A table per group that the plugin declares, each with its own columns, or one table; LoRa's and NAVTEX's, one
+      // table whose groups share their columns, a heading's row before each.
+      const inOne = entry.id === LORA_ID
+        ? { keys: loraColumns(this.#full, oneView), cell: loraCell,
+          row: (/** @type {import('./stream.js').PluginEntity} */ entity) => loraRow(entity, this.#units) }
+        : navtex ? { keys: navtexColumns(oneView), cell: navtexCell, row: navtexRow } : null;
       /** @type {string[][]} */
-      const loraRows = [];
+      const oneRows = [];
       /** @type {Map<string, string>} */
-      const loraHeads = new Map();   // each group's name, by its first row's key
-      const loraKeys = loraColumns(this.#full, oneView);
-      const listed = lora ? entities.map((entity) => loraRow(entity, this.#units)) : entities;
+      const oneHeads = new Map();   // each group's name, by its first row's key
+      const listed = inOne ? entities.map(inOne.row) : entities;
+      // NAVTEX's rows that its map's selection or the card open picks out: a station's, or the one whose card it is.
+      const picked = navtex ? new Set(entities.filter((entity) => (this.#carded !== null
+        ? entity.key === this.#carded : stationKey(entity) === this.#selected)).map((entity) => entity.key)) : null;
       for (const section of tableSections(entry.groups, listed)) {
-        const sorted = sortEntities(section.entities, this.#sort.column, this.#sort.ascending);
+        // NAVTEX's latest first, until a column is chosen.
+        const sorted = navtex && this.#sort.column === null ? sortEntities(section.entities, 'seen', false)
+          : sortEntities(section.entities, this.#sort.column, this.#sort.ascending);
         const rows = sorted.map((entity) => [entity.key,
           ...section.keys.map((k) => cellText(k, entity.fields[k], this.#units))]);
-        for (const entity of sorted) seen.set(entity.key, seenText(entity.lastS, now));
-        if (lora) {
-          if (sorted.length) loraHeads.set(sorted[0].key, section.name);
-          loraRows.push(...sorted.map((entity) => [entity.key,
-            ...loraKeys.map((k) => loraCell(k, entity.fields[k]))]));
+        for (const entity of sorted) seen.set(entity.key, (navtex ? navtexSeen : seenText)(entity.lastS, now));
+        if (inOne) {
+          if (sorted.length) oneHeads.set(sorted[0].key, section.name);
+          oneRows.push(...sorted.map((entity) => [entity.key,
+            ...inOne.keys.map((k) => inOne.cell(k, entity.fields[k]))]));
           continue;
         }
         keyParts.push(section.name, section.keys, rows);
         const press = withMap ? (hasCards(entry) ? 'both' : 'map') : hasCards(entry) ? 'card' : null;
         parts.push(() => this.#table(section.keys, rows, seen, press, section.name));
       }
-      if (lora) {
-        keyParts.push(loraKeys, loraRows, [...loraHeads]);
-        parts.push(() => this.#table(loraKeys, loraRows, seen, withMap ? 'both' : 'card', '', loraHeads));
+      if (inOne) {
+        keyParts.push(inOne.keys, oneRows, [...oneHeads], picked && [...picked]);
+        parts.push(() => this.#table(inOne.keys, oneRows, seen, withMap ? 'both' : 'card', '', oneHeads, picked));
       }
       keyParts.push(this.#sort);
     }
     if (showsJournal) {
       const lines = (kept ? kept.messages : []).slice(-JOURNAL_LINES).reverse()
         .map((message) => ({ ...journalLine(message, this.#units),
-          ...(entry.id === LORA_ID ? lineHead(message) : {}) }));
+          ...(entry.id === LORA_ID ? lineHead(message) : navtex ? navtexHead(message, this.#entityNames) : {}) }));
       keyParts.push(lines);
       parts.push(() => this.#journal(lines, entry.id));
     }
@@ -2514,7 +2532,7 @@ export class PluginsPane {
       map.setRaster(null);
       if (entry.id === FT8_ID) map.setLegend(legendItems(entities));
       else if (entry.id === LORA_ID) map.setLegend(formatLegend(entry.groups, entities));
-      const aircraft = mapAircraft(entities, this.#units);
+      const aircraft = mapAircraft(placed, this.#units);
       const tracks = this.#tracksOf(entry.id);
       keepTracks(tracks, aircraft, now, entry.trackS);
       map.setAircraft(aircraft, tracks, now);
@@ -2538,7 +2556,7 @@ export class PluginsPane {
         const pressed = String(b.dataset.shows === shows);
         if (b.getAttribute('aria-pressed') !== pressed) b.setAttribute('aria-pressed', pressed);
       }
-      this.#drawFoot(entry, map, entities, aircraft, oneView && showsMap, now);
+      this.#drawFoot(entry, map, placed, aircraft, oneView && showsMap, now);
     } else if (this.#body.classList.contains('with-map')) {
       this.#body.classList.remove('with-map');
       this.#body.replaceChildren();
@@ -2902,7 +2920,7 @@ export class PluginsPane {
     timeline.show(lines, selected, now, this.#passKinds(lines),
       this.#passOpen && !this.#card.hidden ? passId(this.#passOpen.key, this.#passOpen.pass) : null);
     const map = this.#mapView();
-    map.setWorld(true);
+    map.setKind('world');
     map.setRaster(null);
     map.setNames(entry.entityNames.several);
     const { mapSettings } = this.#host;
@@ -3184,8 +3202,9 @@ export class PluginsPane {
     this.#selected = key;
     this.#drawBody();
     if (key !== null) {
+      // NAVTEX's station picks out its messages, the first of which comes into view.
       const row = /** @type {HTMLElement | null} */ (this.#resultsArea.querySelector(
-        `tr[data-key="${CSS.escape(key)}"]`));
+        this.#tab === NAVTEX_ID ? 'tr.picked' : `tr[data-key="${CSS.escape(key)}"]`));
       if (!this.#resultsArea.hidden) row?.scrollIntoView({ block: 'nearest' });
     }
   }
@@ -3196,18 +3215,19 @@ export class PluginsPane {
    * button or a press on the map elsewhere closes either.
    * @param {PluginEntry} entry
    * @param {MapView} map
-   * @param {import('./stream.js').PluginEntity[]} entities
+   * @param {import('./stream.js').PluginEntity[]} entities  what the map draws, NAVTEX's stations
    * @param {import('./mapview.js').MapAircraft[]} aircraft  those on the map
    * @param {boolean} details  the selected one's details show there
    * @param {number} now
    */
   #drawFoot(entry, map, entities, aircraft, details, now) {
+    const navtex = entry.id === NAVTEX_ID;
     const selected = details && this.#selected !== null
       ? entities.find((entity) => entity.key === this.#selected) : undefined;
     /** @type {{title: string, close: string, choices: string[][], details: {name: string, value: string}[]} | null} */
     let shown = null;
     if (this.#choices.length) {
-      shown = { title: `Which ${entry.entityNames.one}?`, close: 'Close the list', details: [],
+      shown = { title: `Which ${navtex ? 'station' : entry.entityNames.one}?`, close: 'Close the list', details: [],
         choices: this.#choices.map((k) => {
         const one = aircraft.find((a) => a.key === k);
         return [k, one ? one.label : k, one ? one.detail : ''];
@@ -3215,8 +3235,8 @@ export class PluginsPane {
     } else if (selected) {
       const name = entityName(selected);
       shown = { title: name, close: 'Close the details', choices: [],
-        details: entityDetails(selected, tableColumns(entry.groups, entities).filter((key) => key !== GROUP_FIELD),
-          now, this.#units) };
+        details: entityDetails(selected, navtex ? STATION_KEYS
+          : tableColumns(entry.groups, entities).filter((key) => key !== GROUP_FIELD), now, this.#units) };
     }
     const text = JSON.stringify(shown);
     if (text === this.#keys.foot) return;
@@ -3284,10 +3304,11 @@ export class PluginsPane {
    * @param {'map' | 'card' | 'both' | null} press  what a press on a row does: select its entity, on the map too,
    *   open its card, with its name, or both, for the ISM sensors' map; nothing for null
    * @param {string} heading  its group's, "" for a table in one piece
-   * @param {Map<string, string>} [groups]  a heading's row before the row of each key, LoRa's formats
+   * @param {Map<string, string>} [groups]  a heading's row before the row of each key, LoRa's formats or NAVTEX's
+   * @param {Set<string> | null} [picked]  the keys of the rows picked out, where not the one selected: NAVTEX's
    * @returns {HTMLElement}
    */
-  #table(keys, rows, seen, press, heading, groups) {
+  #table(keys, rows, seen, press, heading, groups, picked = null) {
     const table = el('table', 'results');
     if (heading) table.createCaption().textContent = heading;
     const head = el('tr');
@@ -3331,12 +3352,13 @@ export class PluginsPane {
           pick.type = 'button';
           // A row without a first cell's value, such as an aircraft without its call sign yet, is named by its key.
           const named = cell === '—' ? key : cell;
-          const details = groups ? 'its details' : 'its details and name';
+          const details = groups && !picked ? 'its details' : 'its details and name';
+          const pressed = String(picked ? picked.has(key) : key === this.#selected);
           if (press === 'map') {
-            pick.setAttribute('aria-pressed', String(key === this.#selected));
+            pick.setAttribute('aria-pressed', pressed);
             pick.setAttribute('aria-label', `${named}: select and centre the map on it`);
           } else if (press === 'both') {
-            pick.setAttribute('aria-pressed', String(key === this.#selected));
+            pick.setAttribute('aria-pressed', pressed);
             pick.setAttribute('aria-haspopup', 'dialog');
             pick.setAttribute('aria-expanded', String(key === this.#carded));
             pick.setAttribute('aria-label', `${named}: select it on the map, ${details}`);
@@ -3355,7 +3377,8 @@ export class PluginsPane {
       if (at >= cells.length) tr.append(when);
       if (press) {
         tr.dataset.key = key;
-        tr.classList.toggle('picked', key === (press === 'card' ? this.#carded : this.#selected));
+        tr.classList.toggle('picked', picked ? picked.has(key)
+          : key === (press === 'card' ? this.#carded : this.#selected));
       }
       body.append(tr);
     }
@@ -3369,7 +3392,8 @@ export class PluginsPane {
   }
 
   /**
-   * @param {(import('./plugins.js').JournalLine & {format?: string, who?: string})[]} lines  the latest first, LoRa's with their format
+   * @param {(import('./plugins.js').JournalLine & {format?: string, who?: string})[]} lines  the latest first,
+   *   LoRa's with their format, NAVTEX's with their frequency,
    *   and sender
    * @param {string} id  the plugin's
    * @returns {HTMLElement}
@@ -3527,9 +3551,11 @@ export class PluginsPane {
       // the card a sheet over the table, the map showing it once chosen.
       const key = row.dataset.key;
       this.#choices = [];
-      this.#selected = key;
+      const message = shown.id === NAVTEX_ID
+        ? this.#results.get(shown.id)?.entities.find((entity) => entity.key === key) : undefined;
+      this.#selected = message ? stationKey(message) : key;
       this.#drawBody();
-      this.#map.centreOn(key);
+      this.#map.centreOn(this.#selected);
       const opener = this.#resultsArea.querySelector(`tr[data-key="${CSS.escape(key)}"] .pick`);
       if (opener instanceof HTMLElement) this.#openEntityCard(shown, key, opener);
       return;
@@ -4106,6 +4132,7 @@ export class PluginsPane {
   #openCard(chip, id, kind, body, x) {
     this.#card.dataset.plugin = id;
     this.#card.dataset.kind = kind;
+    this.#card.classList.toggle('message', kind === 'entity' && id === NAVTEX_ID);
     const heading = body.querySelector('h3');
     if (heading) heading.id = 'plugin-card-heading';
     this.#card.replaceChildren(body);
@@ -4221,6 +4248,10 @@ export class PluginsPane {
       if (!this.#mapShown || this.#carded !== this.#selected) row?.classList.remove('picked');
       row?.querySelector('.pick')?.setAttribute('aria-expanded', 'false');
       this.#carded = null;
+      if (this.#tab === NAVTEX_ID) {
+        this.#keys.body = '';       // its station's rows picked out again, whatever the rows' classes were changed to
+        queueMicrotask(() => this.#drawBody());
+      }
     }
   }
 
@@ -4241,9 +4272,11 @@ export class PluginsPane {
     const named = typeof nameKey === 'string';
     if (!this.#card.hidden) this.#closeCard();
     const card = el('div', 'plugin-card-body');
-    card.append(el('h3', '', named ? entity.key : entityName(entity)));
+    const navtex = entry.id === NAVTEX_ID;
+    card.append(el('h3', '', navtex ? `${stationName(entity.fields)} · ${entity.fields.identity}`
+      : named ? entity.key : entityName(entity)));
     const field = el('div', 'field');
-    const label = el('label', '', 'Name');
+    const label = el('label', '', navtex ? nameLabel(entity.fields) : 'Name');
     label.htmlFor = 'plugin-card-name';
     const input = el('input');
     input.id = 'plugin-card-name';
@@ -4254,6 +4287,7 @@ export class PluginsPane {
     const name = typeof entity.fields.name === 'string' ? entity.fields.name : '';
     input.value = name;
     input.dataset.entityName = name;
+    if (navtex && typeof entity.fields.station === 'string') input.placeholder = entity.fields.station;
     field.append(label, input);
     const list = el('dl', 'map-details');
     const actions = el('div', 'actions');
@@ -4267,7 +4301,9 @@ export class PluginsPane {
     const status = el('p', 'note entity-status');
     status.setAttribute('role', 'status');
     status.hidden = true;
-    card.append(...(named ? [field, list, status, actions] : [list, actions]));
+    // NAVTEX's message first, whose station's name comes after it.
+    card.append(...(navtex ? [list, field, status, actions]
+      : named ? [field, list, status, actions] : [list, actions]));
     this.#openCard(opener, entry.id, 'entity', card);
     if (named) this.#card.dataset.nameKey = nameKey;
     else delete this.#card.dataset.nameKey;
@@ -4275,7 +4311,7 @@ export class PluginsPane {
     opener.closest('tr')?.classList.add('picked');
     this.#drawEntityCard(entry, [entity], this.#clock(entry.id));
     this.#placeCard(opener, 'entity');
-    (named ? input : close).focus();
+    (named && !navtex ? input : close).focus();
   }
 
   /**
@@ -4292,13 +4328,18 @@ export class PluginsPane {
     if (!entity) { this.#closeCard(); return; }
     const list = this.#card.querySelector('dl');
     const details = entry.id === LORA_ID ? loraDetails(entity, entry.groups, now, this.#units)
-      : cardDetails(entity, now, this.#units);
+      : entry.id === NAVTEX_ID ? navtexDetails(entity, now) : cardDetails(entity, now, this.#units);
     const text = JSON.stringify(details);
     if (list instanceof HTMLElement && list.dataset.shown !== text) {
       list.dataset.shown = text;
       list.replaceChildren(...details.map((detail) => {
         const item = el('div', 'long' in detail && detail.long ? 'long' : '');
-        item.append(el('dt', '', detail.name), el('dd', '', detail.value));
+        const value = el('dd');
+        // NAVTEX's characters lost stand out of its text.
+        if (entry.id === NAVTEX_ID && 'long' in detail && detail.long) {
+          value.append(...lostParts(detail.value).map((part) => (part.lost ? el('mark', '', part.text) : part.text)));
+        } else value.textContent = detail.value;
+        item.append(el('dt', '', detail.name), value);
         return item;
       }));
     }

@@ -644,7 +644,7 @@ const UNITS = [
 
 /** Names that the words of a key do not give. */
 const NAMES = /** @type {Record<string, string>} */ ({
-  callsign: 'Call sign', level: 'Signal', mhz: 'MHz', mic_e: 'Mic-E', rain_midnight: 'Rain since midnight', snr: 'SNR',
+  callsign: 'Call sign', level: 'Signal', mhz: 'MHz', khz: 'kHz', mic_e: 'Mic-E', rain_midnight: 'Rain since midnight', snr: 'SNR',
   tri_state: 'Tri-state', uv_index: 'UV index', hca: 'HCA units', date_time: 'Date and time',
   start_date_time: 'Start date and time',
   mmsi: 'MMSI', mothership_mmsi: 'Mothership MMSI', imo: 'IMO', eta: 'ETA', utc: 'UTC', ship_type: 'Type', aton_type: 'Type', turn: 'Rate of turn',
@@ -749,15 +749,15 @@ export function seenAt(keys) {
 
 /**
  * Whether a field is a text that may be long, among an entity's or a
- * table's keys: the pagers' message, sent to an address. The table shows
- * it on one line, cut to the place that the other columns leave, and the
- * entity's card whole.
+ * table's keys: the pagers' message, sent to an address, or NAVTEX's, from
+ * a station. The table shows it on one line, cut to the place that the other
+ * columns leave, and the entity's card whole.
  * @param {string} key
  * @param {string[]} keys
  * @returns {boolean}
  */
 export function isLongText(key, keys) {
-  return key === 'message' && keys.includes('address');
+  return key === 'message' && (keys.includes('address') || keys.includes('station'));
 }
 /**
  * Fields for the map alone, which the table leaves out: the shape and the
@@ -801,7 +801,8 @@ function unitOf(key) {
  */
 export function columnName(key) {
   const { base } = unitOf(key);
-  const name = NAMES[base] ?? base.replace(/_/g, ' ');
+  if (Object.hasOwn(NAMES, base)) return NAMES[base];
+  const name = base.replace(/_/g, ' ');
   return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
