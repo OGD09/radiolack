@@ -2,6 +2,7 @@
 (tools/measure_plugins.py), whose figures they leave alone: they depend on
 the computer, the tests on nothing but the samples."""
 
+import functools
 import importlib.util
 import io
 import sys
@@ -1336,6 +1337,100 @@ class LoraRunTest(unittest.TestCase):
         options = plugins.parse_options(["--plugin", "lora"])
         self.assertEqual((options.runs, options.seconds, options.frames, options.noise_s),
                          (plugins.LORA_RUNS, plugins.LORA_SECONDS, plugins.LORA_FRAMES, plugins.NOISE_S))
+
+
+class NavtexRulesTest(unittest.TestCase):
+    """NAVTEX's rules' arithmetic, on figures given, and its tally."""
+
+    @staticmethod
+    def verdicts(right=990, named=95, percent=10.0, wrong=0, invented=()):
+        result = plugins.NavtexMeasure(percent=[percent], noise_s=3600.0, invented=list(invented))
+        for level in plugins.navtex_modulator.LEVELS_DB:
+            result.characters[level], result.right[level] = 1_000, 1_000
+            result.messages[level] = result.named[level] = 100
+        result.right[plugins.NAVTEX_RULE_DB], result.named[plugins.NAVTEX_RULE_DB] = right, named
+        result.wrong[-2.0] = wrong
+        return "\n".join(plugins.navtex_verdicts(result))
+
+    def test_every_rule_passes(self):
+        text = self.verdicts()
+        self.assertRegex(text, r"1\. .*four channels 10\.0% of one core \(rule 20%\): passes\.")
+        self.assertRegex(text, r"\n2\. At 3 dB in 500 Hz: 99\.00% of the characters right \(rule 99%\): passes;"
+                               r" 95\.0% of the messages with their identity \(rule 95%\): passes\.")
+        self.assertRegex(text, r"\n3\. Messages returned, not sent: 0, .*: passes;"
+                               r" .*: 0\.000% \(rule 0\.1%\): passes\.")
+
+    def test_each_rule_fails_on_its_limit(self):
+        self.assertIn("(rule 20%): fails", self.verdicts(percent=20.0))
+        self.assertIn("98.90% of the characters right (rule 99%): fails", self.verdicts(right=989))
+        self.assertIn("(rule 95%): fails", self.verdicts(named=94))
+        self.assertIn("(rule 0.1%): passes", self.verdicts(wrong=7))
+        self.assertIn("(rule 0.1%): fails", self.verdicts(wrong=8))
+        self.assertIn("(rule 0): fails", self.verdicts(invented=("FA01",)))
+
+    def scene(self):
+        modulator = plugins.navtex_modulator
+        sent = modulator.Transmission([modulator.Message("F", "A", 1, "SEA 25")], 12_000, 3.0)
+        return modulator.Scene(12_000.0, [sent], 1, sent.end(12_000.0))
+
+    def test_sent_characters_are_the_texts(self):
+        sent = plugins.navtex_sent(self.scene())
+        self.assertEqual("".join(character for _, character, _, _ in sent), "\r\nSEA 25\r\nNNNN\r\n\n")
+        self.assertEqual("".join(character for _, character, _, text in sent if text), "\r\nSEA 25\r\n")
+
+    def test_characters_shown_are_compared_with_those_sent(self):
+        scene = self.scene()
+        times = [time_s for time_s, *_ in plugins.navtex_sent(scene)]
+        result = plugins.NavtexMeasure()
+
+        def message(text):
+            return plugins.navtex.Message(0.0, "F", "A", 1, text, True, tuple(zip(times, text)))
+
+        plugins.navtex_characters(result, scene, [message("\r\nSE* WT")])
+        self.assertEqual((result.characters[3.0], result.right[3.0], result.wrong[3.0]), (10, 5, 2))
+        # Shown while nothing is sent: wrong too.
+        stray = plugins.navtex.Message(0.0, None, None, None, "A", False, ((0.2, "A"), (0.4, "*")))
+        plugins.navtex_characters(result, scene, [stray])
+        self.assertEqual(result.wrong[3.0], 3)
+
+    def test_a_message_returned_twice_or_not_sent_is_invented(self):
+        scene = self.scene()
+        start = 1.0 + 0.14 * scene.transmissions[0].signals.index(plugins.navtex_modulator.LETTERS["Z"])
+
+        def message(time_s, station="F"):
+            return plugins.navtex.Message(time_s, station, "A", 1, "", True)
+
+        result = plugins.NavtexMeasure()
+        plugins.navtex_messages(result, scene, [message(start), message(start, "G"), message(start), message(0.0)])
+        self.assertEqual((result.messages[3.0], result.named[3.0], len(result.invented)), (1, 1, 3))
+
+
+class NavtexRunTest(unittest.TestCase):
+    def test_a_short_measure_writes_its_tables(self):
+        # One SNR, one message: a run that never reads its figures.
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(plugins.navtex_modulator, "alone", functools.partial(
+                    plugins.navtex_modulator.alone, levels=(plugins.NAVTEX_RULE_DB,))):
+            output = Path(folder) / "table.md"
+            out, err = io.StringIO(), io.StringIO()
+            status = plugins.main(["--plugin", "navtex", "--runs", "1", "--seconds", "0.5", "--messages", "1",
+                                   "--noise-s", "1", "--output", str(output)], out, err)
+            self.assertEqual(status, plugins.EXIT_DONE, err.getvalue())
+            text = output.read_text(encoding="utf-8")
+        self.assertEqual(text, out.getvalue())
+        for number in range(1, 4):
+            self.assertRegex(text, rf"\n{number}\. .*(passes|fails)")
+        self.assertEqual([row[0] for row in tables_of(text)[0][1:]],
+                         [f"{level:g}" for level in plugins.navtex_modulator.LEVELS_DB])
+
+    def test_its_options(self):
+        for argv in (["--plugin", "navtex", "--slots", "1"], ["--plugin", "navtex", "--messages", "0"]):
+            with self.subTest(argv=argv), self.assertRaises(SystemExit):
+                with mock.patch("sys.stderr", io.StringIO()):
+                    plugins.parse_options(argv)
+        options = plugins.parse_options(["--plugin", "navtex"])
+        self.assertEqual((options.runs, options.seconds, options.messages, options.noise_s),
+                         (plugins.NAVTEX_RUNS, plugins.NAVTEX_SECONDS, plugins.NAVTEX_MESSAGES, plugins.NOISE_S))
 
 
 if __name__ == "__main__":

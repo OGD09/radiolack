@@ -3,8 +3,8 @@
 Tests, and spike 11 of scoping.md. ADS-B's decoding core
 (radiolack/plugins/mode_s.py) is the first, measured by default; each
 plugin's spike adds its own measure, which ``--plugin`` chooses: APRS's,
-SSTV's, the ISM sensors', AIS's, the pagers', FLEX's Meteor-M's, FT8 and
-WSPR's, FT4's and LoRa's follow ADS-B's below.
+SSTV's, the ISM sensors', AIS's, the pagers', FLEX's, Meteor-M's, FT8 and
+WSPR's, FT4's, LoRa's and NAVTEX's follow ADS-B's below.
 
 The scene is the test modulator's (tests/mode_s_modulator.py, loaded from
 its file): a busy sky of ``--frames-per-s`` frames a second on average,
@@ -279,6 +279,26 @@ owner set on 2026-12-23, before the measure:
 3. Nothing returned that was not sent, over the whole measure and
    ``--noise-s`` of noise alone, both ways of the chirps sought.
 
+``--plugin navtex`` measures NAVTEX's decoding (radiolack/plugins/navtex.py;
+docs/design/plugins.md, NAVTEX's spike) on the broadcasts of its test
+modulator (tests/navtex_modulator.py, loaded from its file): fictitious
+messages, one to three in a broadcast, at SNRs in 500 Hz from -2 to 10 dB
+over white noise, each carrier within 50 Hz of the channel's frequency and
+each clock 30 ppm off, early or late, against the rules that the owner set
+on 2026-12-27, before the measure:
+
+1. Processor time: from 2.4 MS/s, back to back, the channels' filters
+   included, four channels at once, each busy, under 20% of one core. The
+   four share one transform (dsp.FilterBank).
+2. Characters right: at least 99% at 3 dB, and 95% of the messages with
+   their identity. A character is one of a text as sent, its line ends
+   included, compared with the one that a message returned shows at its
+   time.
+3. Nothing invented: no message returned that was not sent, over the whole
+   measure and ``--noise-s`` of noise alone; and under one character in a
+   thousand shown wrong without being marked, over every level, one read
+   in the wrong case, a shift before it lost, counted as wrong.
+
 It needs no receiver and no network, and runs from a checkout of the
 repository; the Debian package does not install it.
 """
@@ -313,7 +333,7 @@ from radiolack.demod import (AUDIO_HIGH_PASS_HZ, CHANNEL_RATE_HZ, MODE_BANDWIDTH
 from radiolack.dsp import FftFilter, FilterBank, shaped  # noqa: E402
 from radiolack.plugins import (afsk, ais_link, ax25, ccsds, flex, ft4, ft8, gmsk, ism, ism_meters,  # noqa: E402
                                 ism_remotes, ism_rtl433_nexus, ism_rtl433_tpms_renault, ism_weather, lora_phy, lrpt,
-                                lrpt_demod, msumr, pocsag, pulses, sstv, wspr)
+                                lrpt_demod, msumr, navtex, pocsag, pulses, sstv, wspr)
 from radiolack.plugins.core import ChannelInput, _Channel  # noqa: E402
 from radiolack.plugins.mode_s import Activity, Frame, FrameFinder  # noqa: E402
 from radiolack.radio import FRAME_RATE  # noqa: E402
@@ -329,6 +349,7 @@ FLEX_MODULATOR = REPOSITORY / "tests" / "flex_modulator.py"
 LRPT_MODULATOR = REPOSITORY / "tests" / "lrpt_modulator.py"
 FT8_MODULATOR = REPOSITORY / "tests" / "ft8_modulator.py"
 LORA_MODULATOR = REPOSITORY / "tests" / "lora_modulator.py"
+NAVTEX_MODULATOR = REPOSITORY / "tests" / "navtex_modulator.py"
 RATES_HZ = (2_000_000.0, 2_400_000.0, 3_200_000.0)
 RULE_RATE_HZ = 2_400_000.0
 LIMIT_PCT = 20.0            # rule 1: of one core, back to back at 2.4 MS/s
@@ -364,6 +385,7 @@ flex_modulator = load_modulator(FLEX_MODULATOR, "flex_modulator")
 lrpt_modulator = load_modulator(LRPT_MODULATOR, "lrpt_modulator")
 ft8_modulator = load_modulator(FT8_MODULATOR, "ft8_modulator")
 lora_modulator = load_modulator(LORA_MODULATOR, "lora_modulator")
+navtex_modulator = load_modulator(NAVTEX_MODULATOR, "navtex_modulator")
 
 
 def block_size(rate_hz: float) -> int:
@@ -3811,6 +3833,264 @@ def main_lora(options: argparse.Namespace, out: TextIO, err: TextIO, started: da
     return write_tables("\n".join(lora_report(result, options, started, first_load)) + "\n", options, out, err)
 
 
+# ---------------------------------------------------------------- NAVTEX
+
+NAVTEX_RUNS = 3
+NAVTEX_MESSAGES = 20                        # at each SNR, in each run
+NAVTEX_SECONDS = 20.0                       # of the four busy channels, timed in each run
+NAVTEX_CENTRES_HZ = (-14_000.0, 14_000.0, 400_000.0, -700_000.0)
+NAVTEX_LIMIT_PCT = 20.0                     # rule 1: the four channels, of one core
+NAVTEX_RULE_DB = 3.0                        # rule 2: at this SNR in 500 Hz,
+NAVTEX_RIGHT_PCT = 99.0                     # of the characters
+NAVTEX_NAMED_PCT = 95.0                     # of the messages, with their identity
+NAVTEX_WRONG_PCT = 0.1                      # rule 3: of the characters, shown wrong without a mark
+NAVTEX_MATCH_S = 0.02                       # a signal read is the one sent when it began this close
+NAVTEX_TAIL_S = 12.0                        # noise after a scene, which lets its last station be gone
+
+
+@dataclass
+class NavtexMeasure:
+    percent: list[float] = field(default_factory=list)          # rule 1's, each run
+    filter_percent: list[float] = field(default_factory=list)   # its filters' part
+    loads: list[str] = field(default_factory=list)
+    characters: Counter[float] = field(default_factory=Counter)     # sent, by SNR
+    right: Counter[float] = field(default_factory=Counter)
+    wrong: Counter[float] = field(default_factory=Counter)      # shown, not the one sent, without a mark
+    messages: Counter[float] = field(default_factory=Counter)
+    named: Counter[float] = field(default_factory=Counter)      # come with their identity
+    nameless: int = 0                                           # come without it
+    invented: list[str] = field(default_factory=list)           # returned, not sent
+    noise_s: float = 0.0
+    noise_messages: int = 0
+    noise_stations: int = 0
+
+    def share_wrong(self) -> float:
+        sent = self.characters.total()
+        return 100 * self.wrong.total() / sent if sent else 0.0
+
+
+def navtex_sent(scene: Any) -> list[tuple[float, str, float, bool]]:
+    """What the scene's messages send after their identity, each character
+    with when it begins, its transmission's level and whether it is the
+    text's rather than ``NNNN`` or the lines after it."""
+    characters = {elements: letter for letter, elements in navtex_modulator.LETTERS.items()}
+    controls = {elements: character for character, elements in navtex_modulator.CONTROLS.items()}
+    figures = {letter: figure for figure, letter in navtex_modulator.FIGURES.items()}
+    sent = []
+    for each in scene.transmissions:
+        shifted = started = ended = False
+        line = ""
+        for index, elements in enumerate(each.signals):
+            if elements in (navtex_modulator.PHASING, navtex_modulator.ALPHA):
+                started, ended, line = False, False, ""
+            elif elements in (navtex_modulator.TO_LETTERS, navtex_modulator.TO_FIGURES):
+                shifted = elements == navtex_modulator.TO_FIGURES
+            else:
+                character = controls.get(elements) or characters[elements]
+                character = figures[character] if shifted and character in figures else character
+                started = started or character == "\r" and line.startswith("ZCZC")
+                line = "" if character == "\n" else line + character
+                if started:
+                    time_s = each.start / scene.rate_hz + index * 2 * navtex.ELEMENTS * each.element_s
+                    sent.append((time_s, character, each.level_db, not ended))
+                    if line == "NNNN":
+                        sent[-4:] = [(*before[:3], False) for before in sent[-4:]]
+                        ended = True
+    return sent
+
+
+def navtex_characters(result: NavtexMeasure, scene: Any, messages: Sequence[navtex.Message]) -> None:
+    """Compare each character that the scene's messages send with the one
+    that the messages returned show at its time; one shown while none is
+    sent is wrong too."""
+    sent = navtex_sent(scene)
+    times = [time_s for time_s, *_ in sent]
+    for _, _, level, text in sent:
+        result.characters[level] += text
+    for message in messages:
+        for time_s, shown in message.characters:
+            if shown == navtex.LOST:
+                continue
+            place = bisect.bisect_left(times, time_s - NAVTEX_MATCH_S)
+            if place < len(sent) and times[place] < time_s + NAVTEX_MATCH_S:
+                _, character, level, text = sent[place]
+                result.right[level] += text and shown == character
+                result.wrong[level] += shown != character
+            else:
+                level = sent[max(place - 1, 0)][2] if sent else 0.0
+                result.wrong[level] += 1
+
+
+def navtex_messages(result: NavtexMeasure, scene: Any, messages: Sequence[navtex.Message]) -> None:
+    """Find each message returned among those sent, by when its ``ZCZC``
+    began; one returned again was not sent twice."""
+    sent = []
+    for each in scene.transmissions:
+        codes, start = each.signals, 0
+        for message in each.messages:
+            start = codes.index(navtex_modulator.LETTERS["Z"], codes.index(navtex_modulator.PHASING, start))
+            sent.append((each.start / scene.rate_hz + start * 2 * navtex.ELEMENTS * each.element_s, message,
+                         each.level_db))
+            result.messages[each.level_db] += 1
+    sent.sort(key=lambda each: each[0])
+    starts = [time_s for time_s, _, _ in sent]
+    found = set()
+    for message in messages:
+        place = bisect.bisect_left(starts, message.time_s - 0.5)
+        identity = None if message.station is None else f"{message.station}{message.subject}{message.number:02d}"
+        if place < len(sent) and place not in found and starts[place] < message.time_s + 0.5 \
+                and identity in (None, sent[place][1].identity):
+            found.add(place)
+            if identity is None:
+                result.nameless += 1
+            else:
+                result.named[sent[place][2]] += 1
+        else:
+            result.invented.append(f"{identity or 'no identity'}, at {message.time_s:.1f} s: {message.text[:40]!r}")
+
+
+def decode_navtex(scene: Any, progress: Callable[[str], None] | None = None
+                  ) -> tuple[list[navtex.Message], int]:
+    """A scene at the channel's rate through the core's channel filter: its
+    messages and how many stations were found."""
+    filtering = _Channel(ChannelInput(0.0, navtex.CHANNEL_WIDTH_HZ, navtex.CHANNEL_RATE_HZ), 0.0, scene.rate_hz, 1.0)
+    receiver, reader = navtex.Receiver(), navtex.Reader()
+    messages: list[navtex.Message] = []
+    step = round(scene.rate_hz)
+    for number, start in enumerate(range(0, scene.end + round(NAVTEX_TAIL_S * scene.rate_hz), step), 1):
+        messages += reader.process(receiver.process(filtering.filter.process(scene.block(start, step))))
+        if progress is not None and number % 600 == 0:
+            progress(f"  {number // 60} min of noise")
+    return messages, receiver.found
+
+
+def time_navtex(seconds: float, seed: int) -> tuple[float, float, list[navtex.Message]]:
+    """Four busy channels from the receiver's rate: percent of one core, the
+    filters' part, and the messages returned."""
+    size = block_size(RECEIVER_RATE_HZ)
+    scene = navtex_modulator.busy(RECEIVER_RATE_HZ, seconds, seed, centres_hz=NAVTEX_CENTRES_HZ)
+    bank = FilterBank([_Channel(ChannelInput(centre_hz, navtex.CHANNEL_WIDTH_HZ, navtex.CHANNEL_RATE_HZ), 0.0,
+                                RECEIVER_RATE_HZ, 1.0).filter for centre_hz in NAVTEX_CENTRES_HZ])
+    channels = [(navtex.Receiver(), navtex.Reader()) for _ in NAVTEX_CENTRES_HZ]
+    filtered = whole = 0
+    messages: list[navtex.Message] = []
+    blocks = max(1, round(seconds * RECEIVER_RATE_HZ / size))
+    for index in range(blocks):
+        samples = scene.block(index * size, size)
+        began = time.thread_time_ns()
+        parts = bank.process(samples)
+        filtered += time.thread_time_ns() - began
+        for (receiver, reader), part in zip(channels, parts):
+            messages += reader.process(receiver.process(part))
+        whole += time.thread_time_ns() - began
+    period = blocks * size / RECEIVER_RATE_HZ
+    return whole / 1e9 / period * 100, filtered / 1e9 / period * 100, messages
+
+
+def measure_navtex(options: argparse.Namespace, progress: Callable[[str], None]) -> NavtexMeasure:
+    result = NavtexMeasure()
+    for number in range(options.runs):
+        seed = options.seed + number
+        progress(f"Run {number + 1} of {options.runs}")
+        progress("  processor time")
+        percent, filter_percent, _ = time_navtex(options.seconds, seed)
+        result.percent.append(percent)
+        result.filter_percent.append(filter_percent)
+        result.loads.append(load())
+        progress("  messages at each SNR")
+        scene = navtex_modulator.alone(navtex.CHANNEL_RATE_HZ, options.messages, seed)
+        messages, _ = decode_navtex(scene)
+        navtex_characters(result, scene, messages)
+        navtex_messages(result, scene, messages)
+    result.noise_s = options.noise_s
+    progress(f"Noise alone, {options.noise_s:g} s")
+    quiet = navtex_modulator.quiet(navtex.CHANNEL_RATE_HZ, options.noise_s, options.seed + options.runs)
+    messages, result.noise_stations = decode_navtex(quiet, progress)
+    result.noise_messages = len(messages)
+    navtex_messages(result, quiet, messages)
+    return result
+
+
+def navtex_verdicts(result: NavtexMeasure) -> list[str]:
+    cost = statistics.median(result.percent)
+    level = NAVTEX_RULE_DB
+    right = 100 * result.right[level] / result.characters[level] if result.characters[level] else 0.0
+    named = 100 * result.named[level] / result.messages[level] if result.messages[level] else 0.0
+    wrong = result.share_wrong()
+    return [
+        f"1. Processor time, the filters included, median of the runs: four channels {cost:.1f}% of one core"
+        f" (rule {NAVTEX_LIMIT_PCT:g}%): {'passes' if cost < NAVTEX_LIMIT_PCT else 'fails'}.",
+        f"2. At {level:g} dB in 500 Hz: {right:.2f}% of the characters right (rule {NAVTEX_RIGHT_PCT:g}%):"
+        f" {'passes' if right >= NAVTEX_RIGHT_PCT else 'fails'}; {named:.1f}% of the messages with their identity"
+        f" (rule {NAVTEX_NAMED_PCT:g}%): {'passes' if named >= NAVTEX_NAMED_PCT else 'fails'}.",
+        f"3. Messages returned, not sent: {len(result.invented)}, of which {result.noise_messages} over"
+        f" {result.noise_s:g} s of noise alone (rule 0): {'passes' if not result.invented else 'fails'}; characters"
+        f" shown wrong without a mark, over every SNR: {wrong:.3f}% (rule {NAVTEX_WRONG_PCT:g}%):"
+        f" {'passes' if wrong < NAVTEX_WRONG_PCT else 'fails'}.",
+    ]
+
+
+def navtex_report(result: NavtexMeasure, options: argparse.Namespace, started: datetime,
+                  first_load: str) -> list[str]:
+    lines = [
+        "# NAVTEX's decoding: processor time and characters read (NAVTEX's spike)",
+        "",
+        f"- Measured on {started:%Y-%m-%d %H:%M} UTC, {options.runs} runs; seeds {options.seed} to"
+        f" {options.seed + options.runs - 1}; then {result.noise_s:g} s of noise alone.",
+        f"- Processor: {processor()}, {os.cpu_count()} logical processors; load average {first_load} at start,"
+        f" {', '.join(result.loads)} after each run's processor time.",
+        f"- Python {platform.python_version()}, NumPy {np.__version__}.",
+        f"- Each run, {options.messages} messages at each SNR, one to three in a broadcast, each carrier within"
+        f" {navtex_modulator.OFFSET_HZ:g} Hz and each clock {navtex_modulator.CLOCK_PPM:g} ppm off, over white noise,"
+        " the SNR in 500 Hz; and four busy channels at 10 dB from"
+        f" {megas(RECEIVER_RATE_HZ)} MS/s, {options.seconds:g} s.",
+        "",
+        "## Verdicts",
+        "",
+        *navtex_verdicts(result),
+        "",
+        "## Characters and messages",
+        "",
+        "| SNR (dB) | Characters | Right | Lost, marked | Wrong, not marked | Messages | With their identity |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for level in navtex_modulator.LEVELS_DB:
+        sent = result.characters[level]
+        lost = sent - result.right[level] - result.wrong[level]
+        lines.append(f"| {level:g} | {sent} | {share(result.right[level], sent)} | {share(lost, sent)}"
+                     f" | {result.wrong[level]} | {result.messages[level]}"
+                     f" | {share(result.named[level], result.messages[level])} |")
+    lines += [
+        "",
+        "## Processor time",
+        "",
+        "Percent of one core, each run: the four channels"
+        f" {', '.join(f'{percent:.1f}' for percent in result.percent)}, of which their filters"
+        f" {', '.join(f'{percent:.1f}' for percent in result.filter_percent)}.",
+        "",
+        "## Apart from the rules",
+        "",
+        f"Messages come without their identity: {result.nameless}. Stations found over the noise alone:"
+        f" {result.noise_stations}.",
+    ]
+    if result.invented:
+        lines += ["", "## Returned, not sent", ""] + [f"- {each}" for each in result.invented[:20]]
+    return lines
+
+
+def main_navtex(options: argparse.Namespace, out: TextIO, err: TextIO, started: datetime, first_load: str) -> int:
+    """NAVTEX's measure, its tables printed and written."""
+    def progress(line: str) -> None:
+        print(line, file=err, flush=True)
+
+    try:
+        result = measure_navtex(options, progress)
+    except KeyboardInterrupt:
+        print("Interrupted: no table.", file=err)
+        return EXIT_INTERRUPTED
+    return write_tables("\n".join(navtex_report(result, options, started, first_load)) + "\n", options, out, err)
+
+
 def positive(kind: type) -> Callable[[str], object]:
     def parse(text: str) -> object:
         value = kind(text)
@@ -3845,6 +4125,7 @@ OWN = {
     "ft8": {"runs": FT8_RUNS, "seconds": 10.0, "noise_s": NOISE_S, "slots": FT8_SLOTS},
     "ft4": {"runs": FT4_RUNS, "noise_s": NOISE_S, "slots": FT8_SLOTS},
     "lora": {"runs": LORA_RUNS, "seconds": LORA_SECONDS, "noise_s": NOISE_S, "frames": LORA_FRAMES},
+    "navtex": {"runs": NAVTEX_RUNS, "seconds": NAVTEX_SECONDS, "noise_s": NOISE_S, "messages": NAVTEX_MESSAGES},
 }
 
 
@@ -3878,20 +4159,24 @@ def build_parser() -> argparse.ArgumentParser:
                     " FT4's likewise, the processor time of a busy slot alone. LoRa's, on fictitious stations'"
                     " frames at spreading factors 7 to 12: the processor time of one channel and of six, the"
                     " frames found at each SNR, and any frame returned that was not sent, over the noise alone"
-                    " too. No receiver, no network.")
+                    " too. NAVTEX's, on fictitious stations' messages: the processor time of four channels, the"
+                    " characters read at each SNR, and any message returned that was not sent, over the noise"
+                    " alone too. No receiver, no network.")
     parser.add_argument("--plugin", choices=tuple(OWN), default="adsb",
                         help="the plugin whose decoding is measured (default adsb)")
     parser.add_argument("--runs", type=positive(int),
                         help=f"runs, each with fresh state (default 5, SSTV {SSTV_RUNS}, ISM {ISM_RUNS},"
                              f" AIS {AIS_RUNS}, pagers {PAGERS_RUNS}, FLEX {FLEX_RUNS}, Meteor-M {METEOR_RUNS},"
-                             f" FT8 {FT8_RUNS}, FT4 {FT4_RUNS}, LoRa {LORA_RUNS})")
+                             f" FT8 {FT8_RUNS}, FT4 {FT4_RUNS}, LoRa {LORA_RUNS},"
+                             f" NAVTEX {NAVTEX_RUNS})")
     parser.add_argument("--seconds", type=positive(float),
                         help="ADS-B, APRS, ISM, AIS, pagers and FLEX: seconds of signal timed at each rate in each"
                              f" run and each measure (default 10, AIS {AIS_SECONDS:g}, pagers {PAGERS_SECONDS:g},"
                              f" FLEX {FLEX_SECONDS:g}); Meteor-M: seconds of frames of each pass, at each C/N in"
                              f" each mode (default {METEOR_SECONDS:g}); FT8: seconds of a band's channel timed in"
                              f" each run (default 10); LoRa: seconds of busy channels timed in each run"
-                             f" (default {LORA_SECONDS:g})")
+                             f" (default {LORA_SECONDS:g}); NAVTEX: seconds of four busy channels timed in each run"
+                             f" (default {NAVTEX_SECONDS:g})")
     parser.add_argument("--warmup-s", type=positive(float),
                         help="ADS-B: seconds of signal decoded first in each run, not timed (default 1)")
     parser.add_argument("--rates", type=rate_list,
@@ -3902,8 +4187,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help=f"APRS: packets in each run, near the channel's centre and again off it"
                              f" (default {PACKETS})")
     parser.add_argument("--noise-s", type=positive(float),
-                        help=f"APRS, SSTV, ISM, AIS, pagers, FLEX, Meteor-M, FT8, FT4 and LoRa: seconds of noise alone"
-                             f" decoded after the runs, on each of ISM's channels and in each of Meteor-M's and FT8's modes"
+                        help=f"APRS, SSTV, ISM, AIS, pagers, FLEX, Meteor-M, FT8, FT4, LoRa and NAVTEX: seconds of noise"
+                             f" alone decoded after the runs, on each of ISM's channels and in each of Meteor-M's and FT8's modes"
                              f" (default {NOISE_S:g})")
     parser.add_argument("--images", type=positive(int),
                         help=f"SSTV: images of each family with their VIS at each level, each way and each run"
@@ -3920,7 +4205,8 @@ def build_parser() -> argparse.ArgumentParser:
                              f" the plugin ships, the spike's, or all (default {ISM_DEFAULT})")
     parser.add_argument("--messages", type=positive(int),
                         help=f"AIS: messages at each C/N on each channel in each run (default {AIS_MESSAGES});"
-                             f" FLEX: at each C/N in each mode (default {FLEX_MESSAGES})")
+                             f" FLEX: at each C/N in each mode (default {FLEX_MESSAGES}); NAVTEX: at each SNR in each"
+                             f" run (default {NAVTEX_MESSAGES})")
     parser.add_argument("--pages", type=positive(int),
                         help=f"pagers: pages at each C/N at each rate in each run (default {PAGERS_PAGES})")
     parser.add_argument("--slots", type=positive(int),
@@ -3973,6 +4259,8 @@ def main(argv: Sequence[str] | None = None, out: TextIO = sys.stdout, err: TextI
         return main_ft4(options, out, err, started, first_load)
     if options.plugin == "lora":
         return main_lora(options, out, err, started, first_load)
+    if options.plugin == "navtex":
+        return main_navtex(options, out, err, started, first_load)
     runs: list[Run] = []
     paced_runs: list[PacedRun] = []
     tallies = {rate: Tally() for rate in options.rates}

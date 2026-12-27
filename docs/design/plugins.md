@@ -18,7 +18,8 @@ WSPR, its ninth, on 2026-12-20
 ([FT8 and WSPR, the ninth plugin](#ft8-and-wspr-the-ninth-plugin)); LoRa,
 its tenth, on 2026-12-23
 ([LoRa, the tenth plugin](#lora-the-tenth-plugin)); NAVTEX and the
-weather fax, its eleventh and twelfth, on 2026-12-27, not built yet
+weather fax, its eleventh and twelfth, on 2026-12-27, NAVTEX's spike
+passed the same day, neither built yet
 ([NAVTEX, the eleventh plugin](#navtex-the-eleventh-plugin),
 [Weather fax, the twelfth plugin](#weather-fax-the-twelfth-plugin)).
 [`scoping.md`](scoping.md) holds its summary among the milestones, and
@@ -8745,8 +8746,10 @@ Designed with the owner on 2026-12-27, one question at a time, with the
 weather fax ([Weather fax, the twelfth plugin](#weather-fax-the-twelfth-plugin)):
 the safety messages that coast stations send to ships as text,
 navigational warnings, weather and search and rescue, received only.
-Nothing is built. The owner agreed on the order: a spike, a mock-up of
-the tab, then the code.
+Its spike's three rules passed the same day
+([NAVTEX's spike's result](#navtexs-spikes-result-2026-12-27)); the
+plugin itself is not built. The owner agreed on the order: a spike, a
+mock-up of the tab, then the code.
 
 ### NAVTEX's decisions (2026-12-27)
 
@@ -8885,8 +8888,8 @@ text, and the map of the stations heard, which shows once one is placed.
 ### NAVTEX's spike
 
 On the test modulator's signal, needing no receiver
-(`tools/measure_plugins.py --plugin navtex`). Its rules, proposed here
-and settled with the owner before the measure:
+(`tools/measure_plugins.py --plugin navtex`). Its rules, set with the
+owner on 2026-12-27 before the measure:
 
 | Question | Passes when | If it fails |
 | --- | --- | --- |
@@ -8901,12 +8904,82 @@ times in 10,000. The IMO's circular plans a station's range on 8 dB in
 crackles of medium waves, which the measure does not reproduce; the
 owner's reception tells.
 
+`tests/test_measure_plugins.py` runs the measure briefly, never reading
+its figures.
+
+### NAVTEX's spike's result (2026-12-27)
+
+Measured on the owner's laptop, roamer, an Intel Core i7-7500U, with
+`tools/measure_plugins.py --plugin navtex` at its defaults, in about four
+minutes, at a load of 2 to 3: three runs, each 20 s of four busy
+channels, then 20 messages at each of eight SNRs, then an hour of noise
+alone. The decoder is `navtex`, written from the recommendations; the
+test transmitter, `tests/navtex_modulator.py`, is written from them too,
+apart from it. The three rules pass:
+
+- **Processor time**: four channels take 11.4% of one core at the
+  median, 11.7% at most, within the rule's 20%, their filters about 6.5%
+  of it.
+- **Weak signals**: at 3 dB, 99.99% of the characters right and every
+  message with its identity, within the rule's 99% and 95%. At 1 dB,
+  98.1% and 96.7%; at 0 dB, 82.4% and 90%; at -1 dB, 42.2% and 33.3%.
+- **Nothing invented**: no message returned that was not sent, over the
+  signals nor the hour of noise alone, where no station was found
+  either. 22 characters of 77,034 shown wrong without a mark, 0.029%,
+  within the rule's 0.1%: all of them at 0 dB and under, none from 1 dB
+  up. At -2 dB alone they are 0.16%, among 89% lost and marked.
+
+| SNR in 500 Hz | Right | Lost, marked | Wrong, not marked | Messages with their identity |
+| --- | --- | --- | --- | --- |
+| -2 dB | 10.9% | 88.9% | 0.16% | 5.0% |
+| -1 dB | 42.2% | 57.7% | 0.05% | 33.3% |
+| 0 dB | 82.4% | 17.6% | 0.03% | 90.0% |
+| 1 dB | 98.1% | 1.9% | 0 | 96.7% |
+| 2 dB | 99.1% | 0.9% | 0 | 98.3% |
+| 3 dB | 99.99% | 0.01% | 0 | 100% |
+| 6 and 10 dB | 100% | 0 | 0 | 100% |
+
+A character is one of a text as sent, compared with the one shown at its
+time; those of a message missed count as lost.
+
+**One rework** came before this measure, on brief trials that failed two
+rules:
+
+- **Four channels took 30% of a core**, 24% for their filters alone: a
+  channel brought to 2 kS/s at once needs 15,000 taps. It now comes at
+  12 kS/s, and the decoder brings it to 2 kS/s itself.
+- **3% of the characters were wrong**, nearly all in the wrong case: a
+  shift lost left what followed it in letters for figures, or the
+  reverse. A text is now read once its message ends: what stands between
+  two signals lost takes the case that the shifts around it agree on,
+  and is lost too where nothing tells it.
+
+A third fault showed on the trials: a station that began soon after
+another's end could be read at the first one's timing, where
+some signals exist by chance, and its message was missed. It now takes
+the first one's place as soon as its signals come back twice as often.
+
+**The two copies are read together**, where M.476-5 has a receiver take
+the copy that exists: each element is weighed by how sure it is, over
+both copies, and a signal is kept only when it is clearly likelier than
+any other. Trials compared the two on the same signals, one by one, with
+margins on both sides of the one kept. At -2 dB the recommendation's way
+was wrong without a mark on 10 to 14% of the signals, this one on under
+0.5%; from 1 dB up, this one was right more often too. While a station
+faded, each copy alone existing one time in four, the recommendation's
+way made up a signal about four times in ten, this one less than one
+time in a hundred.
+
+White noise alone is measured. On trials with crackles laid over the
+signal, a few signals in a thousand came wrong without a mark, by either
+way: what medium waves give is for the owner's reception to tell.
 ### NAVTEX's pull requests
 
 1. This design, with the fax's and their decisions in
    [`scoping.md`](scoping.md).
 2. The spike: the decoding blocks, `tests/navtex_modulator.py`, the
-   measure against its rules.
+   measure against its rules
+   ([NAVTEX's spike's result](#navtexs-spikes-result-2026-12-27)).
 3. The plugin's engine: `--decode navtex`, its messages, the stations'
    list, the plans' `decoder`, the suggestion, the fake rtl_tcp's device
    and `tools/watch_plugin.py`.
