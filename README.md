@@ -3386,6 +3386,15 @@ letter on that frequency, in the list of 267 that Radiolack ships, from
 the IMO's circular GMDSS.1/Circ.22 of 30 July 2018. The list ages and a
 farther station may be the one heard, at night above all.
 
+Its tab names the frequencies it decodes under its head, and those that
+lie outside the span. Once a station has a place, the map shows a mast per
+station heard, above **Messages | Journal**; pressing one highlights its
+messages. The messages come under a heading per type, search and rescue
+first, the latest first in each. A press on one opens its card: its whole
+text, line for line, the characters lost in amber, when it was received,
+and the station's name, which you may change. The journal has a line per
+reception.
+
 Its decoder has been tested on synthetic signals alone: no real NAVTEX
 station has been received with it yet. It is received only. `--decode
 navtex` starts it at start, on the span as it is, and `python3

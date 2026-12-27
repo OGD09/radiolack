@@ -2944,7 +2944,7 @@ lays them out. Where it was silent:
   now, drawn again each minute. A press within 4 px of a pass on its
   row selects its satellite.
 - **The map**: the plugin's map, one `MapView` with the other plugins'
-  (`setWorld`), which keeps each kind's view apart. It opens on the
+  (`setKind`), which keeps each kind's view apart. It opens on the
   whole world's width, its zoom going out to the whole world, and the
   antenna's button keeps that zoom while deeper. Every satellite where
   it stands, as the other maps draw their entities, the selected one's
@@ -9062,8 +9062,22 @@ no real NAVTEX station has been received with it yet.
     in Libya, left out, as it has no position there. The probable
     station's position goes with the message, and is placed again as the
     antenna's changes.
-  - The interface shows it through the plugins' common tab until pull
-    request 4.
+- **Pull request 4, its tab** (`navtextab.js`), as the approved mock-up
+  shows it, and its icon in Decode's menu, a coast station's mast.
+  - **The map** opens on its stations and the antenna together, rather
+    than on the antenna alone, as they stand hundreds of miles away, and
+    follows them until the user moves it. Its view is kept apart from the
+    other plugins' maps' (`mapview.js`, `setKind`).
+  - **A mast** is a station, by its place, whatever its messages, letters
+    and frequencies. One without a position is not drawn.
+  - **A row pressed** opens the message's card and turns its station blue;
+    the view moves only when the station is out of sight. The card
+    closed, the rows of all the station's messages stay highlighted, as
+    after a press on its mast.
+  - **Seen** counts from the latest reception. The card gives it in UTC,
+    with its day once 12 hours have passed.
+  - **The name** given is that of one letter on one frequency; two names
+    given to one place show side by side on its mast.
 
 ## Weather fax, the twelfth plugin
 

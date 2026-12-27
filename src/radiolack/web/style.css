@@ -789,7 +789,7 @@ table.results th[aria-sort="ascending"] .sort, table.results th[aria-sort="desce
 /* A group's table, the ISM sensors' by family: its heading above it, the next table spaced from the last. */
 table.results caption { caption-side: top; padding: 10px 10px 4px; text-align: left; font-size: 11px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); }
 table.results + table.results caption { padding-top: 16px; }
-/* LoRa's formats, a heading's row each in one table. */
+/* LoRa's formats and NAVTEX's types, a heading's row each in one table. */
 table.results tr.group th { position: static; padding: 6px 10px; background: var(--well); font-size: 11.5px; font-weight: 400; letter-spacing: 0; text-transform: none; }
 table.results td.latest { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 table.results td.who .pick { display: block; max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
@@ -1228,6 +1228,17 @@ table.results.sat-table tr.sat-over td.num, .sat-over .in { white-space: nowrap;
 #plugin-card[data-kind="suggest"] h3 { color: var(--accent); }
 #plugin-card[data-kind="why"] h3, #plugin-card[data-kind="entity"] h3 { color: var(--text); }
 #plugin-card[data-kind="entity"] .map-details { margin: 4px 0 12px; }
+/* A NAVTEX message's card: its text as sent, line for line, the characters lost in amber. */
+#plugin-card.message { width: 460px; }
+#plugin-card.message .map-details div.long dd {
+  max-height: 22em; padding: 8px 10px; border-radius: 5px; background: var(--well); font: 12px/1.5 var(--mono);
+}
+#plugin-card.message .map-details div:not(.long) dd { white-space: normal; }
+/* Its label, for screen readers alone. */
+#plugin-card.message .map-details div.long { position: relative; }
+#plugin-card.message .map-details div.long dt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#plugin-card.message mark { background: none; color: var(--warn); }
+#plugin-card.message input { width: 100%; }
 #plugin-card .choice { display: flex; align-items: baseline; gap: 10px; margin: 8px 0; }
 #plugin-card .choice .btn { flex: none; }
 #plugin-card .choice .note { margin: 0; }

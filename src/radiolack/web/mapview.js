@@ -76,7 +76,10 @@ import { HALO, SCREEN, font, rgba } from './palette.js';
 
 /** @typedef {{image: HTMLImageElement, ready: boolean, loading: boolean, failedAt: number}} TileImage */
 
+/** @typedef {'near' | 'world' | 'far'} MapKind */
+
 const ANTENNA_ZOOM = 7;
+const FAR_MAX_ZOOM = 5;       // the closest view that fits far stations: a few hundred miles across, for one alone
 const DOT_PATH = 'M0 -4 A4 4 0 0 1 0 4 A4 4 0 0 1 0 -4 Z';     // a shape that turns, without a direction
 const PICK_MOUSE_PX = 12;
 const PICK_TOUCH_PX = 24;
@@ -241,8 +244,9 @@ export class MapView {
   #rasterFit = false;       // the view fits the image laid on it once the map shows
   #layer = document.createElement('canvas');      // where the image is warped before it is laid, at once
   #minZoom = MIN_ZOOM;
-  /** @type {{x: number, y: number, zoom: number, placed: boolean} | null} */
-  #otherView = null;        // the view that the other kind of map left, which it finds again
+  #far = false;             // coast stations hundreds of miles away, NAVTEX's: the view shows them all
+  /** @type {Map<MapKind, {x: number, y: number, zoom: number, placed: boolean}>} */
+  #views = new Map();       // the view that each other kind of map left, which it finds again
   /** @type {Map<string, Path2D>} */
   #paths = new Map();
   /** @type {Map<string, Track>} */
@@ -433,7 +437,7 @@ export class MapView {
     this.#syncAntennaButton();
     // A position set for the first time, or moved, brings the view there unless the user placed it.
     if (position && (!before || before.latitude !== position.latitude || before.longitude !== position.longitude)) {
-      if (!this.#placed || !before) this.#centreOnAntenna(0);
+      if (!this.#far && (!this.#placed || !before)) this.#centreOnAntenna(0);
     }
     this.#redraw();
   }
@@ -506,29 +510,33 @@ export class MapView {
   }
 
   /**
-   * Whether the map is the satellites', which zooms out to the whole world,
-   * opens on it and keeps its zoom when it centres the antenna, or the
-   * aircraft's and the stations', each finding its view again as it comes
-   * back; the satellites' orbit goes with the change.
-   * @param {boolean} world
+   * Which kind of map this is: ``near``, the aircraft's and the stations',
+   * which opens on the antenna; ``world``, the satellites', which zooms out
+   * to the whole world, opens on it and keeps its zoom when it centres the
+   * antenna; or ``far``, NAVTEX's, which shows its stations and the antenna
+   * together until the user moves it, and keeps its zoom too. Each finds its
+   * view again as it comes back; the satellites' orbit goes with the change.
+   * @param {MapKind} kind
    */
-  setWorld(world) {
-    if (world === this.#world) return;
+  setKind(kind) {
+    const before = this.#world ? 'world' : this.#far ? 'far' : 'near';
+    if (kind === before) return;
     this.#stopMotion();
-    const left = { ...this.#view, placed: this.#placed };
-    this.#world = world;
-    this.#minZoom = world ? 0 : MIN_ZOOM;
-    if (this.#otherView) {
-      const { placed, ...view } = this.#otherView;
+    this.#views.set(before, { ...this.#view, placed: this.#placed });
+    this.#world = kind === 'world';
+    this.#far = kind === 'far';
+    this.#minZoom = this.#world ? 0 : MIN_ZOOM;
+    const left = this.#views.get(kind);
+    if (left) {
+      const { placed, ...view } = left;
       this.#view = view;
       this.#placed = placed;
     } else {
       this.#view = { x: 0.5, y: 0.5, zoom: this.#minZoom };
       this.#placed = false;
     }
-    this.#otherView = left;
     // The aircraft's map, never shown yet, opens on the antenna as it would have.
-    if (!world && !this.#placed && this.#antenna) this.#centreOnAntenna(0);
+    if (kind === 'near' && !this.#placed && this.#antenna) this.#centreOnAntenna(0);
     this.#orbitTrack = [];
     this.#orbitCircle = [];
     this.#syncAntennaButton();
@@ -590,13 +598,15 @@ export class MapView {
 
   /**
    * Centre the view on an aircraft, zooming in to the antenna's zoom at least: in
-   * the part of the map that its foot, if shown, leaves clear.
+   * the part of the map that its foot, if shown, leaves clear. On a map of
+   * far stations, the view moves only to one out of sight, its zoom kept.
    * @param {string} key
    */
   centreOn(key) {
     const one = this.#aircraft.find((aircraft) => aircraft.key === key);
     if (!one) return;
     const { x, y } = project(one.latitude, one.longitude);
+    if (this.#far && this.#inSight(x, y)) return;
     const zoom = Math.max(this.#view.zoom, this.#antennaZoom());
     const covered = this.foot.hidden ? 0 : Math.max(0, this.element.clientHeight - this.foot.offsetTop);
     this.#recentre({ x, y: Math.max(0, Math.min(1, y + covered / 2 / (TILE_PX * 2 ** zoom))), zoom }, CENTRE_GLIDE_MS);
@@ -670,13 +680,27 @@ export class MapView {
   /**
    * The zoom that the antenna's button brings: ANTENNA_ZOOM, or on the
    * satellites' map the one where the world's width fills the map's, which
-   * the button keeps when the user zoomed in further.
+   * the button keeps when the user zoomed in further; on a map of far
+   * stations, the view's own.
    */
   #antennaZoom() {
+    if (this.#far) return this.#view.zoom;
     if (!this.#world) return ANTENNA_ZOOM;
     const widthPx = this.element.clientWidth;
     const whole = widthPx > 0 ? Math.max(this.#minZoom, Math.log2(widthPx / TILE_PX)) : this.#minZoom;
     return this.#placed ? Math.max(whole, this.#view.zoom) : whole;
+  }
+
+  /**
+   * Whether a point of the world lies in the view.
+   * @param {number} x
+   * @param {number} y
+   */
+  #inSight(x, y) {
+    const scale = TILE_PX * 2 ** this.#view.zoom;
+    const dx = x - this.#view.x;
+    return Math.abs(dx - Math.round(dx)) * scale < this.element.clientWidth / 2
+      && Math.abs(y - this.#view.y) * scale < this.element.clientHeight / 2;
   }
 
   /**
@@ -763,8 +787,17 @@ export class MapView {
       this.#placeWorld();
       return;
     }
-    const view = fitView(this.#aircraft.map((one) => project(one.latitude, one.longitude)), width, height);
-    if (view) this.#view = view;
+    const points = this.#aircraft.map((one) => project(one.latitude, one.longitude));
+    if (!this.#far) {
+      const view = fitView(points, width, height);
+      if (view) this.#view = view;
+      return;
+    }
+    // With the antenna, and the shorter way round the world from it.
+    if (this.#antenna) points.unshift(project(this.#antenna.latitude, this.#antenna.longitude));
+    const view = fitView(points.map(({ x, y }) => ({ x: x - Math.round(x - points[0].x), y })), width, height,
+      FAR_MAX_ZOOM);
+    if (view) this.#view = { ...view, x: view.x - Math.floor(view.x) };
   }
 
   /**

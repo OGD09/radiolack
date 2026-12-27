@@ -23,7 +23,8 @@ const POINTING = { left: 'M19 12H5M11 6l-6 6 6 6', right: 'M5 12h14M13 6l6 6-6 6
 /**
  * Each decoder's icon in Decode's menu, by its plugin's id (scoping.md,
  * 2026-12-19): what it receives, an aircraft, a position, a satellite, an
- * image, a thermometer, a ship, a pager and, for Meteor-M, a cloud; a path
+ * image, a thermometer, a ship, a pager, for NAVTEX a coast station's mast,
+ * and, for Meteor-M, a cloud; a path
  * stroked and one filled.
  * @type {Record<string, {path: string, fill: string}>}
  */
@@ -50,6 +51,9 @@ const DECODERS = {
     + 'M6.3 8.5h11.4a.8.8 0 0 1 .8.8v2.4a.8.8 0 0 1-.8.8H6.3a.8.8 0 0 1-.8-.8V9.3a.8.8 0 0 1 .8-.8zM7.5 10.5h6',
   fill: 'M8.9 15.3a.9.9 0 1 1-1.8 0 .9.9 0 1 1 1.8 0zM12.9 15.3a.9.9 0 1 1-1.8 0 .9.9 0 1 1 1.8 0zM16.9 15.3a.9.9 0 1 1'
     + '-1.8 0 .9.9 0 1 1 1.8 0z' },
+  // A lattice mast and its waves.
+  navtex: { path: 'M9 21L10.3 9.5h3.4L15 21M7 21h10M10 9.5V6.6L12 5l2 1.6v2.9M8.8 9.5h6.4M9.7 15h4.6M6.6 7.6L3.4 6.6'
+    + 'M17.4 7.6l3.2-1', fill: '' },
   meteor: { path: 'M7 18.5h10.5a4 4 0 0 0 .3-8A5.6 5.6 0 0 0 7.1 10.6 4 4 0 0 0 7 18.5z', fill: '' },
 };
 
