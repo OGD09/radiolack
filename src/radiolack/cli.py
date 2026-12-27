@@ -140,8 +140,10 @@ def build_parser() -> argparse.ArgumentParser:
              "or the VFO as its Listen setting chooses, without tuning the receiver unless its saved settings follow "
              "WSPR's band hopping, for which it reserves the receiver and moves it, lora, LoRa, the formats ticked "
              "in its settings on the band plan's frequencies, and the free channel typed there, "
-             "without tuning the receiver, or navtex, NAVTEX's messages to ships, on 518, 490 and 4209.5 kHz and the "
-             "frequency typed in its settings, those within the span, without tuning the receiver; repeat it "
+             "without tuning the receiver, navtex, NAVTEX's messages to ships, on 518, 490 and 4209.5 kHz and the "
+             "frequency typed in its settings, those within the span, without tuning the receiver, or fax, the weather "
+             "fax's charts, reserving the receiver centred 94 kHz above the station chosen in its settings, or the "
+             "frequency typed there; repeat it "
              "for several; when one cannot start, "
              "say why and run on without it",
     )

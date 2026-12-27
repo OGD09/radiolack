@@ -19,7 +19,9 @@ computed at each sample's time, not summed. It has a carrier offset and a
 clock off by ``clock_ppm``, at an SNR measured in 3 kHz.
 
 ``Scene`` lays transmissions over white noise, block after block, with a
-carrier alone between them if ``resting``."""
+carrier alone between them if ``resting``. ``Charts`` sends two short ones
+round and round, as the fake rtl_tcp's ``sky`` takes them
+(tests/fakes.py)."""
 
 from __future__ import annotations
 
@@ -292,3 +294,37 @@ def resting(rate_hz: float, seconds: float, seed: int, level_db: float, offset_h
 def quiet(rate_hz: float, seconds: float, seed: int) -> Scene:
     """Noise alone."""
     return Scene(rate_hz, [], seed, round(seconds * rate_hz))
+
+
+class Charts:
+    """Two short charts, one after another round and round every
+    ``period_s``, at ``level_db`` in 3 kHz: 240 lines a minute at the index
+    576, then 120 at 288, as the fake rtl_tcp's ``sky`` takes them
+    (tests/fakes.py): their ``samples`` alone for a span of time, at a rate
+    and an offset, over a noise whose RMS the caller gives."""
+
+    def __init__(self, level_db: float = 25.0, seed: int = 5) -> None:
+        rng = np.random.default_rng(seed)
+        self.sent: list[tuple[float, Transmission]] = []
+        time_s = 1.0
+        for speed, index, lines in ((240, 576, 60), (120, 288, 40)):
+            each = Transmission(chart(rng, lines, index), 0, level_db, speed, index, 0.05, 12.0, 8.0,
+                                start_s=4.0, phasing_s=10.0, stop_s=3.0, after_s=1.0)
+            self.sent.append((time_s, each))
+            time_s += each.duration_s + 1.0
+        self.period_s = time_s
+
+    def samples(self, start_s: float, rate_hz: float, count: int, noise_rms: float,
+                offset_hz: float = 0.0) -> np.ndarray:
+        out = np.zeros(count, np.complex64)
+        times = start_s % self.period_s + np.arange(count) / rate_hz
+        for begins_s, each in self.sent:
+            for turn in range(math.floor(times[-1] / self.period_s) + 1):
+                elapsed = times - turn * self.period_s - begins_s
+                if elapsed[-1] >= 0 and elapsed[0] < each.duration_s:
+                    out += each.at(elapsed)
+        out *= noise_rms / math.sqrt(NOISE_DENSITY * rate_hz)
+        if offset_hz:
+            turns = (offset_hz * start_s) % 1.0 + offset_hz / rate_hz * np.arange(count)
+            out *= np.exp(2j * np.pi * (turns % 1.0)).astype(np.complex64)
+        return out

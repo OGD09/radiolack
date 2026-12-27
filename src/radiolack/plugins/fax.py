@@ -180,6 +180,11 @@ class _Track:
     def end(self) -> int:
         return self.base + self._count
 
+    @property
+    def given(self) -> int:
+        """The samples given so far, those that no chunk took yet too."""
+        return self.end + len(self._waiting)
+
     def add(self, samples: np.ndarray) -> None:
         """Filter ``samples``, whose whole chunks ``step`` then takes."""
         samples = np.asarray(samples, np.complex64)
@@ -352,6 +357,12 @@ class FaxDecoder:
         return None if self._lines is None else self._lines.chart
 
     @property
+    def now_s(self) -> float:
+        """When the latest sample given came, in seconds of the stream, as
+        ``Chart.start_s`` counts them."""
+        return self._before_s + self._track.given / (CHANNEL_RATE_HZ * self._clock)
+
+    @property
     def signal(self) -> bool:
         """Whether a station is heard."""
         return self._track.signal
@@ -519,7 +530,12 @@ class FaxDecoder:
         while phasing.start + (phasing.lines + 1) * phasing.period <= self._track.end:
             white, black = self._levels(phasing, np.array([phasing.lines]))
             swing = phasing.white_hz - phasing.black_hz
-            phasing.misses = 0 if white[0] - black[0] > PHASING_MATCH * swing else phasing.misses + 1
+            alike = white[0] - black[0] > PHASING_MATCH * swing
+            if not alike and not phasing.lines:
+                # Still the start's tone: the phasing begins with its first line.
+                phasing.start += phasing.period
+                continue
+            phasing.misses = 0 if alike else phasing.misses + 1
             phasing.lines += 1
             if phasing.misses == PHASING_MISSES:
                 self._frame(phasing)

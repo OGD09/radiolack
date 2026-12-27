@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Watch a plugin's results in a terminal: the table of its entities, such
 as ADS-B's aircraft, APRS's stations, the satellites, the ISM sensors,
-FT8 and WSPR's stations, LoRa's or NAVTEX's messages, or of its images, such as SSTV's or
-Meteor-M's, from a Radiolack already running, before the interface's
-pane shows them (docs/design/plugins.md, pull requests 6 and 7, APRS's
-pull request 3, the satellites' pull request 4, ISM's pull request 3,
-Meteor-M's pull request 4, FT8 and WSPR's pull request 4a, LoRa's and NAVTEX's).
+FT8 and WSPR's stations, LoRa's or NAVTEX's messages, or of its images,
+such as SSTV's, Meteor-M's or the weather fax's, from a Radiolack already
+running, before the interface's pane shows them (docs/design/plugins.md,
+pull requests 6 and 7, APRS's pull request 3, the satellites' pull
+request 4, ISM's pull request 3, Meteor-M's pull request 4, FT8 and WSPR's
+pull request 4a, LoRa's, NAVTEX's and the weather fax's).
 
 It connects to that Radiolack's stream on 127.0.0.1, as an interface does,
 shows the radio given (the first unless told), follows the plugin's
@@ -16,7 +17,8 @@ with the plugin's state above them, and the satellite that the radio
 follows, if any (the satellites' plugin, pull request 4a). For a plugin
 that gives images (SSTV's pull request 4), one line per image kept, its
 number, start and fields, the newest first, and above them the image
-being received, its mode, line and time left, printed again as an image
+being received, its mode, line and time left, or the lines received of a
+weather fax's chart, whose length nothing tells, printed again as an image
 starts and ends; for Meteor-M, the pass being recorded, its length and
 lock, and the one being decoded with its progress, printed again as a
 pass starts, ends or is decoded (``passing``). It reads only:
@@ -183,6 +185,8 @@ def receiving(image: dict[str, Any] | None) -> str:
     if image is None:
         return "waiting for an image"
     fields = image.get("fields", {})
+    if "line" not in fields:        # the weather fax's charts, whose length nothing tells
+        return f"receiving {image.get('label')}, {fields.get('lines')} lines"
     text = f"receiving {image.get('label')}, line {fields.get('line')} of {fields.get('lines')}"
     return text + (f", {fields['left_s']:g} s left" if isinstance(fields.get("left_s"), (int, float)) else "")
 

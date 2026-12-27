@@ -24,8 +24,8 @@ from radiolack import __version__, voice
 from radiolack.engine import Engine
 from radiolack.plugins.core import ImagePart
 from radiolack.radio import REMOTE_BINS
-from radiolack.plugins import (adsb, ais, aprs, ft8plugin, ism, lora, meteor, navtexplugin, pagers, satellites,
-                                sstvplugin)
+from radiolack.plugins import (adsb, ais, aprs, faxplugin, ft8plugin, ism, lora, meteor, navtexplugin, pagers,
+                                satellites, sstvplugin)
 from radiolack.fine import FRAME_KIND_FINE, REMOTE_FINE_BINS
 from radiolack.recordings import wav_header
 from radiolack.remote import REMOTE_FILE, SESSION_COOKIE
@@ -301,7 +301,8 @@ class RemoteAccessTest(unittest.IsolatedAsyncioTestCase):
                                       satellites.PLUGIN.describe(), sstvplugin.PLUGIN.describe(),
                                       ism.PLUGIN.describe(), ais.PLUGIN.describe(), pagers.PLUGIN.describe(),
                                       meteor.PLUGIN.describe(), ft8plugin.PLUGIN.describe(),
-                                      lora.PLUGIN.describe(), navtexplugin.PLUGIN.describe()],
+                                      lora.PLUGIN.describe(), navtexplugin.PLUGIN.describe(),
+                                      faxplugin.PLUGIN.describe()],
                           "transmit": False,
                           "voice": {"settings": voice.VOICE.describe(),
                                     "identification": voice.IDENTIFICATION.describe(),

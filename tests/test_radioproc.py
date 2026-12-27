@@ -1153,6 +1153,40 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         radio.configure_plugin({"id": "navtex", "run": False}, subscription)
         await message_where(subscription, state("source", lambda message: message["centre_hz"] == 145_000_000))
 
+    async def test_the_weather_fax_draws_the_fake_station_s_chart_reserving_the_receiver(self):
+        # The weather fax (plugins.md, Where the fax stands), as --decode fax starts it: refused without a station,
+        # then the receiver held clear of the one chosen, the chart shown as it comes, kept, saved, and the receiver
+        # brought back.
+        self.engine.close()
+        self.engine = self.started(plugins=PLUGINS)
+        radio, subscription = await self.shown({"kind": "rtl_sdr", "device": "fax"})
+        radio.configure({"centre_hz": 145_000_000, "hf_input": "q"})
+        await message_where(subscription, state("source", lambda message: message["centre_hz"] == 145_000_000))
+        radio.configure_plugin({"id": "fax", "reserve": True}, subscription)
+        refused = await message_where(subscription, state("error", lambda message: True))
+        self.assertIn("no station to receive: choose one", refused["message"])
+        radio.configure_plugin({"id": "fax", "settings": {"station": f"hamburg:{fake_rtl_tcp.FAX_HZ}",
+                                                          "save_all": True}}, subscription)
+        radio.configure_plugin({"id": "fax", "reserve": True}, subscription)
+        await message_where(subscription, state("source", lambda message: (
+            message["centre_hz"], message["sample_rate_hz"]) == (fake_rtl_tcp.FAX_HZ + 94_000, 1_024_000)))
+        radio.configure_plugin({"results": ["fax"]}, subscription)
+        live = await message_where(subscription, state("plugin_live", lambda message: message["id"] == "fax"
+                                                       and message["image"] is not None), timeout=60)
+        self.assertEqual((live["image"]["label"], live["image"]["width"], live["image"]["height"],
+                          live["image"]["grey"]), ("Hamburg", 1810, 512, True))
+        results = await message_where(subscription, state("plugin_results", lambda message: message["id"] == "fax"
+                                                          and message.get("images")), timeout=60)
+        [image] = results["images"]
+        # The end's tone places the last line within one of 240 a minute.
+        self.assertIn(image["height"], (59, 60))
+        self.assertEqual((image["fields"]["complete"], image["fields"]["speed"]), (True, 240))
+        self.assertEqual(results["messages"][-1]["fields"]["says"],
+                         f"Hamburg, {image['height']} lines, complete")
+        radio.configure_plugin({"id": "fax", "run": False}, subscription)
+        await message_where(subscription, state("source", lambda message: message["centre_hz"] == 145_000_000))
+        self.assertEqual(len(list((self.root / "recordings").glob("*_fax_hamburg.png"))), 1)
+
     async def test_pagers_decode_the_vfo_s_channel_whatever_its_mode(self):
         # Listen's default, "The VFO" (plugins.md, Where Pagers stands, pull request 4): the channel at the VFO's
         # frequency, in AM as in any mode, without a Frequency typed.

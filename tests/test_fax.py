@@ -50,6 +50,17 @@ class FramedTest(unittest.TestCase):
         self.assertLess(abs(off(chart, transmission)), points)
         self.assertEqual(chart.pixels.shape, (chart.lines, fax.width(chart.index)))
 
+    def test_joined_during_the_start_tone(self):
+        # The phasing's search then holds lines that are the tone's.
+        each = sent(60, speed=240, start_s=0.0)
+        for part in range(12):
+            with self.subTest(part=part):
+                joined_s = 2 + part / 4
+                charts = decode(scene(each), size=1200, start=round(joined_s * RATE_HZ))
+                self.assertEqual([chart.framed for chart in charts], [True])
+                charts[0].start_s += joined_s
+                self.assertLess(abs(off(charts[0], each)), 5)
+
     def test_every_speed_and_index(self):
         for speed, index, duty in ((60, 576, 0.5), (90, 576, 0.05), (120, 576, 0.05), (120, 288, 0.5),
                                    (240, 576, 0.05)):

@@ -9095,10 +9095,11 @@ no real NAVTEX station has been received with it yet.
 ## Weather fax, the twelfth plugin
 
 Designed with the owner on 2026-12-27, right after NAVTEX: the weather
-charts that about twenty-five stations send by fax on shortwave, received only.
+charts that some twenty stations send by fax on shortwave, received only.
 Its spike's rules passed the same day
-([The fax's spike's result](#the-faxs-spikes-result-2026-12-27)); the
-plugin is not built.
+([The fax's spike's result](#the-faxs-spikes-result-2026-12-27)), and its
+engine is built ([Where the fax stands](#where-the-fax-stands-2026-12-27)),
+its tab not yet.
 
 ### The fax's decisions (2026-12-27)
 
@@ -9126,6 +9127,13 @@ Taken with the owner, in this order:
   built and greyed. Asked by name, the owner agreed to leave it out:
   SSTV already has Send an image, greyed
   ([`outputs-and-transmit.md`](outputs-and-transmit.md), Inventory).
+- **The receiver reserved**, asked with the tab's mock-up: it may be, as
+  for AIS and NAVTEX, tuned beside the station chosen.
+- **A suggestion near a station**: the button under the frequency shows
+  while the VFO is within 3 kHz of a frequency of the list, the signal's
+  middle or the dial, and starts the decoder on that station. Set aside:
+  none, as the band plans name no fax; and one whenever a frequency of
+  the list lies within the span, which on shortwave is nearly always.
 
 ### What the fax is
 
@@ -9265,9 +9273,12 @@ After NAVTEX's, the owner's mock-up approval before the tab's:
 
 1. The spike: the decoding blocks, `tests/fax_modulator.py`, and a measure
    whose rules are settled with the owner first
-   ([The fax's spike's result](#the-faxs-spikes-result-2026-12-27)).
-2. The plugin's engine, its list, `--decode fax`.
-3. Its tab: the gallery, the chart being received, Shift and Straighten.
+   ([The fax's spike's result](#the-faxs-spikes-result-2026-12-27), #426).
+2. The plugin's engine, its list, `--decode fax`, after what the core
+   lacked for it, images in grey that grow while received (#427)
+   ([Where the fax stands](#where-the-fax-stands-2026-12-27)).
+3. Its tab: the gallery, the chart being received, Shift and Straighten,
+   and the suggestion.
 
 ### The fax's done when
 
@@ -9275,12 +9286,36 @@ The owner, on roamer, chooses a station of the list, receives a chart
 whole without touching the VFO, saves it, then joins one late, shifts and
 straightens it, on the desktop and the iPhone.
 
-### Open for the fax
+### Where the fax stands (2026-12-27)
 
-- Whether the fax may reserve the receiver, as FT8's and AIS's do: asked
-  with its tab's mock-up. NAVTEX may ([NAVTEX's channels](#navtexs-channels)).
-- Whether the fax's list gives the interface a suggestion, as the band
-  plan's entries do.
+Pull request 2, the engine, in `faxplugin`:
+
+- **The list**: 21 stations on 71 frequencies, in
+  `web/fax-stations.json`, from the United States' list of 7 March 2025.
+  Two stations' frequencies are given as the dial's, Athens' and
+  Bangkok's, and Hamburg's are those of its service's own document. A
+  station and a frequency are one choice of the setting, its value both,
+  as two stations share 17146.4 kHz. A list that does not read leaves
+  Another frequency, and the output says why.
+- **No station is chosen at first**: the plugin waits and says so, as it
+  does when started with `--decode fax`. Another frequency, the signal's
+  middle, wins over the station while typed.
+- **The channel**: 3 kHz at 12 kS/s around the middle, or the VFO's audio
+  in USB, brought down by 1.9 kHz, which the same decoder reads.
+- **The receiver reserved** is centred 94 kHz above the station, at AIS's
+  rates; below 506 kHz, further above, so that an RTL-SDR sampling
+  directly, which tunes no lower than half its rate, still takes it.
+- **The chart being received** goes to the interfaces in grey, its room
+  growing by 512 lines. It goes on over samples lost, their place grey,
+  and ends after a minute without any.
+- **What ends a chart** is told with it: its tone, the next chart, the
+  silence, the longest image or the plugin's stop; only the tone, on a
+  chart framed by its phasing, makes it complete. The end's tone places
+  the last line within one, at 240 lines a minute, and exactly at 120.
+- **Shift and Straighten** come with the tab: a chart is kept, sent and
+  saved as received so far.
+- Tested on the test modulator's charts and the fake rtl_tcp's `fax`
+  device alone: no real station has been received with it yet.
 
 ## Adding a plugin
 

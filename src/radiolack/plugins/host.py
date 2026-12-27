@@ -876,7 +876,7 @@ class PluginHost:
             assert plugin.channel is not None
             wanted = plugin.channel(settings)
             if wanted is None:
-                raise ValueError(f"{plugin.name}'s channel's frequency is not set")
+                raise ValueError(f"{plugin.name}: {no_channel_why(plugin)}")
             if rate_hz < wanted.rate_hz:
                 raise ValueError(f"{plugin.name}'s channel needs {wanted.rate_hz / 1e3:g} kHz of samples: "
                                  f"the recording gives {rate_hz / 1e3:g} kHz")
@@ -905,7 +905,7 @@ class PluginHost:
         if taken == "channel" and plugin.channel is not None:
             wanted = plugin.channel(settings)
             if wanted is None:
-                raise ValueError(f"{plugin.name}'s channel's frequency is not set")
+                raise ValueError(f"{plugin.name}: {no_channel_why(plugin)}")
             return wanted.frequency_hz, wanted.rate_hz
         if taken == "vfo" and plugin.vfo_channel is not None:
             return None, plugin.vfo_channel(settings).rate_hz
