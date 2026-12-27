@@ -8843,8 +8843,8 @@ From ITU-R M.540-2, M.476-5 and M.625-4, and the IMO's NAVTEX Manual,
 
 - **The list**, `web/navtex-stations.json`: each station's name, country,
   letter, frequency, position and language, from GMDSS.1/Circ.22, Annex
-  7 (30 July 2018), the newest that a public document gives: about 260
-  lines over the three frequencies. Its facts alone are taken, from every
+  7 (30 July 2018), the newest public list found: about 260 lines over
+  the three frequencies. Its facts alone are taken, from every
   region, in the document's own names.
 - **It ages**: a report to the IHO of 2024 calls stations out of service
   that the list calls operational. A station out of service does no harm
