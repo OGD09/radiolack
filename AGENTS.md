@@ -1532,7 +1532,10 @@ the history under the tag `v0.1.0`.
   its type (`KINDS`, `GROUPS`), an identity not whole in the journal
   alone, and the probable station, the nearest of its letter on its
   frequency in `web/navtex-stations.json` (`stations`,
-  `probable_station`), named by the user under `name_key`; received only,
+  `probable_station`), named by the user under `name_key`; its saved
+  journal, a line per reception (`journal_line`), and its local output,
+  JSON, an object per reception (`json_line`), on port 8440
+  (`JSON_PORT`); received only,
   no transmit function;
   `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
