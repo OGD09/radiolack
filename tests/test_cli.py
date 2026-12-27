@@ -672,6 +672,39 @@ class MainTest(unittest.TestCase):
         self.assertRegex(out, URL_LINE)
 
 
+# Sends SIGTERM at the first line that the wait runs, then at the second, and
+# so on until a wait ends before its turn, and prints how many it sent. A
+# wait that never ends is the caller's time-out.
+SIGNAL_AT_EACH_LINE = """
+import signal, sys
+from radiolack import cli
+
+def stops(line):
+    left = line
+    def trace(frame, event, arg):
+        nonlocal left
+        if event == "line":
+            left -= 1
+            if left == 0:
+                signal.raise_signal(signal.SIGTERM)
+        return trace
+    with cli._stop_signals() as stop:
+        sys.settrace(trace)
+        stopped = stop.wait(0.01)
+        sys.settrace(None)
+        if left > 0:
+            return False
+        while not stopped:
+            stopped = stop.wait(0.01)
+    return True
+
+line = 1
+while stops(line):
+    line += 1
+print(line - 1)
+"""
+
+
 @unittest.skipUnless(os.name == "posix", "POSIX signals")
 class SignalTest(unittest.TestCase):
     """Run the real entry point and stop it the way a terminal or a service would."""
@@ -712,6 +745,14 @@ class SignalTest(unittest.TestCase):
     def test_stops_on_sigint(self):
         process, _ = self.start("--ui", "none")
         self.assert_stops(process, signal.SIGINT)
+
+    def test_a_signal_at_any_line_of_the_wait_stops(self):
+        """The handler runs in the thread that waits, between any two lines
+        of the wait: it may take no lock that the wait holds."""
+        done = subprocess.run([sys.executable, "-c", SIGNAL_AT_EACH_LINE], text=True, timeout=30,
+                              env={**os.environ, "PYTHONPATH": PACKAGE_PARENT}, capture_output=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertGreater(int(done.stdout), 0)     # the lines where a signal came
 
     def test_window_without_display(self):
         process, _ = self.start()
