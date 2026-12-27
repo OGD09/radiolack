@@ -13,7 +13,7 @@ import subprocess
 import unittest
 
 from radiolack.bandplan import load_plan
-from radiolack.plugins import adsb, ais, aprs, ft8plugin, ism, lora, navtexplugin, pagers, sstvplugin
+from radiolack.plugins import adsb, ais, aprs, faxplugin, ft8plugin, ism, lora, navtexplugin, pagers, sstvplugin
 from radiolack.server import WEB_DIR
 
 NODE = shutil.which("node")
@@ -58,6 +58,7 @@ const pagers = decodePlugins([PAGERS_ENTRY])[0];
 const ft8 = decodePlugins([FT8_ENTRY])[0];
 const lora = decodePlugins([LORA_ENTRY])[0];
 const navtex = decodePlugins([NAVTEX_ENTRY])[0];
+const fax = decodePlugins([FAX_ENTRY])[0];
 const one = (id, fields = {}) => ({ id, state: 'off', why: null, settings: {}, lostS: 0, frequencyHz: null,
   input: null, fromPlan: [], journal: null, journalStopped: null, ...fields });
 const state = (fields = {}, holder = null) => ({ holder, plugins: [one('adsb', fields.adsb),
@@ -163,6 +164,12 @@ console.log(JSON.stringify({
   navtex: [[612000, 1024000], [4500000, 1024000], [7000000, 2400000]].map(([centre, rate]) => g.suggestions(europe,
     [...plugins, navtex], { ...state(), plugins: [...state().plugins, one('navtex', { channels: NAVTEX_CHANNELS })] },
     reach(centre, centre, rate)).map((s) => [s.id, s.press, s.frequencyHz, s.settings, s.label])),
+  // The VFO on a station's dial, on its middle, over 3 kHz off, its channel cut by the span's edge, and the fax running.
+  fax: [[7974000, 7878100], [7974000, 7880000], [7974000, 7883100], [8391000, 7880000]].map(([centre, vfo]) =>
+    g.suggestions(europe, [...plugins, fax], { ...state(), plugins: [...state().plugins, one('fax')] },
+      reach(centre, vfo, 1024000)).map((s) => [s.id, s.press, s.frequencyHz, s.settings, s.label, s.title])),
+  faxRuns: g.suggestions(europe, [...plugins, fax], { ...state(), plugins: [...state().plugins,
+    one('fax', { state: 'running' })] }, reach(7974000, 7880000, 1024000)).length,
   cards: [[1090000000, true, null], [null, true, null], [1090000000, true, 'APRS'], [1090000000, false, null]]
     .map(([f, tunes, holder]) => g.cardChoices(plugins[0], f, tunes, holder)),
 }));
@@ -174,6 +181,7 @@ console.log(JSON.stringify({
     .replace("FT8_ENTRY", json.dumps(ft8plugin.PLUGIN.describe())) \
     .replace("LORA_ENTRY", json.dumps(lora.PLUGIN.describe())).replace("LORA_CHANNELS", json.dumps(LORA_CHANNELS)) \
     .replace("NAVTEX_ENTRY", json.dumps(navtexplugin.PLUGIN.describe())) \
+    .replace("FAX_ENTRY", json.dumps(faxplugin.PLUGIN.describe())) \
     .replace("NAVTEX_CHANNELS", json.dumps(NAVTEX_CHANNELS)) \
     .replace("ISM_CHANNEL", json.dumps(ISM_CHANNEL)).replace("ISM_WIDE", json.dumps(ISM_WIDE))
 
@@ -319,6 +327,13 @@ class SuggestionsTest(unittest.TestCase):
     def test_navtex_shows_while_one_of_its_frequencies_lies_within_the_span(self):
         press = [["navtex", "start", None, {"f518": True, "f490": True, "f4209": True}, "Decode NAVTEX"]]
         self.assertEqual(self.out["navtex"], [press, press, []])
+
+    def test_the_weather_fax_shows_near_a_station_of_its_list(self):
+        # The band plans name none (plugins.md, The fax's tab).
+        press = [["fax", "start", 7_880_000, {"listen": "channel", "station": "hamburg:7880000", "other_hz": 0},
+                  "Decode Weather fax 7880", "Start Weather fax on its station at 7880 kHz"]]
+        self.assertEqual(self.out["fax"], [press, press, [], []])
+        self.assertEqual(self.out["faxRuns"], 0)
 
     def test_the_ism_sensors_suggestion_stays_as_it_is_beside_lora_s(self):
         # 433.900 MHz's channel, 140 kHz wide, overlaps the sensors' at 433.920 MHz: each keeps its button.

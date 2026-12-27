@@ -9183,6 +9183,33 @@ From the WMO's Manual on the Global Telecommunication System (WMO-No.
   every client; the lines are kept as received, so that a correction may
   be taken back.
 
+### The fax's tab
+
+Chosen by the owner on a mock-up kept outside the repository, on a
+desktop and an iPhone, approved on 2026-12-27 before any code of the
+interface, the buttons never over the chart on the iPhone:
+
+- **The line under the head** says the station, its frequency, a
+  receiver's dial in USB and what is heard: "Hamburg, 7880 kHz (USB dial
+  7878.1) · station heard", "a chart starts" or "nothing heard".
+- **The chart** stands between its buttons, above and below it: Live, or
+  its time, and Adjust, Live, Save and Download; under it, Fit, the whole
+  chart, or Full size, a pixel of the chart a pixel of the screen, which
+  the mouse or a finger moves. The one being received shows as high as it
+  has come, from the top; at its own size, it follows its latest line.
+- **The info line**: the line being received and since when, the speed and
+  the index, the tuning's error; for one that ended, its station,
+  frequency, lines and time. In amber, incomplete, and joined late, which
+  Adjust frames.
+- **Adjust** opens Shift, half a chart's width either way, and Straighten,
+  400 pixels at the chart's last line either way, a slider each from its
+  middle, − and + a pixel at a time, and Reset. The chart follows the
+  slider at once, every other interface once it is released.
+- **The tuning indicator**, from 1000 to 2800 Hz, marks black and white.
+- **The gallery** and the journal are SSTV's, each chart by its time and
+  station, drawn as corrected, without a progress bar, as nothing tells a
+  chart's length.
+
 ### The fax's limits
 
 - Fading and interference show as noise in the chart: a fax has no error
@@ -9278,7 +9305,7 @@ After NAVTEX's, the owner's mock-up approval before the tab's:
    lacked for it, images in grey that grow while received (#427)
    ([Where the fax stands](#where-the-fax-stands-2026-12-27)).
 3. Its tab: the gallery, the chart being received, Shift and Straighten,
-   and the suggestion.
+   and the suggestion ([The fax's tab](#the-faxs-tab)).
 
 ### The fax's done when
 
@@ -9312,8 +9339,25 @@ Pull request 2, the engine, in `faxplugin`:
   silence, the longest image or the plugin's stop; only the tone, on a
   chart framed by its phasing, makes it complete. The end's tone places
   the last line within one, at 240 lines a minute, and exactly at 120.
-- **Shift and Straighten** come with the tab: a chart is kept, sent and
-  saved as received so far.
+
+Pull request 3, the tab ([The fax's tab](#the-faxs-tab)), in
+`web/faxtab.js` and `web/imagesview.js`:
+
+- **Shift and Straighten**: the engine keeps two numbers per chart, its
+  shift in pixels and its slant in parts per million of a line, by the
+  chart's key, the same while it is received and once it ended
+  (`Plugin.adjust`, `Results.adjust`). Its lines and its files stay as
+  received, and each interface draws them corrected, so that a slider is
+  followed at once and no file goes round again; `tests/test_faxtab.py`
+  checks that both draw the same pixels. The engine corrects the file
+  that it saves, in the thread that writes it. A chart saved, then
+  corrected again, may be saved again, a file of its own.
+- **Kept with the chart** in memory, as long as the chart is.
+- **The suggestion** takes its stations from the Station setting's
+  choices, not from the band plan; of two stations on nearly the same
+  frequency, the nearest. It shows only where the whole channel fits
+  within the span, so that a press never starts it waiting.
+
 - Tested on the test modulator's charts and the fake rtl_tcp's `fax`
   device alone: no real station has been received with it yet.
 

@@ -75,6 +75,8 @@ console.log(JSON.stringify({
   captions: [v.caption(image(1)), v.caption({ ...image(2, { complete: false }), saved: true })],
   labels: LABELS.map(v.imageLabel),
   names: LABELS.map((label) => v.imageName('sstv', { ...image(0), label })),
+  marked: v.tuneScene({ spectrum: [1], spectrum_hz: [1000, 2800] }, 100, 10,
+    [{ hz: 1900, label: 'middle', sync: false }, { hz: 3000, label: 'beyond', sync: false }]).marks,
   tune: [v.tuneScene({ spectrum: [-50, -20, -40, -100], spectrum_hz: [1000, 2500] }, 400, 50),
     v.tuneScene({ spectrum: [-60], spectrum_hz: [1300, 2000] }, 100, 10),
     v.tuneScene({ spectrum: [], spectrum_hz: [1000, 2500] }, 100, 10),
@@ -160,6 +162,8 @@ class ImagesViewTest(unittest.TestCase):
         self.assertEqual(self.found["names"][0], "2025-12-11_13-50-45Z_sstv_robot36.png")
 
     def test_the_tuning_indicator(self):
+        # Another plugin's marks, those within the span.
+        self.assertEqual([mark["label"] for mark in self.found["marked"]], ["middle"])
         full, narrow, *none = self.found["tune"]
         # The highest level at the top, 40 dB under it at the bottom, lower clipped; the marks where they fall.
         self.assertEqual(full["bars"], [{"x": 0, "w": 100, "h": 12.5}, {"x": 100, "w": 100, "h": 50},

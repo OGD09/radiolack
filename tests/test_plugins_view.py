@@ -809,7 +809,7 @@ class PluginsViewTest(unittest.TestCase):
         # The images that ended, from a plugin that gives them; none from one that gives none (above), and no
         # results from a malformed list or image.
         self.assertEqual(out["images"], [
-            [{"number": 2, "startedS": 1765000000.5, "label": "Robot 36", "width": 320, "height": 240,
+            [{"number": 2, "key": "", "startedS": 1765000000.5, "label": "Robot 36", "width": 320, "height": 240,
               "fields": {"mode": "Robot 36", "complete": True}, "bytes": 1234, "saved": False, "views": [],
               "viewsBytes": [], "overlayBytes": 0, "thumbnailBytes": 0, "placed": False}],
             [], None, None, None, None, None])

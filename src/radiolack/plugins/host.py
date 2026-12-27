@@ -114,7 +114,8 @@ RESULTS_INTERVAL_S = 1.0        # an interface receives a plugin's results at mo
 LIVE_INTERVAL_S = 0.25          # and what a plugin that gives images shows, at most this often
 ENDING_WAIT_S = 0.2             # a start waits this long, at most, for the block that a stopped run still decodes
 REST_AFTER_S = 5.0              # a plugin that a pass started rests this long after its work ended
-FIELDS = ("id", "run", "reserve", "settings", "results", "journal", "outputs", "image", "view", "save", "adjust", "recording",
+FIELDS = ("id", "run", "reserve", "settings", "results", "journal", "outputs", "image", "view", "save", "adjust",
+          "recording",
           "channel_iq")
 OUTPUT_FIELDS = ("on", "port")
 # Why a journal, or a channel's recording, stopped by itself, as the output tells it.

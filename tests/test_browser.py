@@ -39,7 +39,7 @@ from urllib.parse import urlsplit
 import numpy as np
 
 import radiolack
-from radiolack import PROJECT_URL, __version__, drmlib, r82xx
+from radiolack import PROJECT_URL, __version__, drmlib, pngfile, r82xx
 from radiolack.radio import Radio
 from radiolack.elements import Kept
 from radiolack.plugins import core, lrpt_demod, meteor, pagers, swath
@@ -4024,6 +4024,82 @@ class BrowserTest(unittest.TestCase):
                 first.get_by_role("button", name="Stop SSTV").click()
                 for page in (first, second):
                     expect(page.locator("#pane")).to_be_hidden()
+
+    def test_the_weather_fax_s_charts_are_shifted_and_straightened_for_every_interface(self):
+        # The weather fax on the fake receiver's short charts (plugins.md, The fax's tab), started by its suggestion
+        # near its station: the chart being received, Adjust under it, a correction that the other interface gets,
+        # kept once the chart ended, drawn as the file saved, and taken back by Reset.
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
+        for browser in BROWSERS:
+            folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+            source = RtlSdrSource("fax", program=FAKE_RTL_TCP, centre_hz=145_000_000, sample_rate_hz=1_024_000)
+            source.configure({"hf_input": "q", "centre_hz": 7_974_000})
+            url = self.serve(source, recordings=folder)
+            with self.subTest(browser=browser), self.interfaces(browser, url, 2) as [first, second]:
+                first.keyboard.press("Escape")      # the Receivers menu lies over the frequency
+                first.locator("#freq").dblclick()
+                first.locator("#freq input").fill("7.8781")
+                first.locator("#freq input").press("Enter")
+                first.locator("#plugin-chips .plugin-suggest", has_text="Decode Weather fax 7880").click()
+                tabs = [page.locator("#pane-body .images-tab") for page in (first, second)]
+                for page, tab in zip((first, second), tabs, strict=True):
+                    expect(page.locator("#pane-slots")).to_contain_text("Hamburg, 7880 kHz (USB dial 7878.1)")
+                    expect(tab.locator(".images-label.live")).to_have_text("Live", timeout=90_000)
+                    expect(tab.locator(".images-info")).to_contain_text("Receiving")
+                    expect(tab.locator(".images-tune")).to_be_visible()
+                # The chart being received, corrected by the first interface for both.
+                expect(tabs[0].locator(".images-adjust")).to_be_hidden()
+                for tab in tabs:
+                    tab.get_by_role("button", name="Adjust").click()
+                    expect(tab.get_by_role("button", name="Reset")).to_be_disabled()
+                tabs[0].get_by_role("button", name="Shift: to the right").click()
+                expect(tabs[1].locator(".images-info")).to_contain_text("adjusted")
+                expect(tabs[1].locator(".images-adjust output").first).to_have_text("+1")
+                # A chart that ended, whichever it is: chosen, moved and straightened.
+                item = tabs[0].locator(".images-item[data-number]").first
+                expect(item).to_be_visible(timeout=90_000)
+                number = item.get_attribute("data-number")
+                tab, chosen = tabs[0], [tab.locator(f'.images-item[data-number="{number}"]') for tab in tabs]
+                for one in chosen:
+                    one.click()
+                reset = tab.get_by_role("button", name="Reset")
+                if reset.is_enabled():
+                    reset.click()
+                expect(tab.locator(".images-picture")).to_be_visible()
+                tab.get_by_role("slider", name="Shift").fill("-120")
+                tab.get_by_role("slider", name="Straighten").fill("300")
+                for one in tabs:
+                    expect(one.locator(".images-adjust output")).to_have_text(["\u2212120", "+300"])
+                    expect(one.locator(".images-live")).to_be_visible()
+                    expect(one.locator(".images-picture")).to_be_hidden()
+                    expect(one.locator(".images-item[aria-pressed='true'] canvas")).to_be_visible()
+                # The file that the engine saves holds what both draw.
+                tab.locator(".images-tools").get_by_role("button", name="Save").click()
+                expect(tab.locator(".images-tools .tag.saved")).to_have_text("Saved")
+                [saved] = folder.iterdir()
+                pixels = pngfile.decode(saved.read_bytes())
+                drawn = """(canvas) => Array.from(canvas.getContext('2d').getImageData(0, 0, canvas.width,
+                  canvas.height).data).filter((_, at) => at % 4 === 0)"""
+                for one in tabs:
+                    self.assertEqual(one.locator(".images-live").evaluate(drawn), pixels.reshape(-1).tolist())
+                with first.expect_download() as downloading:
+                    tab.locator(".images-tools").get_by_role("button", name="Download").click()
+                self.assertEqual(downloading.value.suggested_filename, saved.name)
+                self.assertEqual(Path(downloading.value.path()).read_bytes()[:8], b"\x89PNG\r\n\x1a\n")
+                # At its own size, a pixel each, it scrolls; whole again, it does not.
+                frame = tab.locator(".images-frame")
+                tab.get_by_role("button", name="Full size").click()
+                self.assertTrue(frame.evaluate("(frame) => frame.scrollWidth > frame.clientWidth"))
+                tab.get_by_role("button", name="Fit", exact=True).click()
+                self.assertFalse(frame.evaluate("(frame) => frame.scrollWidth > frame.clientWidth"))
+                # Taken back, as received, and to be saved again.
+                reset.click()
+                for one in tabs:
+                    expect(one.locator(".images-adjust output")).to_have_text(["0", "0"])
+                    expect(one.locator(".images-picture")).to_be_visible()
+                expect(tab.locator(".images-tools").get_by_role("button", name="Save")).to_be_visible()
+                first.get_by_role("button", name="Stop Weather fax").click()
+                expect(first.locator("#pane")).to_be_hidden()
 
     def served_pass(self) -> Callable[[], tuple[str, Path]]:
         """What serves a Radiolack whose recordings folder holds a channel recording of the LRPT test modulator's

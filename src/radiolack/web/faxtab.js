@@ -28,6 +28,8 @@ export const CENTRE_HZ = 1900;
 export const NEAR_HZ = 3000;
 /** Straighten's slider's reach, in pixels across the chart's whole length. */
 export const STRAIGHTEN_MAX = 400;
+/** The steepest slant that the engine takes, in parts per million of a line (core.py's SLANT_MAX_PPM). */
+const SLANT_MAX_PPM = 100_000;
 /** The tuning indicator's marks: black and white, no sync. */
 export const FAX_MARKS = [
   { hz: 1500, label: '1500 black', sync: false },
@@ -86,12 +88,13 @@ export const slantAcross = (slantPpm, width, lines) => Math.round(-slantPpm * 1e
 
 /**
  * The slant for Straighten's value (`slantAcross`), 0 for a chart without
- * a line.
+ * a line, the engine's steepest at most for one of a few lines.
  * @param {number} across
  * @param {number} width
  * @param {number} lines
  */
-export const slantFor = (across, width, lines) => (width * lines > 0 && across ? -across * 1e6 / (width * lines) : 0);
+export const slantFor = (across, width, lines) => (width * lines > 0 && across
+  ? Math.min(SLANT_MAX_PPM, Math.max(-SLANT_MAX_PPM, -across * 1e6 / (width * lines))) : 0);
 
 /**
  * A chart's lines corrected, as the engine's fax.corrected does: a chart

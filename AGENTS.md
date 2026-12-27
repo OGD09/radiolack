@@ -197,7 +197,7 @@ the history under the tag `v0.1.0`.
   device open; one that ends unasked takes its radio away),
   `pngfile` (PNG files, RGB or grey of 8 bits a colour, 8192 pixels a
   side at most (`MAX_SIDE`), with the standard library alone, for the
-  plugins' images),
+  plugins' images, and those that it wrote read back),
   `report` (problem reports: the latest warnings and errors of the
   `radiolack` logger, kept in memory from `cli`'s start, which still writes
   them on the error output; those logged within `unreported`, a context
@@ -782,7 +782,11 @@ the history under the tag `v0.1.0`.
   client that asks (`plugin_image`), and its images saved by any client
   or each as it ends while the setting that `save_images` names is on,
   by the radio's `save_image`, why the latest was not saved in its state
-  (`image_problem`), naming no file; `mode_s`,
+  (`image_problem`), naming no file, and, for a plugin that declares how
+  (`Plugin.adjust`), the weather fax, its images shifted and straightened
+  by any client for every one (`Results.adjust`), two numbers kept by the
+  image's key and carried by its fields, its rows and files as received,
+  the file saved corrected in the thread that writes it; `mode_s`,
   ADS-B's decoding core from the
   plugins' spike: Mode S frames found by their preamble in the samples'
   magnitude, against the median of the latest magnitudes, placed to a
@@ -1886,6 +1890,13 @@ the history under the tag `v0.1.0`.
   rows; a message's card, its text with the characters lost apart
   (`navtexDetails`, `lostParts`); and each journal line's frequency,
   identity and station (`navtexHead`)),
+  `faxtab.js` (plugins.md, The fax's tab: the line under the head, the
+  station and what is heard (`stationLine`); a chart's info line
+  (`chartInfo`); a chart drawn as corrected by hand, pixel for pixel as
+  the engine's `fax.corrected` (`corrected`), and Straighten's value;
+  its stations as the settings group them (`stationGroups`) and the one
+  near the VFO, for the suggestion (`stationNear`); `imagesview.js` draws
+  its Adjust strip and Fit | Full size),
   `journaline.js` (DRM's Journaline pages: the `drm_page` message
   decoded, the path through the pages and what the pane's DRM tab
   shows, which `pane.js` draws beside the plugins' tabs, appearing as
@@ -1957,7 +1968,8 @@ the history under the tag `v0.1.0`.
   `tests/test_meteortab.py` `meteortab.js`, in UTC, its views' names against the
   engine's, `tests/test_ft8tab.py` `ft8tab.js`, in UTC, its constants against
   the plugin's, `tests/test_loratab.py` `loratab.js`, its constants against
-  the engine's, `tests/test_navtextab.py` `navtextab.js` likewise, skipped where Node is missing. `tests/test_style.py` computes the contrast of
+  the engine's, `tests/test_navtextab.py` `navtextab.js` likewise,
+  `tests/test_faxtab.py` `faxtab.js`, its corrected chart against the engine's, skipped where Node is missing. `tests/test_style.py` computes the contrast of
   style.css's colour tokens on the grounds that they sit on, checks that
   the rules of style.css and pair.css take their colours from the tokens
   alone, through `var()`, or at another opacity through `rgba()` of a
