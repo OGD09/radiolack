@@ -775,8 +775,8 @@ receivers hear into data.
    plugins' second round of audits (see Decisions, 2026-12-26), released
    in 0.50.0; then NAVTEX and the weather fax, designed on 2026-12-27
    (see Decisions), NAVTEX's spike's three rules passed the same day
-   ([`plugins.md`](plugins.md), NAVTEX's spike's result), neither built
-   yet. The map's online
+   ([`plugins.md`](plugins.md), NAVTEX's spike's result), NAVTEX being
+   built ([`plugins.md`](plugins.md), Where NAVTEX stands). The map's online
    tiles, brought forward, are done (0.33.0, and the satellite
    background in 0.37.1).
 

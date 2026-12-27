@@ -23,7 +23,8 @@ stepping at each element's edge, at a carrier offset and with a clock off
 by ``clock_ppm``, at an SNR measured in 500 Hz as the IMO's circulars give
 it; its phase is computed at each sample's time, not summed. ``Scene``
 lays transmissions one after another over white noise, block after
-block."""
+block; ``Broadcasts`` sends those of fictitious stations on 518 and
+490 kHz round and round."""
 
 from __future__ import annotations
 
@@ -160,8 +161,11 @@ class Transmission:
     def samples(self, first: int, count: int, rate_hz: float) -> np.ndarray:
         """Its samples at its level for the scene's samples ``first`` to
         ``first + count``, zero outside it."""
+        return self.at((np.arange(first, first + count) - self.start) / rate_hz)
+
+    def at(self, elapsed: np.ndarray) -> np.ndarray:
+        """Its samples at times counted in seconds from its start."""
         shifts, edges = self._made()
-        elapsed = (np.arange(first, first + count) - self.start) / rate_hz
         index = np.clip(np.floor(elapsed / self.element_s).astype(np.int64), 0, len(shifts) - 1)
         within_s = elapsed - index * self.element_s
         cycles = self.offset_hz * elapsed + SHIFT_HZ / 2 * (edges[index] + shifts[index] * within_s)
@@ -270,3 +274,43 @@ def busy(rate_hz: float, seconds: float, seed: int, level_db: float = 10.0,
 def quiet(rate_hz: float, seconds: float, seed: int) -> Scene:
     """Noise alone."""
     return Scene(rate_hz, [], seed, round(seconds * rate_hz))
+
+
+NAVTEX_HZ = 518_000             # where ``Broadcasts`` counts its offsets from
+SENT = (
+    (0, 1.0, (Message("S", "A", 12, "TEST BUOY UNLIT\r\n45-12.3S 120-04.5W."),
+              Message("S", "E", 5, "TEST SEA MODERATE\r\nWIND 25."))),
+    (0, 26.0, (Message("U", "D", 7, "TEST LIFEBOAT DRIFTING\r\n46-01.0S 121-10.0W."),)),
+    (490_000 - NAVTEX_HZ, 4.0, (Message("T", "B", 3, "TEST GALE\r\nSEA ROUGH."),)),
+)
+BROADCASTS_S = 42.0
+
+
+class Broadcasts:
+    """``SENT``'s broadcasts, each a channel's offset from ``NAVTEX_HZ``, its
+    start and its messages, every ``BROADCASTS_S``, at ``level_db`` in
+    500 Hz, as the fake rtl_tcp's ``sky`` takes them (tests/fakes.py): their
+    ``samples`` alone for a span of time, at a rate and an offset, over a
+    noise whose RMS the caller gives."""
+
+    period_s = BROADCASTS_S
+
+    def __init__(self, level_db: float = 20.0) -> None:
+        self.sent = [(start_s, Transmission(list(messages), 0, level_db, float(offset_hz) + 6.0, 12.0))
+                     for offset_hz, start_s, messages in SENT]
+        assert all(start_s + each.end(1000.0) / 1000 < BROADCASTS_S for start_s, each in self.sent)
+
+    def samples(self, start_s: float, rate_hz: float, count: int, noise_rms: float,
+                offset_hz: float = 0.0) -> np.ndarray:
+        out = np.zeros(count, np.complex64)
+        times = start_s % self.period_s + np.arange(count) / rate_hz
+        for begins_s, each in self.sent:
+            for turn in range(math.floor(times[-1] / self.period_s) + 1):
+                elapsed = times - turn * self.period_s - begins_s
+                if elapsed[-1] >= 0 and elapsed[0] < each.end(1000.0) / 1000:
+                    out += each.at(elapsed)
+        out *= noise_rms / math.sqrt(NOISE_DENSITY * rate_hz)
+        if offset_hz:
+            turns = (offset_hz * start_s) % 1.0 + offset_hz / rate_hz * np.arange(count)
+            out *= np.exp(2j * np.pi * (turns % 1.0)).astype(np.complex64)
+        return out

@@ -632,7 +632,7 @@ the history under the tag `v0.1.0`.
   browser), `plugins` (the plugins, docs/design/plugins.md; `PLUGINS`
   names the modules whose `PLUGIN` the engine offers, ADS-B's, APRS's,
   the satellites', SSTV's, the ISM sensors', AIS's, the pagers',
-  Meteor-M's, FT8, FT4 and WSPR's and LoRa's; `core`
+  Meteor-M's, FT8, FT4 and WSPR's, LoRa's and NAVTEX's; `core`
   declares a plugin, its settings, a text among them checked by the
   plugin (`Setting.check`, `TEXT_LIMIT`), what a number's or a text's
   field shows while empty (`Setting.hint`, `HINT_LIMIT`), input and rates, the VFO's channel
@@ -1505,8 +1505,7 @@ the history under the tag `v0.1.0`.
   `tests/test_lorakeys.py` checks by looking for a made-up key
   everywhere: a new place where a key could go joins that test;
   `navtex`, NAVTEX's decoding blocks from its spike (plugins.md, NAVTEX,
-  the eleventh plugin), apart from the plugin that comes after it,
-  written for Radiolack from ITU-R M.476-5, M.625-4 and the IMO's NAVTEX
+  the eleventh plugin), apart from the plugin, written for Radiolack from ITU-R M.476-5, M.625-4 and the IMO's NAVTEX
   Manual: a channel 600 Hz wide at 12 kS/s, brought to 2 kS/s, into
   signals (`Receiver`, `Signal`), each tone's amplitude over an element
   at every sample and 21 carriers, a station found by the signals that
@@ -1517,7 +1516,24 @@ the history under the tag `v0.1.0`.
   `Message`), `ZCZC` and `NNNN` with one letter lost at most, an
   identity whole or none, a signal lost `LOST`, never guessed, and the
   characters whose case nothing tells, a shift perhaps lost, lost too
-  (`_shown`);
+  (`_shown`), and the identity's characters as they came
+  (`Message.heard`); `navtexplugin`, NAVTEX's plugin (plugins.md, Where
+  NAVTEX stands), of the open family: a channel per frequency ticked that
+  the band plan names, 518, 490 and 4209.5 kHz, and the free one
+  (`_channels`), or the receiver reserved, 518 and 490 kHz held together
+  from 612 kHz, their images between medium wave's channels
+  (`_reservation`), each channel's receiver and reader against the clock,
+  the samples lost replaced with silence, `SILENCE_S` ending them
+  (`_Listening`), a recording's holes told by its blocks' times and its
+  end by `finish`; an entity per message, by frequency and identity, its
+  receptions counted, its best copy whole (`better`), another text under
+  its number an entity of its own (`plainly_differs`), told gone by the
+  decoder `KEPT_S` after its latest reception, 72 hours, its family by
+  its type (`KINDS`, `GROUPS`), an identity not whole in the journal
+  alone, and the probable station, the nearest of its letter on its
+  frequency in `web/navtex-stations.json` (`stations`,
+  `probable_station`), named by the user under `name_key`; received only,
+  no transmit function;
   `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look
@@ -1920,7 +1936,10 @@ the history under the tag `v0.1.0`.
   `map-lines.bin` and `map-places.json` are the map's data, Natural
   Earth's, public domain, which `tools/build_map.py` writes: never edit
   them by hand; `packaging/copyright` names them, and the server serves
-  `.bin` files as `application/octet-stream`.
+  `.bin` files as `application/octet-stream`. `navtex-stations.json` is
+  the NAVTEX stations' list, an entry a line, the facts of the IMO's
+  GMDSS.1/Circ.22, Annex 7, whose date it gives; a newer edition replaces
+  it whole (`tests/test_navtex_plugin.py` checks it).
   `pair.html`, `pair.css` and `pair.js` (typed) are the pairing page that
   remote access serves to a device that is not paired, with `style.css`
   and the icons. `favicon.svg` and `apple-touch-icon.png` (the iPhone's
@@ -2282,7 +2301,10 @@ the history under the tag `v0.1.0`.
   keying at a carrier offset with the clock off, at an SNR in 500 Hz over
   white noise (`Transmission`, `Scene`), and the measure's scenes
   (`alone`, `busy`, `quiet`); `tests/test_navtex.py` tests the blocks
-  against it.
+  against it. It also sends four fictitious messages on 518 and 490 kHz
+  round and round (`Broadcasts`), which the fake rtl_tcp program's
+  `navtex` device serves, and `tests/test_navtex_plugin.py` tests the
+  plugin (`tests/test_radioproc.py` runs it on the device, reserved).
   `tests/drm_modulator.py` is DRM's test
   transmitter, written apart from the decoder: robustness modes A to D
   at every occupancy that each takes (`Service.robustness`,
@@ -2467,16 +2489,17 @@ the history under the tag `v0.1.0`.
   never reading their figures. `watch_plugin.py` (plugins.md, pull request 6) prints a
   plugin's entities, such as ADS-B's aircraft, APRS's stations, the
   ISM sensors, AIS's stations, the pagers' addresses, FT8 and
-  WSPR's stations or LoRa's, or its
+  WSPR's stations, LoRa's, or NAVTEX's messages, or its
   images, such as SSTV's, with the one being received, or Meteor-M's
   passes, with the one recorded or decoded, from a Radiolack that
   runs, through its stream on 127.0.0.1, reading only: it starts, stops
-  and sets nothing, a list or an object as the number of its items, and
-  the satellite that the radio follows; `tests/test_watch_plugin.py`
+  and sets nothing, a list or an object as the number of its items, a text of
+  several lines on one, and the satellite that the radio follows; `tests/test_watch_plugin.py`
   runs it against a Radiolack on the fake rtl_tcp's sky, its APRS
   packets, the fictitious satellite, SSTV's test pictures, the ISM
   probes, AIS's fictitious stations, the fictitious pagers, the
-  fictitious FT8 and LoRa APRS stations and the fictitious weather satellite's pass. `build_map.py` (plugins.md, Where
+  fictitious FT8 and LoRa APRS stations, the fictitious weather
+  satellite's pass and NAVTEX's fictitious messages. `build_map.py` (plugins.md, Where
   the map stands) writes `web/map-lines.bin` and `web/map-places.json`
   from four of Natural Earth's 1:10m GeoJSON layers, at the commit that
   `SOURCE_COMMIT` names, downloaded only on the owner's yes, the same

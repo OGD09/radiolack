@@ -18,8 +18,8 @@ WSPR, its ninth, on 2026-12-20
 ([FT8 and WSPR, the ninth plugin](#ft8-and-wspr-the-ninth-plugin)); LoRa,
 its tenth, on 2026-12-23
 ([LoRa, the tenth plugin](#lora-the-tenth-plugin)); NAVTEX and the
-weather fax, its eleventh and twelfth, on 2026-12-27, NAVTEX's spike
-passed the same day, neither built yet
+weather fax, its eleventh and twelfth, on 2026-12-27, NAVTEX being
+built, the fax not yet
 ([NAVTEX, the eleventh plugin](#navtex-the-eleventh-plugin),
 [Weather fax, the twelfth plugin](#weather-fax-the-twelfth-plugin)).
 [`scoping.md`](scoping.md) holds its summary among the milestones, and
@@ -8747,8 +8747,9 @@ weather fax ([Weather fax, the twelfth plugin](#weather-fax-the-twelfth-plugin))
 the safety messages that coast stations send to ships as text,
 navigational warnings, weather and search and rescue, received only.
 Its spike's three rules passed the same day
-([NAVTEX's spike's result](#navtexs-spikes-result-2026-12-27)); the
-plugin itself is not built. The owner agreed on the order: a spike, a
+([NAVTEX's spike's result](#navtexs-spikes-result-2026-12-27)); what is
+built is under [Where NAVTEX stands](#where-navtex-stands-2026-12-27).
+The owner agreed on the order: a spike, a
 mock-up of the tab, then the code.
 
 ### NAVTEX's decisions (2026-12-27)
@@ -9004,6 +9005,7 @@ time in a hundred.
 White noise alone is measured. On trials with crackles laid over the
 signal, a few signals in a thousand came wrong without a mark, by either
 way: what medium waves give is for the owner's reception to tell.
+
 ### NAVTEX's pull requests
 
 1. This design, with the fax's and their decisions in
@@ -9023,6 +9025,45 @@ The owner, on roamer with the RSPdx-R2, starts NAVTEX from the suggestion
 at 518 kHz and reads a station's message whole, sees its repeat update
 the line, its probable station and its place on the map, on the desktop
 and the iPhone, and saves a journal.
+
+### Where NAVTEX stands (2026-12-27)
+
+Everything below was tested on synthetic signals of fictitious stations:
+no real NAVTEX station has been received with it yet.
+
+- **Pull requests 1 and 2**: the design, and the spike, whose result is
+  above.
+- **Pull request 3, the plugin's engine**: `navtexplugin`, on the
+  spike's blocks.
+  - **Its channels**: the three frequencies, which every band plan now
+    names (`decoder`), and the free one. The free frequency reads only
+    what is laid out as NAVTEX's, between `ZCZC` and `NNNN`:
+    GMDSS.1/Circ.22's Annex 9 lists shortwave stations that send in the
+    same code without saying whether they lay their messages out so.
+  - **Reserved**, the receiver is tuned 94 kHz above the highest
+    frequency held, 612 kHz for 518 and 490 kHz. An RTL-SDR in direct
+    sampling tunes no lower than half its rate, 512 kHz; and the images
+    of the two, 706 and 734 kHz, fall there between medium wave's
+    channels, whether 9 or 10 kHz apart.
+  - **A message** is keyed by its frequency and identity. Another
+    reception is the same message unless more than two words, and more
+    than a tenth of them, came whole in both copies and differ, so that a
+    corrected word or a lost one starts no new line. The best copy is the
+    one that misses the fewest characters, what a copy cut short lacks
+    beside the other counted; the later one among equals. 500 messages
+    are kept at most.
+  - **Lost samples** are replaced with silence: the station stays
+    followed and what was missed shows lost. After 16 s without a
+    sample, or at a recording's end, the message under way ends, cut
+    short.
+  - **The stations' list**: 267 lines, 166 on 518 kHz, 81 on 490, 8 on
+    4209.5, 7 of China's national service on 486 and 5 of Japan's on 424,
+    from the circular's 271, those that it gives twice merged, and Surt,
+    in Libya, left out, as it has no position there. The probable
+    station's position goes with the message, and is placed again as the
+    antenna's changes.
+  - The interface shows it through the plugins' common tab until pull
+    request 4.
 
 ## Weather fax, the twelfth plugin
 

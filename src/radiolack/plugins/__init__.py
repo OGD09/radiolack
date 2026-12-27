@@ -12,17 +12,20 @@ frames, whose messages ``ais_messages`` reads, which ``ais`` gives, and
 pagers' first protocol, and ``flex`` FLEX's messages, their second,
 which ``pagers`` reads; ``ft8``, ``ft4`` and ``wspr`` decode FT8's,
 FT4's and WSPR's messages, which ``ft8plugin`` reads; ``lora_phy`` and
-``lora_coding`` find LoRa's frames, which ``lora`` reads.
+``lora_coding`` find LoRa's frames, which ``lora`` reads; ``navtex`` finds
+NAVTEX's messages, which ``navtexplugin`` reads.
 
 ``PLUGINS`` names the plugins that the engine offers, each a module whose
 ``PLUGIN`` declares it (``core.load_plugins``): ADS-B (``adsb``), the
 first, APRS (``aprs``), the satellites (``satellites``), SSTV
 (``sstvplugin``), the ISM sensors (``ism``), AIS (``ais``), the
 pagers (``pagers``), the first of private correspondence, Meteor-M
-(``meteor``), FT8, FT4 and WSPR (``ft8plugin``), and LoRa (``lora``).
+(``meteor``), FT8, FT4 and WSPR (``ft8plugin``), LoRa (``lora``), and
+NAVTEX (``navtexplugin``).
 """
 
 PLUGINS: tuple[str, ...] = ("radiolack.plugins.adsb", "radiolack.plugins.aprs", "radiolack.plugins.satellites",
                              "radiolack.plugins.sstvplugin", "radiolack.plugins.ism", "radiolack.plugins.ais",
                              "radiolack.plugins.pagers", "radiolack.plugins.meteor",
-                             "radiolack.plugins.ft8plugin", "radiolack.plugins.lora")
+                             "radiolack.plugins.ft8plugin", "radiolack.plugins.lora",
+                             "radiolack.plugins.navtexplugin")

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Watch a plugin's results in a terminal: the table of its entities, such
 as ADS-B's aircraft, APRS's stations, the satellites, the ISM sensors,
-FT8 and WSPR's stations or LoRa's, or of its images, such as SSTV's or
+FT8 and WSPR's stations, LoRa's or NAVTEX's messages, or of its images, such as SSTV's or
 Meteor-M's, from a Radiolack already running, before the interface's
 pane shows them (docs/design/plugins.md, pull requests 6 and 7, APRS's
 pull request 3, the satellites' pull request 4, ISM's pull request 3,
-Meteor-M's pull request 4, FT8 and WSPR's pull request 4a and LoRa's).
+Meteor-M's pull request 4, FT8 and WSPR's pull request 4a, LoRa's and NAVTEX's).
 
 It connects to that Radiolack's stream on 127.0.0.1, as an interface does,
 shows the radio given (the first unless told), follows the plugin's
@@ -54,14 +54,15 @@ class Failed(Exception):
 
 def cell(value: Any) -> str:
     """A field's value as a table's cell: a list or an object, such as a
-    satellite's downlinks or passes, as the number of its items."""
+    satellite's downlinks or passes, as the number of its items; a text of
+    several lines, NAVTEX's messages, on one."""
     if isinstance(value, float):
         return f"{value:g}"
     if isinstance(value, list):
         return f"[{len(value)}]"
     if isinstance(value, dict):
         return f"{{{len(value)}}}"
-    return "" if value is None else str(value)
+    return "" if value is None else " ".join(str(value).splitlines())
 
 
 def followed(follow: dict[str, Any]) -> str | None:

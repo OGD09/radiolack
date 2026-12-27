@@ -80,6 +80,18 @@ LORA_RESERVATION = {"label": "433 MHz", "frequencies_hz": [433_775_000.0, 433_90
 LORA_CHANNELS = [{"frequency_hz": frequency_hz, "width_hz": 140_000.0, "rate_hz": 250_000.0, "label": "LoRa APRS",
                   "cost": 1.0}
                  for frequency_hz in (433_775_000.0, 433_900_000.0, 439_912_500.0)]
+# NAVTEX's state at first: its three frequencies, which every plan names, 518 and 490 kHz held by a reserved receiver.
+NAVTEX = {"id": "navtex", "state": "off", "why": None,
+          "settings": {"f518": True, "f490": True, "f4209": True, "free_hz": 0},
+          "lost_s": 0.0, "frequency_hz": None, "input": "channels", "channel": None,
+          "channels": [{"frequency_hz": frequency_hz, "width_hz": 600.0, "rate_hz": 12_000.0, "label": label,
+                        "cost": 1.0}
+                       for frequency_hz, label in ((518_000.0, "518 kHz"), (490_000.0, "490 kHz"),
+                                                   (4_209_500.0, "4209.5 kHz"))],
+          "from_plan": [], "journal": None, "journal_stopped": None, "outputs": [], "refused": 0,
+          "image_problem": None,
+          "reservation": {"label": "518 and 490 kHz", "frequencies_hz": [518_000.0, 490_000.0], "why": None,
+                          "offered": {}}}
 # FT8, FT4 and WSPR's default settings, its band hopping off and every band ticked, and its hop's state then: why it
 # reserves no receiver.
 FT8_SETTINGS = {"ft8": True, "ft4": True, "wspr": True, "listen": "channels", "hopping": False,
@@ -317,7 +329,8 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
              "settings": LORA_SETTINGS,
              "lost_s": 0.0, "frequency_hz": None, "input": "channels", "channel": None, "channels": LORA_CHANNELS,
              "from_plan": [], "journal": None, "journal_stopped": None, "outputs": LORA_OUTPUTS, "refused": 0,
-             "image_problem": None, **RECORDINGS_OFF, "reservation": LORA_RESERVATION}],
+             "image_problem": None, **RECORDINGS_OFF, "reservation": LORA_RESERVATION},
+            {**RECORDINGS_OFF, **NAVTEX}],
             "holder": None})
         # No satellite followed, none ever.
         self.assertEqual(subscription.get_nowait(), {"type": "follow", "number": None, "ended": None})

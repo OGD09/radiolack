@@ -13,7 +13,7 @@ import subprocess
 import unittest
 
 from radiolack.bandplan import load_plan
-from radiolack.plugins import adsb, ais, aprs, ft8plugin, ism, lora, pagers, sstvplugin
+from radiolack.plugins import adsb, ais, aprs, ft8plugin, ism, lora, navtexplugin, pagers, sstvplugin
 from radiolack.server import WEB_DIR
 
 NODE = shutil.which("node")
@@ -37,6 +37,11 @@ LORA_CHANNELS = [{"frequencyHz": each.frequency_hz, "widthHz": each.width_hz, "r
                       {setting.key: setting.default for setting in lora.SETTINGS},
                       load_plan("europe").decoder_frequencies("lora"))]
 
+# NAVTEX's too.
+NAVTEX_CHANNELS = [{"frequencyHz": each.frequency_hz, "widthHz": each.width_hz, "rateHz": each.rate_hz,
+                    "label": each.label} for each in navtexplugin.PLUGIN.channels(
+                        navtexplugin.PLUGIN.defaults(), load_plan("europe").decoder_frequencies("navtex"))]
+
 SCRIPT = """
 const { readFileSync } = await import('node:fs');
 const web = process.argv[1];
@@ -52,6 +57,7 @@ const ais = decodePlugins([AIS_ENTRY])[0];
 const pagers = decodePlugins([PAGERS_ENTRY])[0];
 const ft8 = decodePlugins([FT8_ENTRY])[0];
 const lora = decodePlugins([LORA_ENTRY])[0];
+const navtex = decodePlugins([NAVTEX_ENTRY])[0];
 const one = (id, fields = {}) => ({ id, state: 'off', why: null, settings: {}, lostS: 0, frequencyHz: null,
   input: null, fromPlan: [], journal: null, journalStopped: null, ...fields });
 const state = (fields = {}, holder = null) => ({ holder, plugins: [one('adsb', fields.adsb),
@@ -153,6 +159,10 @@ console.log(JSON.stringify({
       reach(hz))),
   loraEdge: g.suggestions(europe.filter((d) => d.f === 433775000), [...plugins, lora],
     { ...state(), plugins: [...state().plugins, one('lora', { channels: LORA_CHANNELS })] }, reach(433705001 + 1200000)),
+  // 518 kHz within a span in direct sampling, 4209.5 kHz within another, none.
+  navtex: [[612000, 1024000], [4500000, 1024000], [7000000, 2400000]].map(([centre, rate]) => g.suggestions(europe,
+    [...plugins, navtex], { ...state(), plugins: [...state().plugins, one('navtex', { channels: NAVTEX_CHANNELS })] },
+    reach(centre, centre, rate)).map((s) => [s.id, s.press, s.frequencyHz, s.settings, s.label])),
   cards: [[1090000000, true, null], [null, true, null], [1090000000, true, 'APRS'], [1090000000, false, null]]
     .map(([f, tunes, holder]) => g.cardChoices(plugins[0], f, tunes, holder)),
 }));
@@ -163,6 +173,8 @@ console.log(JSON.stringify({
     .replace("PAGERS_ENTRY", json.dumps(pagers.PLUGIN.describe())) \
     .replace("FT8_ENTRY", json.dumps(ft8plugin.PLUGIN.describe())) \
     .replace("LORA_ENTRY", json.dumps(lora.PLUGIN.describe())).replace("LORA_CHANNELS", json.dumps(LORA_CHANNELS)) \
+    .replace("NAVTEX_ENTRY", json.dumps(navtexplugin.PLUGIN.describe())) \
+    .replace("NAVTEX_CHANNELS", json.dumps(NAVTEX_CHANNELS)) \
     .replace("ISM_CHANNEL", json.dumps(ISM_CHANNEL)).replace("ISM_WIDE", json.dumps(ISM_WIDE))
 
 
@@ -180,7 +192,8 @@ class SuggestionsTest(unittest.TestCase):
         image = [["sstv", f, f, f, "amateur-ssb"] for f in (3_735_000, 7_165_000, 14_230_000, 21_340_000, 28_680_000,
                                                             144_500_000)]
         weak = [["ft8", f, f, f, "amateur-digital"] for f in WEAK_DIALS]
-        self.assertEqual(self.out["entries"], sorted(image + weak, key=lambda entry: entry[1]) + [
+        ships = [["navtex", f, f, f, "maritime"] for f in (490_000, 518_000, 4_209_500)]
+        self.assertEqual(self.out["entries"], sorted(image + weak + ships, key=lambda entry: entry[1]) + [
             ["aprs", 144_800_000, 144_800_000, 144_800_000, "amateur-digital"],
             ["aprs", 432_500_000, 432_500_000, 432_500_000, "amateur-digital"],
             ["lora", 433_775_000, 433_775_000, 433_775_000, "amateur-digital"],
@@ -302,6 +315,10 @@ class SuggestionsTest(unittest.TestCase):
     def test_lora_is_never_suggested_on_meshtastic_s_frequencies(self):
         # Private correspondence (plugins.md, LoRa's privacy), its box ticked or not.
         self.assertEqual(self.out["meshAlone"], [[], []])
+
+    def test_navtex_shows_while_one_of_its_frequencies_lies_within_the_span(self):
+        press = [["navtex", "start", None, {"f518": True, "f490": True, "f4209": True}, "Decode NAVTEX"]]
+        self.assertEqual(self.out["navtex"], [press, press, []])
 
     def test_the_ism_sensors_suggestion_stays_as_it_is_beside_lora_s(self):
         # 433.900 MHz's channel, 140 kHz wide, overlaps the sensors' at 433.920 MHz: each keeps its button.
