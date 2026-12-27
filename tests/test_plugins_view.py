@@ -164,7 +164,8 @@ console.log(JSON.stringify({
   live: [live({}), live({ image: null }), live({ image: { ...rows, first_row: 1, pixels: bytes(1, 2, 3) } }),
     live({ image: { ...rows, pixels: bytes(1, 2, 3) } }), live({ image: { ...rows, rows: 3 } }),
     live({ image: { ...rows, first_row: 3 } }), live({ image: { ...rows, pixels: 'not base64!' } }),
-    live({ image: { ...rows, width: 5000 } }), live({ fields: [] }), live({ id: 3 })]
+    live({ image: { ...rows, width: 5000 } }), live({ fields: [] }), live({ id: 3 }),
+    live({ image: { ...rows, grey: true, pixels: bytes(1, 2) } }), live({ image: { ...rows, grey: true } })]
     .map((message) => { const got = s.decodePluginLive(message);
       return got && { ...got, image: got.image && { ...got.image, pixels: Array.from(got.image.pixels) } }; }),
   pngs: [{ id: 'sstv', number: 4, data: PNG }, { id: 'sstv', number: 0, data: PNG },
@@ -269,6 +270,8 @@ console.log(JSON.stringify({
       true, plugins, label),
     v.startChoices(entry({ input: 'audio', reserves: false, modes: ['NFM', 'AM'] }), state({ state: 'off' }), [],
       true, plugins, label),
+    v.startChoices(entry({ input: 'audio', inputs: ['channel', 'audio'], reserves: true, modes: ['USB'] }),
+      state({ state: 'off', input: 'audio', frequencyHz: null }), [], true, plugins, label),
     v.startChoices(entry({ input: 'vfo', inputs: ['vfo', 'channel'], reserves: true, settings: [
       { key: 'frequency_hz', type: 'number', planned: true }] }), state({ state: 'off', frequencyHz: null, input: 'vfo',
       settings: { frequency_hz: 439987500 } }), [], true, plugins, label),
@@ -855,13 +858,15 @@ class PluginsViewTest(unittest.TestCase):
         # What it shows: the image being received with the rows that came, RGB, or none; nothing from pixels that
         # are not the rows they say, rows beyond the image or before the first, or a malformed message.
         received = {"key": "k1", "startedS": 10, "label": "Martin 1", "width": 1, "height": 2, "rows": 2,
-                    "firstRow": 0, "fields": {"line": 2}, "pixels": [1, 2, 3, 4, 5, 6]}
+                    "firstRow": 0, "fields": {"line": 2}, "grey": False, "pixels": [1, 2, 3, 4, 5, 6]}
         fields = {"mode": None, "spectrum": [1, 2]}
         self.assertEqual(out["live"], [
             {"id": "sstv", "fields": fields, "image": received},
             {"id": "sstv", "fields": fields, "image": None},
             {"id": "sstv", "fields": fields, "image": {**received, "firstRow": 1, "pixels": [1, 2, 3]}},
-            None, None, None, None, None, None, None])
+            None, None, None, None, None, None, None,
+            # In grey, a byte a point.
+            {"id": "sstv", "fields": fields, "image": {**received, "grey": True, "pixels": [1, 2]}}, None])
         # One of its images, a PNG file, which this interface asked for; nothing from another kind of file.
         self.assertEqual(out["pngs"], [{"id": "sstv", "number": 4, "view": None, "png": 12, "mesh": None}, None, None,
                                        None, {"id": "meteor", "number": 2, "view": "ch1", "png": 12, "mesh": None},
@@ -959,8 +964,8 @@ class PluginsViewTest(unittest.TestCase):
             {"text": "Stopped by an error on receiver 1: boom", "kind": "error"}])
 
     def test_start_says_what_happens_to_each_receiver(self):
-        alone, fixed, running, several, audio, channel, chosen, reserving, reserving_several, modes, vfo, unset = \
-            self.run_script(VIEW_SCRIPT, "plugins.js")["choices"]
+        (alone, fixed, running, several, audio, channel, chosen, reserving, reserving_several, modes, heard, vfo,
+         unset) = self.run_script(VIEW_SCRIPT, "plugins.js")["choices"]
         self.assertEqual(alone, [{"radio": None, "label": "This receiver", "action": "reserve",
                                   "text": "Reserved and set to 1090.000 MHz."}])
         self.assertEqual(fixed[0]["action"], "run")
@@ -992,6 +997,10 @@ class PluginsViewTest(unittest.TestCase):
             (3, "Receiver 3", None, "It runs there already.")])
         # The VFO's modes that it decodes.
         self.assertEqual(modes[0]["text"], "Decodes its VFO's audio in NFM or AM, wherever the VFO is.")
+        # The VFO's audio, a plugin with a channel too, the weather fax's: reserved, the receiver is tuned for it.
+        self.assertEqual([(choice["action"], choice["text"]) for choice in heard], [
+            ("run", "Decodes its VFO's audio in USB, wherever the VFO is."),
+            ("reserve", "Reserved and set to its frequency.")])
         # The VFO's channel, the pagers' Listen's default: reserved, the receiver is tuned for its own channel.
         self.assertEqual(vfo, [
             {"radio": None, "label": "This receiver", "action": "run",

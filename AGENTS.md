@@ -732,7 +732,9 @@ the history under the tag `v0.1.0`.
   each block's frames (`Output.frames`) to its local outputs, written in
   their format only while a client listens, and, for a plugin that gives
   images (`Plugin.images`, plugins.md, SSTV's images), what it shows
-  (`Live`), the image being received copied row by row, and its images
+  (`Live`), the image being received copied row by row, RGB or grey, one
+  whose length nothing tells beforehand growing, `LIVE_BYTES` of it sent
+  at once at most, and its images
   that ended (`Picture`), the latest few, 256 MiB at most
   (`MAX_IMAGE_BYTES`), each seen one way or several, its `views`, each
   a PNG file of its own, encoded in its thread, and the lines drawn over

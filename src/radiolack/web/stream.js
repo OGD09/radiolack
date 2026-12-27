@@ -456,7 +456,8 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * The image that a plugin receives, as the `plugin_live` message gives it:
  * its key, which changes with each image, its start, label, size and
  * fields, the rows received so far, and the pixels of the rows from
- * `firstRow` to `rows`, RGB, 8 bits a colour, row after row.
+ * `firstRow` to `rows`, RGB, or grey when `grey` says so, 8 bits a colour,
+ * row after row.
  * @typedef {object} LiveRows
  * @property {string} key
  * @property {number} startedS
@@ -466,6 +467,7 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @property {number} rows
  * @property {number} firstRow
  * @property {Record<string, unknown>} fields
+ * @property {boolean} grey
  * @property {Uint8Array} pixels
  */
 
@@ -2261,9 +2263,10 @@ export function decodePluginLive(message) {
     || !isCount(i.height) || i.height < 1 || i.height > MAX_SIDE || !isCount(i.rows) || i.rows > i.height
     || !isCount(i.first_row) || i.first_row > i.rows || !isFields(i.fields) || typeof i.pixels !== 'string') return null;
   const pixels = fromBase64(i.pixels);
-  if (!pixels || pixels.length !== (i.rows - i.first_row) * i.width * 3) return null;
+  const grey = i.grey === true;
+  if (!pixels || pixels.length !== (i.rows - i.first_row) * i.width * (grey ? 1 : 3)) return null;
   return { id: m.id, fields: m.fields, image: { key: i.key, startedS: i.started_s, label: i.label, width: i.width,
-    height: i.height, rows: i.rows, firstRow: i.first_row, fields: i.fields, pixels } };
+    height: i.height, rows: i.rows, firstRow: i.first_row, fields: i.fields, grey, pixels } };
 }
 
 /** How a PNG file begins. */

@@ -774,10 +774,10 @@ class PluginHost:
             settings = self._with_plan(plugin.id, settings, from_plan)
         holds = reserve_asked is True or (self.holder is plugin and reserve_asked is not False
                                           and run_asked is not False)
-        if holds and plugin.input_setting is not None and plugin.input_for(settings) == "vfo" \
+        if holds and plugin.input_setting is not None and plugin.input_for(settings) in ("vfo", "audio") \
                 and plugin.own_channels is not None:
             # A receiver reserved for a plugin is tuned for its channel, which it decodes while it holds it: the
-            # pagers' Listen goes to "Its channel" (core module docstring).
+            # pagers' Listen goes to "Its channel", as that of a plugin of the VFO's audio (core module docstring).
             if reserve_asked is not True:
                 raise ValueError(f"{plugin.name} decodes its channel while it holds the receiver: release it first")
             settings = {**settings, plugin.input_setting: plugin.own_channels}
@@ -1390,7 +1390,8 @@ class PluginHost:
     def _send_live(self, plugin_id: str, only: Any = None) -> None:
         """Send what a plugin shows to its followers, or to ``only``, where
         it changed since they last heard, with the rows of the image being
-        received that each lacks."""
+        received that each lacks, or the first of them, the others going at
+        the next calls (``Results.live``)."""
         run = self._runs.get(plugin_id)
         if run is None:
             return
@@ -1399,7 +1400,7 @@ class PluginHost:
             if (only is not None and subscription is not only) or plugin_id not in watched:
                 continue
             heard, heard_version, key, rows = watched[plugin_id]
-            if heard is run and heard_version == version:
+            if heard is run and heard_version == version and rows >= run.results.live_rows:
                 continue
             fields, image, pixels = run.results.live(key if heard is run else None, rows)
             if image is not None:

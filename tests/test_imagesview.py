@@ -31,6 +31,9 @@ const firstRgba = Array.from(first.rgba);
 const second = v.receive(first, rows({ rows: 3, firstRow: 1, label: 'Robot 36', fields: { line: 3 },
   pixels: new Uint8Array([7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]) }));
 const other = v.receive(second, rows({ key: 'b' }));
+const chart = v.receive(null, rows({ key: 'c', grey: true, pixels: new Uint8Array([9, 8]) }));
+const grown = v.receive(chart, rows({ key: 'c', grey: true, height: 5, rows: 2, firstRow: 1,
+  pixels: new Uint8Array([7, 6]) }));
 const image = (number, fields = {}) => ({ number, startedS: STARTED + number, label: 'Robot 36', width: 320,
   height: 240, fields: { found: 'VIS', complete: true, ...fields }, bytes: 1000, saved: false });
 const images = [image(3), image(2), image(1)];
@@ -41,6 +44,7 @@ const kinds = (shown) => shown.kind === 'none' ? 'none' : `${shown.kind}:${shown
 console.log(JSON.stringify({
   received: { first: firstRgba, second: Array.from(second.rgba), same: second === first, rows: second.rows,
     fields: second.fields, other: [other !== second, other.key, other.rows, Array.from(other.rgba.slice(0, 8))],
+    grown: [grown.height, grown.rows, Array.from(grown.rgba.slice(0, 20)), grown.rgba.length],
     none: v.receive(second, null) },
   kept: [v.keepChosen(2, images), v.keepChosen(9, images), v.keepChosen(null, images)],
   shown: [v.shownImage(2, live, images), v.shownImage(null, live, images), v.shownImage(null, null, images),
@@ -103,6 +107,9 @@ class ImagesViewTest(unittest.TestCase):
         self.assertEqual((received["same"], received["rows"], received["fields"]), (True, 3, {"line": 3}))
         # Another image starts again; none while none is received.
         self.assertEqual(received["other"], [True, "b", 1, [1, 2, 3, 255, 4, 5, 6, 255]])
+        # A grey one, a byte a point; with more room, the rows held stay.
+        self.assertEqual(received["grown"], [5, 2, [9, 9, 9, 255, 8, 8, 8, 255, 7, 7, 7, 255, 6, 6, 6, 255,
+                                                    0, 0, 0, 255], 40])
         self.assertIsNone(received["none"])
 
     def test_the_image_chosen_stays_while_another_comes(self):

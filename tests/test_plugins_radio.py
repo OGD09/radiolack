@@ -18,6 +18,8 @@ from collections.abc import Callable
 from pathlib import Path
 from unittest import mock
 
+import numpy as np
+
 from radiolack import recordings
 from radiolack.bandplan import PLAN_FORMAT, BandPlan
 from radiolack.demod import FRAME_KIND_AUDIO
@@ -199,6 +201,15 @@ class PluginRadioTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((merged["fields"], merged["image"]["first_row"], merged["image"]["rows"]),
                          ({"lines": 4}, 0, 4))
         self.assertEqual(base64.b64decode(merged["image"]["pixels"]), b"".join(rows[:4]))
+        # A grey one's rows are a third of that; one that grew keeps those that wait.
+        for first, last, height in ((0, 2, 3), (1, 4, 6)):
+            message = live(0, 1, key="chart")
+            message["image"].update(first_row=first, rows=last, height=height, grey=True, pixels=base64.b64encode(
+                b"".join(rows[row][:2] for row in range(first, last))).decode("ascii"))
+            client.reply(message)
+        merged = client.get_nowait()
+        self.assertEqual((merged["image"]["first_row"], merged["image"]["height"]), (0, 6))
+        self.assertEqual(base64.b64decode(merged["image"]["pixels"]), b"".join(rows[row][:2] for row in range(4)))
         # Another image replaces the one that waits.
         client.reply(live(0, 2))
         client.reply(live(0, 1, key="b"))
@@ -685,6 +696,34 @@ class IsmSource(ReservableSource):
     """A fake receiver that takes the ISM sensors' first reserved rates."""
 
     RATES_HZ = (FAKE_RATE_HZ, 1_024_000.0, 2_000_000.0)
+
+
+class AudioReservationTest(unittest.IsolatedAsyncioTestCase):
+    """A plugin of the VFO's audio or a channel, the weather fax's, that
+    reserves its receiver: it takes its channel while it holds it."""
+
+    async def test_it_takes_its_channel_while_it_holds_the_receiver(self):
+        plugin = dataclasses.replace(
+            probe_plugins.LISTENING, settings=(dataclasses.replace(probe_plugins.LISTENING.settings[0], default="audio"),
+                                               *probe_plugins.LISTENING.settings[1:]), input="audio",
+            reserve=lambda settings: core.Reservation(float(settings["frequency_hz"]) + 100e3, (1.024e6,)))
+        with mock.patch.object(probe_plugins, "PLUGIN", plugin, create=True):
+            source = IsmSource()
+            engine = Engine(source, queue_size=4, plugins=("tests.probe_plugins",))
+        task = asyncio.ensure_future(engine.run())
+        radio = engine.radios[0]
+        entry = lambda: plugin_entry(radio.plugins_state(), "probe_listening")
+        try:
+            radio.configure_plugin({"id": "probe_listening", "run": True, "settings": {"frequency_hz": 433_900_000}})
+            self.assertEqual(entry()["settings"]["listen"], "audio")
+            radio.configure_plugin({"id": "probe_listening", "reserve": True})
+            self.assertEqual((source.centre_hz, entry()["settings"]["listen"]), (434e6, "channel"))
+            with self.assertRaisesRegex(ValueError, "release it first"):
+                radio.configure_plugin({"id": "probe_listening", "settings": {"listen": "audio"}})
+        finally:
+            engine.close()
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
 
 
 class ChannelReservationTest(unittest.IsolatedAsyncioTestCase):
@@ -1458,6 +1497,27 @@ class ImageTest(RecordingCase):
         # Following nothing more: nothing more.
         radio.configure_plugin({"results": []}, follower)
         waiting(follower)
+        await asyncio.sleep(4 * INTERVAL_S)
+        self.assertEqual(of_type(waiting(follower), "plugin_live"), [])
+
+    async def test_an_image_joined_late_comes_in_parts_though_nothing_more_happens(self):
+        engine = self.engine()
+        radio, follower = engine.radios[0], engine.subscribe()
+        radio.configure_plugin({"id": "probe_imaging", "run": True})
+        run = radio._plugins._runs["probe_imaging"]
+        run.stop()
+        rows = np.random.default_rng(6).integers(0, 256, (300, 1810), np.uint8)
+        self.assertTrue(run.join(5.0))
+        run.results.add(core.Output(live=core.Live({}, core.Picture("chart", 1.0, "Chart", rows, 400))), 1.0)
+        waiting(follower)
+        radio.configure_plugin({"results": ["probe_imaging"]}, follower)
+        received = bytearray()
+        while len(received) < rows.size:
+            image = (await self.message_of(follower, "plugin_live", lambda message: message["image"] is not None))["image"]
+            del received[image["first_row"] * 1810:]
+            received += base64.b64decode(image["pixels"])
+        self.assertEqual(bytes(received), rows.tobytes())
+        # Whole, nothing more comes.
         await asyncio.sleep(4 * INTERVAL_S)
         self.assertEqual(of_type(waiting(follower), "plugin_live"), [])
 
