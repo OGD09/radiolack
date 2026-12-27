@@ -82,7 +82,9 @@ the setting that the plugin names is on, each image is saved as it
 ends. The radio writes it from a worker thread; the plugins state says
 why the latest save failed, if it did (``image_problem``), and of which
 image (``image_problem_number``), naming the plugin and never the file,
-as the output does.
+as the output does. Any interface shifts and straightens an image of a
+plugin that allows it, a weather chart (``adjust``, core.py's
+``Plugin.adjust``), for every interface; it is saved so.
 """
 
 from __future__ import annotations
@@ -90,6 +92,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import functools
 import logging
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -97,10 +100,10 @@ from typing import Any
 
 import numpy as np
 
-from .. import transmit
-from .core import (FIRST_VIEW, MESH_VIEW, OUTPUTS_KEY, UDP, ImagePart, Output, Plugin, PluginRun, RecordingSource,
-                   Reservation, Value, channel_waits, channels_wait, frequency_waits, held_first, image_file,
-                   mhz_text)
+from .. import pngfile, transmit
+from .core import (FIRST_VIEW, MESH_VIEW, OUTPUTS_KEY, SLANT_MAX_PPM, UDP, ImagePart, Output, Plugin, PluginRun,
+                   RecordingSource, Reservation, Value, channel_waits, channels_wait, frequency_waits, held_first,
+                   image_file, mhz_text)
 from ..recordings import meta_name
 from ..report import unreported
 from .outputs import DatagramSender, OutputListener
@@ -111,7 +114,7 @@ RESULTS_INTERVAL_S = 1.0        # an interface receives a plugin's results at mo
 LIVE_INTERVAL_S = 0.25          # and what a plugin that gives images shows, at most this often
 ENDING_WAIT_S = 0.2             # a start waits this long, at most, for the block that a stopped run still decodes
 REST_AFTER_S = 5.0              # a plugin that a pass started rests this long after its work ended
-FIELDS = ("id", "run", "reserve", "settings", "results", "journal", "outputs", "image", "view", "save", "recording",
+FIELDS = ("id", "run", "reserve", "settings", "results", "journal", "outputs", "image", "view", "save", "adjust", "recording",
           "channel_iq")
 OUTPUT_FIELDS = ("on", "port")
 # Why a journal, or a channel's recording, stopped by itself, as the output tells it.
@@ -141,7 +144,8 @@ class PluginHost:
     the plugins that take them, and ``shift`` a channel's
     Doppler shift for its frequency while the radio follows a satellite
     (core.py), all three read from the plugins' threads. ``save_image`` saves
-    a plugin's image, by its id, start, label and PNG's bytes, and the
+    a plugin's image, by its id, start, label and PNG's bytes, or a
+    function that makes them in the thread that writes them, and the
     view's name for one of an image's other views: it raises
     ValueError, saying why, or gives a future of the file's name, which
     raises ValueError or OSError should the writing fail.
@@ -707,6 +711,11 @@ class PluginHost:
                 raise ValueError("an image is asked for or saved alone")
             self._image_asked(plugin, changes, subscription)
             return
+        if "adjust" in changes:
+            if len(changes) > 2:
+                raise ValueError("an image is adjusted alone")
+            self._adjust(plugin, changes["adjust"])
+            return
         run_asked, reserve_asked = changes.get("run"), changes.get("reserve")
         journal_asked, channel_iq_asked = changes.get("journal"), changes.get("channel_iq")
         recording_asked = changes.get("recording")
@@ -947,6 +956,27 @@ class PluginHost:
         assert run is not None
         self._save(plugin, run, image, subscription)
 
+    def _adjust(self, plugin: Plugin, asked: object) -> None:
+        """An interface shifts and straightens one of a plugin's images,
+        named by its key, for every interface (``Results.adjust``). Raises
+        ValueError, saying why."""
+        if plugin.adjust is None:
+            raise ValueError(f"{plugin.name}'s images are not adjusted")
+        if not isinstance(asked, dict) or set(asked) != {"key", "shift", "slant_ppm"}:
+            raise ValueError("an image is adjusted by its key, its shift and its slant_ppm")
+        key, shift, slant_ppm = asked["key"], asked["shift"], asked["slant_ppm"]
+        if not isinstance(key, str) \
+                or isinstance(shift, bool) or not isinstance(shift, int) or abs(shift) > pngfile.MAX_SIDE \
+                or isinstance(slant_ppm, bool) or not isinstance(slant_ppm, (int, float)) \
+                or not abs(slant_ppm) <= SLANT_MAX_PPM:
+            raise ValueError(f"an image is shifted by {pngfile.MAX_SIDE} pixels at most and straightened by "
+                             f"{SLANT_MAX_PPM:.0f} parts per million at most")
+        run = self._runs.get(plugin.id)
+        if run is None or not run.results.adjust(key, shift, float(slant_ppm)):
+            raise ValueError(f"{plugin.name} no longer keeps that image")
+        self._send_live(plugin.id)
+        self._send_results(plugin.id)
+
     def _save(self, plugin: Plugin, run: PluginRun, image: Mapping[str, Any], subscription: Any = None) -> None:
         """Save a plugin's image into the recordings folder, once, each of
         its views into a file of its own: the radio writes them from a
@@ -958,6 +988,9 @@ class PluginHost:
         if self._save_image is None or self._closed:
             raise ValueError(f"{plugin.name}'s images are not saved here")
         first = image["png_saved"] or image["png"]       # with its overlay drawn, where the plugin asks
+        adjusted = image["adjusted"]
+        if adjusted is not None and plugin.adjust is not None:
+            first = functools.partial(_adjusted_file, plugin.adjust, first, *adjusted)
         if image["views"]:
             future = asyncio.gather(
                 self._save_image(plugin.id, image["started_s"], image["label"], first, image["view"]),
@@ -980,7 +1013,7 @@ class PluginHost:
                     subscription.reply({"type": "error", "command": "plugin", "message": f"not saved: {why}"})
             else:
                 self._image_problem.pop(plugin.id, None)
-                run.results.saved(image["number"])
+                run.results.saved(image["number"], adjusted)
                 if self._runs.get(plugin.id) is run:
                     self._send_results(plugin.id)
             if not self._closed:
@@ -1460,6 +1493,12 @@ class PluginHost:
             dropped = {} if count is None else {"dropped": {"count": count[0], "of": count[1]}}
             subscription.reply({"type": "plugin_results", "id": plugin_id, "reset": reset,
                                 "entities": entities, "messages": messages, **images, **dropped})
+
+
+def _adjusted_file(adjust: Callable[[np.ndarray, int, float], np.ndarray], png: bytes, shift: int,
+                   slant_ppm: float) -> bytes:
+    """An image's PNG file adjusted by hand, for a worker thread."""
+    return pngfile.encode(adjust(pngfile.decode(png), shift, slant_ppm))
 
 
 def _restored_outputs(plugin: Plugin, saved: object) -> dict[str, dict[str, Any]]:

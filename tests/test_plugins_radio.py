@@ -1576,6 +1576,50 @@ class ImageTest(RecordingCase):
                 radio.configure_plugin(changes, other)
         self.assertEqual(plugin_entry(radio.plugins_state(), "probe_imaging")["state"], "running")
 
+    async def test_a_client_adjusts_an_image_for_every_client(self):
+        engine = self.engine()
+        radio, follower, other = engine.radios[0], engine.subscribe(), engine.subscribe()
+        radio.configure_plugin({"id": "probe_imaging", "run": True})
+        radio.configure_plugin({"results": ["probe_imaging"]}, follower)
+        live = await self.message_of(follower, "plugin_live", lambda message: message["image"] is not None)
+        key = live["image"]["key"]
+        radio.configure_plugin({"id": "probe_imaging", "adjust": {"key": key, "shift": 77, "slant_ppm": 2.5}}, other)
+        live = await self.message_of(follower, "plugin_live", lambda message: message["image"] is not None
+                                     and "shift" in message["image"]["fields"])
+        self.assertEqual(live["image"]["key"], key)
+        self.assertEqual(set(base64.b64decode(live["image"]["pixels"])), {int(key) % 256})     # as received
+        results = await results_where(follower, lambda message: any(each["key"] == key
+                                                                     for each in message.get("images", [])))
+        image = next(each for each in results["images"] if each["key"] == key)
+        self.assertEqual((image["fields"]["shift"], image["fields"]["slant_ppm"]), (77, 2.5))
+        # Its file stays as received; saved, it is adjusted.
+        width, rows = probe_plugins.IMAGE_WIDTH, probe_plugins.IMAGE_ROWS
+        radio.configure_plugin({"id": "probe_imaging", "image": image["number"]}, other)
+        sent = await self.message_of(other, "plugin_image")
+        self.assertEqual(set(png_pixels(base64.b64decode(sent["data"]))[2]), {int(key) % 256})
+        radio.configure_plugin({"id": "probe_imaging", "save": image["number"]}, other)
+        await results_where(follower, lambda message: any(each["key"] == key and each["saved"]
+                                                           for each in message.get("images", [])))
+        [saved] = list(self.folder.iterdir())
+        self.assertEqual(png_pixels(saved.read_bytes()), (width, rows, bytes([77]) * (width * rows * 3)))
+        limits = "^an image is shifted by 8192 pixels at most and straightened by 100000 parts per million at most$"
+        for adjust, refusal in (({"key": key, "shift": 1.5, "slant_ppm": 0}, limits),
+                                ({"key": key, "shift": True, "slant_ppm": 0}, limits),
+                                ({"key": key, "shift": 8193, "slant_ppm": 0}, limits),
+                                ({"key": key, "shift": 0, "slant_ppm": float("nan")}, limits),
+                                ({"key": key, "shift": 0, "slant_ppm": "1"}, limits),
+                                ({"key": 1, "shift": 0, "slant_ppm": 0}, limits),
+                                ({"key": key, "shift": 0}, "^an image is adjusted by its key, its shift and"),
+                                (None, "^an image is adjusted by its key, its shift and"),
+                                ({"key": "x", "shift": 1, "slant_ppm": 0}, "^Imaging probe no longer keeps that")):
+            with self.subTest(adjust=adjust), self.assertRaisesRegex(ValueError, refusal):
+                radio.configure_plugin({"id": "probe_imaging", "adjust": adjust}, other)
+        right = {"key": key, "shift": 0, "slant_ppm": 0}
+        with self.assertRaisesRegex(ValueError, "^an image is adjusted alone$"):
+            radio.configure_plugin({"id": "probe_imaging", "adjust": right, "run": True}, other)
+        with self.assertRaisesRegex(ValueError, "^Probe's images are not adjusted$"):
+            radio.configure_plugin({"id": "probe", "adjust": right}, other)
+
     async def test_save_every_image_saves_each_as_it_ends(self):
         engine = self.engine()
         radio = engine.radios[0]

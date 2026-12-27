@@ -67,7 +67,8 @@ receiver.
   at its last row, labelled "Probe
   1" and so on; it keeps ``IMAGES`` of them, and its ``save`` setting
   saves each as it ends; its ``lines`` setting gives each an overlay, its
-  first row, saved over it in ``OVERLAY_RGB``, and its mesh, ``MESH``.
+  first row, saved over it in ``OVERLAY_RGB``, and its mesh, ``MESH``;
+  adjusted, its pixels take the shift's value.
   ``NAMES`` leaves it out
   too.
 - ``SELF_RECORDING`` ("probe_self_recording") takes a channel at
@@ -417,7 +418,8 @@ OVERLAY_RGB = (9, 8, 7)
 IMAGING = Plugin(
     id="probe_imaging", name="Imaging probe", family="open", input="receiver", rates=(1e3, 1e8),
     make=_Imaging, views=("images", "journal"), images=IMAGES, save_images="save",
-    settings=(Setting("save", "Save every image", "bool", False), Setting("lines", "Lines", "bool", False)))
+    settings=(Setting("save", "Save every image", "bool", False), Setting("lines", "Lines", "bool", False)),
+    adjust=lambda pixels, shift, slant_ppm: np.full_like(pixels, shift))
 
 
 class _Large:

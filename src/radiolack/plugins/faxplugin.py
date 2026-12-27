@@ -28,6 +28,9 @@ correction (``core.Block.rate_scale``).
 Its settings: Listen, Station, Another frequency, Speed and Index of
 cooperation, automatic or imposed, and Save every chart, off by default,
 which saves each into the recordings folder as it ends (plugins/host.py).
+
+A chart is shifted and straightened by hand (``fax.corrected``, the core's
+``Plugin.adjust``), its lines staying as received.
 """
 
 from __future__ import annotations
@@ -295,4 +298,4 @@ PLUGIN = Plugin(
     rates=(RATE_HZ * (1 - RATE_TOLERANCE), RATE_HZ * (1 + RATE_TOLERANCE)),
     make=FaxPlugin, settings=SETTINGS, views=("images", "journal"), input_setting=LISTEN.key, modes=("USB",),
     channel=_channel, reserve=_reservation, no_channels=NO_CHANNEL,
-    entity_names=("chart", "charts"), images=IMAGES, save_images=SAVE_ALL.key)
+    entity_names=("chart", "charts"), images=IMAGES, save_images=SAVE_ALL.key, adjust=fax.corrected)

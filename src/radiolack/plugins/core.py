@@ -153,6 +153,11 @@ than ``THUMBNAIL_SIDE`` has a thumbnail (``THUMBNAIL_VIEW``), its first
 view averaged down in the plugin's thread, for a gallery to show without
 the file. An interface takes the files over HTTP, part by part
 (``Results.image_part``, server.py), so that none delays its stream.
+An image of a plugin that says how (``Plugin.adjust``), a weather chart,
+may be shifted and straightened by hand, while it is received and once it
+ended (``Results.adjust``): its fields then say by how much (``shift`` and
+``slant_ppm``), for every interface to draw it so, its files staying as
+received; it is saved so corrected.
 
 A plugin that names its journal's format (``Plugin.journal``), APRS's
 TNC2, may save its journal (docs/design/plugins.md, Saved journals): each
@@ -254,6 +259,7 @@ MESH_VIEW = "mesh"              # its mesh alone, without a file
 _OWN_VIEWS = (OVERLAY_VIEW, FIRST_VIEW, THUMBNAIL_VIEW, MESH_VIEW)     # no plugin's view takes these names
 THUMBNAIL_SIDE = 384            # a thumbnail's longest side, a gallery's item on a phone; a smaller image has none
 MESH_POINTS_MAX = 4096          # an image's mesh's points at most
+SLANT_MAX_PPM = 100_000.0       # an image is straightened by this much at most, Results.adjust
 LIVE_BYTES = 128 * 1024         # of the image being received, sent at once at most: the rest a moment later
 CHANNEL_ATTENUATION_DB = 70.0   # a channel's filter, as the VFO's front filter
 NO_CHANNELS = "the band plan names none of its channels"    # why a "channels" plugin waits, unless it says
@@ -894,7 +900,10 @@ class Plugin:
     the pagers' Only these addresses, takes the fields of an entity or a
     message kept and the settings, and gives those that these settings
     still show, None for one that they do not: new settings then take the
-    others out of the results at once, from every interface."""
+    others out of the results at once, from every interface. ``adjust``,
+    for a plugin whose images may be corrected by hand, the weather fax's,
+    gives an image's pixels moved by pixels to the right and straightened
+    by parts per million of a line, in an array of its own."""
 
     id: str
     name: str
@@ -925,6 +934,7 @@ class Plugin:
     transmit_part: TransmitPart | None = None
     images: int = 0
     save_images: str | None = None
+    adjust: Callable[[np.ndarray, int, float], np.ndarray] | None = None
     groups: tuple[tuple[str, str], ...] = ()
     names: bool = False
     notes: tuple[tuple[str, str], ...] = ()
@@ -999,6 +1009,8 @@ class Plugin:
         if self.save_images is not None and (self.images == 0 or not any(
                 setting.key == self.save_images and setting.kind == "bool" for setting in self.settings)):
             raise ValueError(f"plugin {self.id}: its images are saved by a box among its settings")
+        if self.adjust is not None and self.images == 0:
+            raise ValueError(f"plugin {self.id}: it gives no image to adjust")
         values = [value for value, _ in self.groups]
         if len(set(values)) != len(values) or not all(
                 isinstance(value, str) and value and isinstance(heading, str) and heading.strip() == heading
@@ -1209,6 +1221,7 @@ class Results:
         self._number = 0        # the latest image's
         self._live_fields: dict[str, Any] = {}
         self._received: _Received | None = None
+        self._adjusted: dict[str, dict[str, Any]] = {}      # by hand, by the images' keys: ``adjust``
         self.live_version = 0
 
     def add(self, output: Output, now_s: float) -> None:
@@ -1331,6 +1344,10 @@ class Results:
                 self._live_fields = dict(live.fields)
                 self._receive(live.picture)
                 self.live_version += 1
+            kept = {image["key"] for image in self._images}
+            if self._received is not None:
+                kept.add(self._received.key)
+            self._adjusted = {key: value for key, value in self._adjusted.items() if key in kept}
 
     def _receive(self, picture: Picture | None) -> None:
         """Copy the image being received's rows that came since the latest
@@ -1371,7 +1388,8 @@ class Results:
             last = min(received.rows, first + max(2, LIVE_BYTES // pixels[:1].nbytes))
             image = {"key": received.key, "started_s": received.started_s, "label": received.label,
                      "width": pixels.shape[1], "height": pixels.shape[0],
-                     "rows": last, "first_row": first, "fields": dict(received.fields),
+                     "rows": last, "first_row": first,
+                     "fields": {**received.fields, **self._adjusted.get(received.key, {})},
                      **({"grey": True} if pixels.ndim == 2 else {})}
             return dict(self._live_fields), image, pixels[first:last].tobytes()
 
@@ -1383,14 +1401,15 @@ class Results:
 
     def images(self) -> list[dict[str, Any]]:
         """The images kept, the newest first, without their bytes: each
-        one's number, start, label, size, fields, its PNG's size, whether
+        one's number, key, start, label, size, fields, its PNG's size, whether
         it was saved, an image seen several ways, its views' names, its
         first view's first, and their PNG files' sizes, and its overlay's
         and its thumbnail's, for those that have one, and whether it has
         a mesh."""
         with self._lock:
-            return [{"number": image["number"], "started_s": image["started_s"], "label": image["label"],
-                     "width": image["width"], "height": image["height"], "fields": dict(image["fields"]),
+            return [{"number": image["number"], "key": image["key"], "started_s": image["started_s"],
+                     "label": image["label"], "width": image["width"], "height": image["height"],
+                     "fields": {**image["fields"], **self._adjusted.get(image["key"], {})},
                      "bytes": len(image["png"]), "saved": image["saved"],
                      **({"views": [image["view"], *image["views"]],
                          "views_bytes": [len(image["png"]), *(len(png) for png in image["views"].values())]}
@@ -1407,9 +1426,41 @@ class Results:
 
     def image(self, number: int) -> dict[str, Any] | None:
         """The image ``number``, with its PNG's bytes and its other views',
-        while it is kept."""
+        while it is kept, and how it is adjusted by hand (``adjusted``, the
+        shift and the slant), None while it is not."""
         with self._lock:
-            return next((dict(image) for image in self._images if image["number"] == number), None)
+            return next(({**image, "adjusted": self._adjustment(image["key"])} for image in self._images
+                         if image["number"] == number), None)
+
+    def _adjustment(self, key: str) -> tuple[int, float] | None:
+        """How the image ``key`` is adjusted, under the lock."""
+        by = self._adjusted.get(key)
+        return None if by is None else (by["shift"], by["slant_ppm"])
+
+    def adjust(self, key: str, shift: int, slant_ppm: float) -> bool:
+        """Adjust the image ``key``, being received or kept, moved
+        ``shift`` pixels to the right and straightened by ``slant_ppm``,
+        in place of what it was, both 0 leaving it as received. One saved
+        otherwise is no longer. Returns False without that image."""
+        with self._lock:
+            ended = [image for image in self._images if image["key"] == key]
+            received = self._received is not None and self._received.key == key
+            if not ended and not received:
+                return False
+            asked = (shift, slant_ppm) if shift or slant_ppm else None
+            if asked == self._adjustment(key):
+                return True
+            if asked is None:
+                del self._adjusted[key]
+            else:
+                self._adjusted[key] = {"shift": shift, "slant_ppm": slant_ppm}
+            for image in ended:
+                image["saved"] = False
+            if ended:
+                self.version += 1
+            if received:
+                self.live_version += 1
+            return True
 
     def image_part(self, number: int, view: str, offset: int, length: int) -> ImagePart | None:
         """``length`` bytes at most from ``offset`` of the image
@@ -1420,11 +1471,12 @@ class Results:
             return None
         return ImagePart(len(png), image["started_s"], png[offset:offset + length])
 
-    def saved(self, number: int) -> None:
-        """The image ``number`` was saved."""
+    def saved(self, number: int, adjusted: tuple[int, float] | None = None) -> None:
+        """The image ``number`` was saved, adjusted so: one adjusted
+        otherwise meanwhile is not."""
         with self._lock:
             for image in self._images:
-                if image["number"] == number and not image["saved"]:
+                if image["number"] == number and not image["saved"] and self._adjustment(image["key"]) == adjusted:
                     image["saved"] = True
                     self.version += 1
 
