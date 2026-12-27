@@ -411,7 +411,7 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
 /**
  * One of the images that ended that a plugin keeps, such as SSTV's
  * (docs/design/protocol.md, protocol 9): its number from the plugin's
- * start, when its first row's samples were read, its label, such as its
+ * start, its key, the same as while it was received, when its first row's samples were read, its label, such as its
  * mode, its size, its fields, the plugin's own, its PNG file's size, which
  * the `plugin_image` message gives, and whether it was saved; an image seen
  * several ways, a Meteor-M pass, also its views' names, the first the one
@@ -420,6 +420,7 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * and borders, its PNG file's size.
  * @typedef {object} PluginImage
  * @property {number} number
+ * @property {string} key  empty from an engine older than it
  * @property {number} startedS
  * @property {string} label
  * @property {number} width
@@ -2207,7 +2208,7 @@ export function decodePluginResults(message) {
       // Its thumbnail and whether it has a mesh, which an engine older than them (2026-12-25) does not send: neither.
       const thumbnailBytes = i.thumbnail_bytes ?? 0;
       if (!isCount(thumbnailBytes)) return null;
-      images.push({ number: i.number, startedS: i.started_s, label: i.label, width: i.width, height: i.height,
+      images.push({ number: i.number, key: typeof i.key === 'string' ? i.key : '', startedS: i.started_s, label: i.label, width: i.width, height: i.height,
         fields: i.fields, bytes: i.bytes, saved: i.saved, views, viewsBytes, overlayBytes,
         thumbnailBytes, placed: i.mesh === true });
     }
@@ -3810,12 +3811,14 @@ export class EngineStream {
    * receives the plugins state again, or this one an error; or ask for one
    * of its images (`image`, its number), which comes to this interface
    * alone, in one of its views (`view`, a Meteor-M pass's), or save one
-   * into the recordings folder (`save`), each alone.
+   * into the recordings folder (`save`), or shift and straighten one, a
+   * weather chart, for every interface (`adjust`), each alone.
    * Sends nothing to an engine without plugins.
    * @param {string} id
    * @param {{run?: boolean, reserve?: boolean, journal?: boolean, channel_iq?: boolean, recording?: string,
    *   settings?: Record<string, boolean | string | number>,
-   *   outputs?: Record<string, {on?: boolean, port?: number}>, image?: number, view?: string, save?: number}} changes
+   *   outputs?: Record<string, {on?: boolean, port?: number}>, image?: number, view?: string, save?: number,
+   *   adjust?: {key: string, shift: number, slant_ppm: number}}} changes
    * @returns {boolean}
    */
   sendPlugin(id, changes) {
