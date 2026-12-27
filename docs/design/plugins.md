@@ -17,7 +17,10 @@ its eighth, with the scheduling, on 2026-12-19
 WSPR, its ninth, on 2026-12-20
 ([FT8 and WSPR, the ninth plugin](#ft8-and-wspr-the-ninth-plugin)); LoRa,
 its tenth, on 2026-12-23
-([LoRa, the tenth plugin](#lora-the-tenth-plugin)).
+([LoRa, the tenth plugin](#lora-the-tenth-plugin)); NAVTEX and the
+weather fax, its eleventh and twelfth, on 2026-12-27, not built yet
+([NAVTEX, the eleventh plugin](#navtex-the-eleventh-plugin),
+[Weather fax, the twelfth plugin](#weather-fax-the-twelfth-plugin)).
 [`scoping.md`](scoping.md) holds its summary among the milestones, and
 its decisions. ADS-B is built, as the "Where … stands" sections say.
 
@@ -1026,6 +1029,11 @@ clear, whose vocoders' patents are checked first.
     the user types, which the entry of 2026-12-14 left out; LoRa APRS's
     transmission built and greyed. Designed on 2026-12-23
     ([LoRa, the tenth plugin](#lora-the-tenth-plugin)).
+11. **NAVTEX**, then 12. **the weather fax**, chosen by the owner and
+    designed on 2026-12-27: the coast stations' messages, and the weather
+    charts, received only
+    ([NAVTEX, the eleventh plugin](#navtex-the-eleventh-plugin),
+    [Weather fax, the twelfth plugin](#weather-fax-the-twelfth-plugin)).
 
 Added on the owner's word on 2026-12-14 too, each to be designed apart
 before any code:
@@ -3193,7 +3201,8 @@ in the pane, the whole window and on the iPhone.
   black-and-white 8, 24 and 36): built from what their sources give,
   their gaps deduced, never checked against a station's image.
 - The FSK ID in MMSSTV's format alone, which no standard fixes.
-- Fax on shortwave (HF fax): its own plugin, among the candidates.
+- Fax on shortwave (HF fax): its own plugin
+  ([Weather fax, the twelfth plugin](#weather-fax-the-twelfth-plugin)).
 - The ISS's Ham TV at 2.395 GHz: later, a plugin of its own.
 - Sending, until the gate opens and the VFO's voice transmission brings
   its modulators.
@@ -8729,6 +8738,298 @@ default channel and reads a node's message, or a node of the owner's own
 with its key; ticks LoRaWAN and sees devices' headers; finds no key in
 the interface, the log or a problem report; on the desktop and the
 iPhone; saves a journal; and sees LoRa APRS's transmission greyed.
+
+## NAVTEX, the eleventh plugin
+
+Designed with the owner on 2026-12-27, one question at a time, with the
+weather fax ([Weather fax, the twelfth plugin](#weather-fax-the-twelfth-plugin)):
+the safety messages that coast stations send to ships as text,
+navigational warnings, weather and search and rescue, received only.
+Nothing is built. The owner agreed on the order: a spike, a mock-up of
+the tab, then the code.
+
+### NAVTEX's decisions (2026-12-27)
+
+Taken with the owner, in this order:
+
+- **Two plugins, NAVTEX first**: text and images have neither signal nor
+  view in common. Set aside: one marine weather plugin, one line in
+  Decode but two sets of settings and a tab that mixes messages and
+  charts.
+- **Three frequencies and a free one**: 518, 490 and 4209.5 kHz, every
+  one within the span decoded at once, the VFO free, plus one frequency
+  that the user types, empty at first, for the same signal elsewhere on
+  shortwave. Set aside: the three alone; a box for each shortwave
+  frequency of maritime safety information, most of them silent in most
+  places.
+- **A line per message**: its time, station, type in words, number and
+  the start of its text, a press opening it whole. A repeat updates the
+  line: the best copy is kept, the receptions counted. The characters
+  lost are marked, never guessed. The journal keeps each reception. Set
+  aside: the messages as they come, repeats included, as a ship's
+  printer gives them.
+- **The stations named from a shipped list**: a letter shows the nearest
+  station of that letter to the antenna, as probable, which the user may
+  rename; the stations heard are on a map. Without the antenna's
+  position, the letter alone. Set aside: the letter alone, which means
+  nothing without a list at hand.
+- **In one lot**: the table by type, search and rescue then navigational
+  warnings first, without a filter; a message kept three days after its
+  last reception, in memory; a saved journal in text and a JSON output,
+  both off at first; the three frequencies ticked and suggested; the
+  Latin alphabet alone at first; no transmit function; README.md saying
+  that Radiolack does not replace a ship's approved receiver.
+
+### What NAVTEX is
+
+From ITU-R M.540-2, M.476-5 and M.625-4, and the IMO's NAVTEX Manual,
+2023 edition (MSC.1/Circ.1403/Rev.2), read on 2026-12-27:
+
+- **The signal**: frequency-shift keying at 100 bauds, 170 Hz between
+  its tones, F1B, the frequency of the plans being the middle of the
+  two; a transmitter's tones within 10 Hz and its clock within 30 parts
+  per million.
+- **The code**: seven bits a character, four of them the higher tone, so
+  that one wrong bit always shows. Each character is sent twice, four
+  characters between the two: the receiver takes the copy that is
+  right, and counts as lost a character whose two copies are wrong, or
+  right but different.
+- **A message**: phasing signals, `ZCZC`, a space, four characters
+  (`B1B2B3B4`), the text, `NNNN`. `B1` is the station's letter, `B2` the
+  type, `B3B4` the number, 01 to 99; 00 is an urgent message, shown at
+  each reception.
+- **The types**: A navigational warnings, L more of them; B weather
+  warnings; C ice; D search and rescue, piracy, tsunamis; E forecasts; F
+  pilots and traffic services; the others from the manual's Table 1,
+  read again for the plugin.
+- **The frequencies**: 518 kHz, international, in English; 490 and
+  4209.5 kHz, national, in the country's language. Each letter has a
+  slot of ten minutes every four hours, its start known from the letter.
+- **On shortwave**, some stations send maritime safety information in
+  the same code outside NAVTEX (GMDSS.1/Circ.22, Annex 9): the free
+  frequency receives them, their layout to check in the spike's reading.
+
+### NAVTEX's channels
+
+- **The core's `channels` input** ([Building blocks](#building-blocks)),
+  as FT8's: the band plan's known frequencies that name the plugin, 518,
+  490 and 4209.5 kHz, already in the four plans, a box each, and the free
+  frequency; those within the span decoded at once, by one decoder that
+  tells them apart. It waits while none lies there.
+- **What a receiver reaches**: an RTL-SDR in direct sampling hears
+  nothing below about 500 kHz, so 518 kHz and not 490; the tab says
+  which frequencies it decodes, as FT8's does.
+- **Tuning errors**: the search for the two tones covers the transmitter's
+  10 Hz and a receiver without a correction, tens of hertz on shortwave.
+
+### NAVTEX's messages
+
+- **A message is an entity**, its key the channel, the station's letter,
+  the type and the number. A repeat within three days updates it. As a
+  number comes back once 72 hours have passed, or for another message by
+  a station's mistake, a text that plainly differs starts a new line
+  instead of replacing the first.
+- **The best copy** is the one with the fewest characters lost; a
+  message cut short is kept and says so. Two copies are never mixed: a
+  text made of two receptions could say what no station sent.
+- **The identity comes first**: a message whose `B1B2B3B4` did not come
+  whole goes to the journal alone, as a ship's receiver would not print
+  it, and never into the table under a guessed name.
+- **Three days** from the last reception, the IMO manual's 72 hours,
+  while the plugin runs; nothing is kept once it stops, as for the other
+  plugins, unless the journal is saved.
+
+### NAVTEX's stations
+
+- **The list**, `web/navtex-stations.json`: each station's name, country,
+  letter, frequency, position and language, from GMDSS.1/Circ.22, Annex
+  7 (30 July 2018), the newest that a public document gives: about 260
+  lines over the three frequencies. Its facts alone are taken, from every
+  region, in the document's own names.
+- **It ages**: a report to the IHO of 2024 calls stations out of service
+  that the list calls operational. A station out of service does no harm
+  while no other has its letter nearby; the list's date is in the file
+  and in README.md, and a newer document replaces it.
+- **Probable**: the nearest station of that letter on that frequency.
+  The manual places two stations of one letter too far apart to be heard
+  together from a ship; at night, inland, the farther may be the one
+  heard, so that the name never shows as certain. The user's own name
+  for a station replaces it ([names](#isms-decisions-2026-12-14)).
+- The list stays out of the band plans, which name no station
+  ([`band-plan.md`](band-plan.md)).
+
+### NAVTEX's tab
+
+Its layout is chosen on a mock-up, before any code of the interface:
+Messages | Journal, the table by type, a message's card with its whole
+text, and the map of the stations heard, which shows once one is placed.
+
+### NAVTEX's journal and output
+
+- **The saved journal**, a text file: each reception with its time,
+  frequency, identity and text, the lost characters marked.
+- **The JSON output**, on 127.0.0.1 alone, off at first: an object per
+  reception, its fields settled in its pull request.
+
+### NAVTEX's limits
+
+- National alphabets: the ITU's code holds the Latin letters. Stations
+  that write another language in it, by a convention of their own, show
+  as the Latin letters received, until an official document of that
+  convention is read.
+- Never for navigation: README.md and the plugin's settings say that it
+  does not replace a ship's approved receiver.
+- NAVDAT, its digital successor on 500 kHz: not this plugin's.
+- Nothing is transmitted nor shown greyed: no amateur licence allows it.
+
+### NAVTEX's spike
+
+On the test modulator's signal, needing no receiver
+(`tools/measure_plugins.py --plugin navtex`). Its rules, proposed here
+and settled with the owner before the measure:
+
+| Question | Passes when | If it fails |
+| --- | --- | --- |
+| What does it cost? | From 2.4 MS/s, back to back, the channels' filters included, four channels at once take under 20% of one core. | The blocks are reworked, twice at most, then the owner decides. |
+| Does it decode weak signals? | 99% of the characters are right at 3 dB of SNR in 500 Hz, the carrier up to 50 Hz off and the clock 30 parts per million off, and 95% of the messages have their identity. | The demodulator is reworked, twice at most, then the owner decides. |
+| Does it invent? | No message is returned that was not sent, over the whole measure and an hour of noise alone; under one character in a thousand is shown wrong without being marked. | The checks are tightened until it holds. |
+
+An ideal non-coherent receiver has 0.3% of its bits wrong at 3 dB in
+500 Hz in white noise, which leaves both copies of a character wrong 6
+times in 10,000. The IMO's circular plans a station's range on 8 dB in
+500 Hz: the rule asks for 5 dB less. White noise is kinder than the
+crackles of medium waves, which the measure does not reproduce; the
+owner's reception tells.
+
+### NAVTEX's pull requests
+
+1. This design, with the fax's and their decisions in
+   [`scoping.md`](scoping.md).
+2. The spike: the decoding blocks, `tests/navtex_modulator.py`, the
+   measure against its rules.
+3. The plugin's engine: `--decode navtex`, its messages, the stations'
+   list, the plans' `decoder`, the suggestion, the fake rtl_tcp's device
+   and `tools/watch_plugin.py`.
+4. Its tab, on the mock-up that the owner approved.
+5. The saved journal and the JSON output.
+
+### NAVTEX's done when
+
+The owner, on roamer with the RSPdx-R2, starts NAVTEX from the suggestion
+at 518 kHz and reads a station's message whole, sees its repeat update
+the line, its probable station and its place on the map, on the desktop
+and the iPhone, and saves a journal.
+
+## Weather fax, the twelfth plugin
+
+Designed with the owner on 2026-12-27, right after NAVTEX: the weather
+charts that about twenty-five stations send by fax on shortwave, received only.
+Nothing is built; it comes after NAVTEX.
+
+### The fax's decisions (2026-12-27)
+
+Taken with the owner, in this order:
+
+- **A station from a list, or the VFO**: one station at a time, chosen
+  in a shipped list or its frequency typed, decoded on its own channel
+  while the receiver covers it, the VFO free, Radiolack working out the
+  1.9 kHz between a station's frequency and the dial; or the audio that
+  the VFO plays. Set aside: the VFO alone, as SSTV, which holds it for
+  hours and leaves the 1.9 kHz to the user.
+- **Two corrections by hand**: a chart may be shifted sideways and
+  straightened, during its reception or after it, the image saved
+  keeping both. Set aside: automatic alone, which loses a chart joined
+  late.
+- **In one lot**: each chart started, framed and ended by its tones; one
+  joined late kept and marked incomplete; the speed and the index of
+  cooperation automatic, or imposed; SSTV's gallery, the latest 50 in
+  memory, with Save, Download and Save every image, off at first; no
+  stations' programme and no scheduled reception at first; the weather
+  text that a station also sends by radioteletype left to a plugin of
+  its own.
+- **No sending, an exception**: an amateur licence allows a fax on the
+  amateur bands, so that the owner's rule of 2026-12-06 would have it
+  built and greyed. Asked by name, the owner agreed to leave it out:
+  SSTV already has Send an image, greyed
+  ([`outputs-and-transmit.md`](outputs-and-transmit.md), Inventory).
+
+### What the fax is
+
+From the WMO's Manual on the Global Telecommunication System (WMO-No.
+386, Volume I, 2009 edition), Part III, section 5, read on 2026-12-27:
+
+- **The signal**: a tone whose frequency is the grey, 1500 Hz black, 2300
+  Hz white, 1900 Hz the middle; on shortwave, the carrier 400 Hz either
+  side of the station's frequency. Germany's service gives 425 Hz.
+- **A chart**: a tone of 300 Hz for 5 to 10 s, for the index of
+  cooperation 576, or 675 Hz for 288; 30 s of phasing, black and white
+  once a line, which gives the speed and the line's start; the lines;
+  450 Hz for 5 s, then 10 s of black.
+- **The lines**: 60, 90, 120 or 240 a minute; the length of one is pi
+  times the index, 1810 pixels at 576 and 905 at 288. The United States'
+  list of the world's stations gives 120 lines and 576 for all its charts
+  but four, at 90 lines.
+- **No sync per line**: a clock's error adds up. Over ten minutes at 120
+  lines a minute, one part per million slants a chart by 2 pixels, 30 by
+  65. The manual allows a station 5.
+
+### The fax's input
+
+- **Listen**, as APRS's: a station's channel, FM-demodulated from the
+  receiver's samples, or the VFO's audio in USB.
+- **The list**, `web/fax-stations.json`: each station's name, country
+  and frequencies, from the United States' National Weather Service,
+  "Worldwide Marine Radiofacsimile Broadcast Schedules" (7 March 2025),
+  which says itself that it may be incomplete or wrong, each checked
+  against its own service's document where one is read. Most of its
+  frequencies are the signal's middle; a few are the dial's, 1.9 kHz
+  below: each entry says which, and the interface shows the middle, with
+  the dial beside it.
+- The band plans name no fax frequency: each is one station's.
+
+### The fax's charts
+
+- **Automatic**: the tones start, frame and end a chart. Without the end's
+  tone, it ends at the next start, or once no signal has come for a
+  while, or at the longest chart that an image may hold (8192 lines).
+- **Joined late**: the lines are kept from the first ones that look like
+  a chart, at the setting's speed or at 120 lines a minute, marked
+  incomplete.
+- **The slant**: the receiver's frequency correction applied to the
+  lines' clock first, as LoRa's (`Block.rate_scale`), then the hand's.
+- **By hand**: Shift and Straighten under the chart, kept with it, for
+  every client; the lines are kept as received, so that a correction may
+  be taken back.
+
+### The fax's limits
+
+- Fading and interference show as noise in the chart: a fax has no error
+  correction.
+- One station at a time.
+- The 60 and 240 lines a minute, and the index 288: written from the WMO's
+  manual, no station of the list uses them.
+
+### The fax's pull requests
+
+After NAVTEX's, the owner's mock-up approval before the tab's:
+
+1. The spike: the decoding blocks, `tests/fax_modulator.py`, and a measure
+   whose rules are settled with the owner first.
+2. The plugin's engine, its list, `--decode fax`.
+3. Its tab: the gallery, the chart being received, Shift and Straighten.
+
+### The fax's done when
+
+The owner, on roamer, chooses a station of the list, receives a chart
+whole without touching the VFO, saves it, then joins one late, shifts and
+straightens it, on the desktop and the iPhone.
+
+### Open for both
+
+- Whether they may reserve the receiver, as FT8's and AIS's do: asked
+  with each tab's mock-up.
+- Whether the fax's list gives the interface a suggestion, as the band
+  plan's entries do.
 
 ## Adding a plugin
 
