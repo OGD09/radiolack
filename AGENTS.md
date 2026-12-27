@@ -786,7 +786,8 @@ the history under the tag `v0.1.0`.
   (`Plugin.adjust`), the weather fax, its images shifted and straightened
   by any client for every one (`Results.adjust`), two numbers kept by the
   image's key and carried by its fields, its rows and files as received,
-  the file saved corrected in the thread that writes it; `mode_s`,
+  the file saved corrected in the thread that writes it, one at a time
+  on each radio; `mode_s`,
   ADS-B's decoding core from the
   plugins' spike: Mode S frames found by their preamble in the samples'
   magnitude, against the median of the latest magnitudes, placed to a

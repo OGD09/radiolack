@@ -9352,6 +9352,13 @@ Pull request 3, the tab ([The fax's tab](#the-faxs-tab)), in
   checks that both draw the same pixels. The engine corrects the file
   that it saves, in the thread that writes it. A chart saved, then
   corrected again, may be saved again, a file of its own.
+- **Its cost**, as a remote device may ask for it: a correction is two
+  bounded numbers. Saving the longest chart, 8192 lines of noise, takes
+  10 ms to correct and 4 MiB, line by line, then 1.7 s to compress; one
+  corrected chart is saved at a time on each radio, as the samples are
+  processed in the same worker threads. On a four-core laptop, USB
+  playing, 744 corrections and 147 saves of such charts asked for in
+  25 s cut no audio.
 - **Kept with the chart** in memory, as long as the chart is.
 - **The suggestion** takes its stations from the Station setting's
   choices, not from the band plan; of two stations on nearly the same
