@@ -117,7 +117,7 @@ class RunTest(unittest.IsolatedAsyncioTestCase):
         code, out, err = await self.run_tool("nothing", "--seconds", "5")
         self.assertEqual((code, out), (1, ""))
         self.assertEqual(err, "watch_plugin.py: this Radiolack offers no plugin 'nothing' "
-                              "(it offers: adsb, aprs, satellites, sstv, ism, ais, pagers, meteor, ft8, lora, navtex)\n")
+                              "(it offers: adsb, aprs, satellites, sstv, ism, ais, pagers, meteor, ft8, lora, navtex, fax)\n")
 
 
 class AprsTest(unittest.IsolatedAsyncioTestCase):
