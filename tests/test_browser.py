@@ -4098,6 +4098,14 @@ class BrowserTest(unittest.TestCase):
                     expect(one.locator(".images-adjust output")).to_have_text(["0", "0"])
                     expect(one.locator(".images-picture")).to_be_visible()
                 expect(tab.locator(".images-tools").get_by_role("button", name="Save")).to_be_visible()
+                # The mouse moves the chart at its own size.
+                tab.get_by_role("button", name="Full size").click()
+                box = frame.bounding_box()
+                first.mouse.move(box["x"] + 300, box["y"] + 20)
+                first.mouse.down()
+                first.mouse.move(box["x"] + 180, box["y"] + 20, steps=4)
+                first.mouse.up()
+                self.assertAlmostEqual(frame.evaluate("(frame) => frame.scrollLeft"), 120, delta=1)
                 first.get_by_role("button", name="Stop Weather fax").click()
                 expect(first.locator("#pane")).to_be_hidden()
 

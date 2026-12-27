@@ -931,6 +931,15 @@ export class ImagesView {
       if (done) actions.adjust(chart.key, this.#hand.by);
       this.#again();
     };
+    /** The slider let go: the engine is told of the chart that it moved, unless it was. */
+    const released = () => {
+      const hand = this.#hand;
+      if (!hand || hand.sentMs !== null) return false;
+      hand.sentMs = Date.now();
+      actions.adjust(hand.key, hand.by);
+      this.#again();
+      return true;
+    };
     const half = () => Math.floor((this.#chart?.width ?? 0) / 2);
     const set = {
       /** @param {number} value @param {boolean} done */
@@ -952,14 +961,9 @@ export class ImagesView {
       slider.step = '1';
       slider.setAttribute('aria-label', words);
       slider.addEventListener('input', () => set[name](Number(slider.value), false));
-      slider.addEventListener('pointerdown', () => { if (this.#hand?.sentMs === null) this.#hand = null; });
-      slider.addEventListener('change', () => {
-        const hand = this.#hand;
-        if (hand?.sentMs !== null) { set[name](Number(slider.value), true); return; }
-        hand.sentMs = Date.now();
-        actions.adjust(hand.key, hand.by);
-        this.#again();
-      });
+      slider.addEventListener('change', () => { if (!released()) set[name](Number(slider.value), true); });
+      // Brought back to where it was, a slider lets go without a change.
+      for (const end of ['pointerup', 'pointercancel', 'blur']) slider.addEventListener(end, () => setTimeout(released));
       /** @param {string} text @param {string} title @param {number} by */
       const step = (text, title, by) => {
         const b = button(text, {});
@@ -1098,8 +1102,10 @@ export class ImagesView {
     let from = null;
     const frame = this.#frame;
     frame.addEventListener('pointerdown', (event) => {
-      if (!this.#fullSize || event.pointerType !== 'mouse' || event.button !== 0
-        || event.offsetX > frame.scrollLeft + frame.clientWidth) return;
+      const { left, top } = frame.getBoundingClientRect();
+      if (!frame.classList.contains('full-size') || event.pointerType !== 'mouse' || event.button !== 0
+        // Its scroll bars.
+        || event.clientX - left >= frame.clientWidth || event.clientY - top >= frame.clientHeight) return;
       from = { id: event.pointerId, x: event.clientX, y: event.clientY, left: frame.scrollLeft, top: frame.scrollTop };
       frame.setPointerCapture(event.pointerId);
       event.preventDefault();
@@ -1108,6 +1114,10 @@ export class ImagesView {
       if (!from || event.pointerId !== from.id) return;
       frame.scrollLeft = from.left + from.x - event.clientX;
       frame.scrollTop = from.top + from.y - event.clientY;
+    });
+    // The browser would carry the image itself away.
+    frame.addEventListener('dragstart', (event) => {
+      if (frame.classList.contains('full-size')) event.preventDefault();
     });
     for (const end of ['pointerup', 'pointercancel']) frame.addEventListener(end, () => { from = null; });
   }
