@@ -2961,3 +2961,7 @@ Decided by the owner on 2026-12-08 (scoping.md):
 - New work, a plugin or a design, is discussed with the owner one
   question at a time before any code (docs/design/plugins.md, Adding a
   plugin).
+- Each new plugin has a session of its own, which the orchestrator starts
+  and follows (the owner, 2026-12-27, as for Pagers, Meteor-M, FT8 and
+  LoRa): at the latest from its spike, that session writes its code, the
+  orchestrator none of it.

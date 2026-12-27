@@ -8825,6 +8825,13 @@ From ITU-R M.540-2, M.476-5 and M.625-4, and the IMO's NAVTEX Manual,
 - **Tuning errors**: the search for the two tones covers the transmitter's
   10 Hz and a receiver without a correction, tens of hertz on shortwave.
 
+- **It may reserve the receiver** (the owner, 2026-12-27), as AIS's and
+  FT8's do: a station sends for ten minutes every four hours, so that it
+  listens for hours, which a stray tuning would cut. The receiver is then
+  tuned where 518 and 490 kHz lie within its span, its centre clear of
+  both, or, with neither ticked, the frequency that is; 4209.5 kHz lies too
+  far from them to be held too.
+
 ### NAVTEX's messages
 
 - **A message is an entity**, its key the channel, the station's letter,
@@ -8863,9 +8870,33 @@ From ITU-R M.540-2, M.476-5 and M.625-4, and the IMO's NAVTEX Manual,
 
 ### NAVTEX's tab
 
-Its layout is chosen on a mock-up, before any code of the interface:
-Messages | Journal, the table by type, a message's card with its whole
-text, and the map of the stations heard, which shows once one is placed.
+Chosen by the owner on a mock-up kept outside the repository, approved as
+it was on 2026-12-27, before any code of the interface:
+
+- **The line under the head** says which frequencies it decodes and which
+  lie outside the span: "518 and 490 kHz decoded · 4209.5 kHz outside the
+  span".
+- **The map** of the stations heard comes above the results once one is
+  placed, a mast each, with its name; Messages | Journal under it. A
+  station chosen there highlights its messages.
+- **Messages**: one table, a heading's row before each type, search and
+  rescue, navigational warnings, weather warnings, forecasts, then the
+  others, the latest first in each. Its columns are Station, Identity
+  ("SA45"), kHz, Copy ("Whole", "4 lost", "23 lost, cut short"), Seen, in
+  hours beyond 90 minutes, and Message, the start of the text on one line.
+- **A message's card**, on a press on its row: its type, number and
+  frequency, its station's letter, said to be probable, how many times it
+  was received and when last, its best copy, then its whole text as
+  sent, line for line, in the fixed-width font, each lost character an
+  amber `*`. Under it, the station's name, which the user may change.
+- **Journal**: a line per reception, with its time, frequency, identity,
+  station, type and what was lost. A message whose identity did not come
+  whole shows here alone, with its text.
+- **On one view**, a phone's: Map | Messages | Journal, the table keeping
+  Station, Seen and Message; the card is a sheet.
+- **Its settings**: a box per frequency, all ticked, Another frequency,
+  off while empty, the note that it does not replace a ship's approved
+  receiver, and the JSON output, off.
 
 ### NAVTEX's journal and output
 
@@ -9097,10 +9128,10 @@ The owner, on roamer, chooses a station of the list, receives a chart
 whole without touching the VFO, saves it, then joins one late, shifts and
 straightens it, on the desktop and the iPhone.
 
-### Open for both
+### Open for the fax
 
-- Whether they may reserve the receiver, as FT8's and AIS's do: asked
-  with each tab's mock-up.
+- Whether the fax may reserve the receiver, as FT8's and AIS's do: asked
+  with its tab's mock-up. NAVTEX may ([NAVTEX's channels](#navtexs-channels)).
 - Whether the fax's list gives the interface a suggestion, as the band
   plan's entries do.
 
