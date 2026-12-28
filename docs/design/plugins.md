@@ -9723,7 +9723,9 @@ Then one pull request per step, as APRS's were
    Radiolack running on the fake rtl_tcp. A new plugin also joins the
    states and the maps that `tests/test_engine.py`,
    `tests/test_server.py` and `tests/test_remote_server.py` list one by
-   one: run the three before pushing.
+   one, the outputs' ports of `tests/test_plugin_outputs.py` and the
+   journals' files of `tests/test_recordings.py`: run the five before
+   pushing.
 
 The safety rules of AGENTS.md hold throughout: no real receiver, no
 rtl_tcp and no SoapySDR search unless the owner asks in the

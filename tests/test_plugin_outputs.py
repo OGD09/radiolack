@@ -470,7 +470,7 @@ class ShippedOutputsTest(unittest.TestCase):
     def test_the_shipped_plugins_default_ports_are_each_their_own(self):
         declared = [(plugin.id, output.name, output.port)
                     for plugin in core.load_plugins(PLUGINS_SHIPPED).values() for output in plugin.outputs]
-        self.assertEqual(sorted(declared), [("adsb", "avr", 30002), ("adsb", "beast", 30005),
+        self.assertEqual(sorted(declared), [("acars", "json", 8441), ("adsb", "avr", 30002), ("adsb", "beast", 30005),
                                             ("adsb", "sbs", 30003), ("ais", "json", 8435), ("ais", "nmea", 10110),
                                             ("aprs", "kiss", 8001), ("ft8", "json", 8438), ("ft8", "wsjtx", 2237),
                                             ("ism", "json", 8434), ("lora", "json", 8439), ("lora", "kiss", 8002),
