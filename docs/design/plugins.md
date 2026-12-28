@@ -18,10 +18,11 @@ WSPR, its ninth, on 2026-12-20
 ([FT8 and WSPR, the ninth plugin](#ft8-and-wspr-the-ninth-plugin)); LoRa,
 its tenth, on 2026-12-23
 ([LoRa, the tenth plugin](#lora-the-tenth-plugin)); NAVTEX and the
-weather fax, its eleventh and twelfth, on 2026-12-27, NAVTEX being
-built, the fax not yet
+weather fax, its eleventh and twelfth, on 2026-12-27
 ([NAVTEX, the eleventh plugin](#navtex-the-eleventh-plugin),
-[Weather fax, the twelfth plugin](#weather-fax-the-twelfth-plugin)).
+[Weather fax, the twelfth plugin](#weather-fax-the-twelfth-plugin)); ACARS,
+its thirteenth, on 2026-12-28, not built yet
+([ACARS, the thirteenth plugin](#acars-the-thirteenth-plugin)).
 [`scoping.md`](scoping.md) holds its summary among the milestones, and
 its decisions. ADS-B is built, as the "Where … stands" sections say.
 
@@ -1014,9 +1015,10 @@ The VFO's voice transmission follows SSTV, on the owner's word
 satellites' voice uplinks wait for it
 ([`outputs-and-transmit.md`](outputs-and-transmit.md)).
 
-Candidates after them, each decided when its turn comes: weather fax
-and NAVTEX on shortwave, FT8 and WSPR, ACARS, and digital voice in the
-clear, whose vocoders' patents are checked first.
+Candidates after them, each decided when its turn comes: digital voice in
+the clear, whose vocoders' patents are checked first. Weather fax and
+NAVTEX on shortwave, FT8 and WSPR, and ACARS were among them, and have
+been chosen since:
 
 9. **FT8 and WSPR**, the first of them, chosen by the owner on
    2026-12-20: its own channels on every FT8 and WSPR frequency of the
@@ -1035,6 +1037,10 @@ clear, whose vocoders' patents are checked first.
     charts, received only
     ([NAVTEX, the eleventh plugin](#navtex-the-eleventh-plugin),
     [Weather fax, the twelfth plugin](#weather-fax-the-twelfth-plugin)).
+13. **ACARS**, chosen by the owner and designed on 2026-12-28: the
+    messages between aircraft and their airlines, classic then VDL Mode 2,
+    of the private family, received only
+    ([ACARS, the thirteenth plugin](#acars-the-thirteenth-plugin)).
 
 Added on the owner's word on 2026-12-14 too, each to be designed apart
 before any code:
@@ -9098,8 +9104,8 @@ Designed with the owner on 2026-12-27, right after NAVTEX: the weather
 charts that some twenty stations send by fax on shortwave, received only.
 Its spike's rules passed the same day
 ([The fax's spike's result](#the-faxs-spikes-result-2026-12-27)), and its
-engine is built ([Where the fax stands](#where-the-fax-stands-2026-12-27)),
-its tab not yet.
+engine and its tab are built
+([Where the fax stands](#where-the-fax-stands-2026-12-27)).
 
 ### The fax's decisions (2026-12-27)
 
@@ -9368,6 +9374,198 @@ Pull request 3, the tab ([The fax's tab](#the-faxs-tab)), in
 - Tested on the test modulator's charts and the fake rtl_tcp's `fax`
   device alone: no real station has been received with it yet.
 
+## ACARS, the thirteenth plugin
+
+Designed with the owner on 2026-12-28, one question at a time, after the
+weather fax: the messages that aircraft and their airlines exchange by
+radio, received only, the second plugin of private correspondence
+([Private correspondence](#private-correspondence)). Nothing is built yet.
+The order is NAVTEX's: a spike, the engine, a mock-up of the tab, then its
+code.
+
+### ACARS's decisions (2026-12-28)
+
+Taken with the owner, in this order:
+
+- **One plugin, classic ACARS then VDL Mode 2**, id `acars`, in the same
+  table, as FLEX came to Pagers: both carry the same messages, and the
+  user need not know which one a channel uses. Set aside: classic ACARS
+  alone; both from the first version.
+- **Two views, Messages then Aircraft**: a line per message, its time,
+  aircraft, flight, type in words and text; a row per registration, its
+  flight, latest message and count, a press opening its card. Set aside:
+  the aircraft alone; the messages alone.
+- **The text as received, the public formats read further**: the text
+  always shows as it came, its type in words. The out, off, on and in
+  times are read, then, in a step of their own, the controllers' messages
+  (CPDLC) and the position reports (ADS-C), ported from libacars. A map
+  shows only once a position came, as the ISM sensors'. Set aside: the
+  text alone, without a map; the airlines' own formats read by deduction,
+  which could show wrong positions.
+- **Every known channel within the span at once, and a free one**: the
+  VFO stays free, and the receiver may be reserved, as NAVTEX's. A
+  frequency enters the band plans only from an official document; the
+  free channel serves for the others. Set aside: the VFO's channel alone;
+  no free channel.
+- **In one lot**: the private family's rules, as Pagers'; only messages
+  whose check passes, the correction set by the spike; the blocks of one
+  message joined; a retransmission counted, not shown again; an aircraft
+  kept an hour after its latest message, 1,000 messages kept; a name given
+  by the user to an aircraft; a setting, Only these aircraft, empty at
+  first, the others dropped as they are decoded; a saved journal in text
+  and a JSON output on 127.0.0.1, port 8441, both off at first; no link
+  with ADS-B's aircraft at first, as ADS-B gives the ICAO address and
+  ACARS the registration, and no shipped list ties the two; no
+  transmission, not even greyed, as no amateur licence allows it.
+
+### What ACARS is
+
+ARINC Specification 618, which defines the messages, is sold. The copies
+found on third parties' servers were not used. What follows comes from
+public documents and, where none gives it, from open decoders' sources,
+read as facts:
+
+- **The signal** (WAVECOM's public help on ACARS): 2400 bits a second as
+  audio, minimum-shift keying between 1200 and 2400 Hz, on an ordinary
+  AM carrier of the aeronautical band. A bit equal to the one before is
+  a whole period of 2400 Hz, a bit that changes half a period of
+  1200 Hz, which `acarsdec`'s demodulator confirms.
+- **A block** (the same help): 16 characters of ones, `+*`, two `SYN`,
+  `SOH`; then a mode, the aircraft's registration on 7 characters, an
+  acknowledgement, a label of 2 characters, a block identifier, `STX`, a
+  text of 220 characters at most, `ETX`, or `ETB` when another block
+  follows; then a check of 16 bits and `DEL`. A character is 7 bits, the
+  lowest first, then an odd parity bit.
+- **The check** (`libacars`, MIT): the CCITT polynomial, 0x1021, the
+  lowest bit first, from zero, over the characters with their parity from
+  the mode to `ETX` or `ETB`.
+- **The direction** (the same help): a digit as the block identifier is
+  an aircraft's message, a letter the ground's. An aircraft's text begins
+  with a message number, three characters and a letter that counts the
+  blocks, then the flight on 6 characters.
+- **VDL Mode 2** (ICAO Annex 10, Volume III, Part I, chapter 6): 31,500
+  bits a second, D8PSK, on channels of 25 kHz, 136.975 MHz being the
+  common signalling channel of the whole world. It carries the same
+  blocks. Its layers are read again for its own spike.
+
+### ACARS's channels
+
+Read on 2026-12-28, for the plugin's pull request, which adds them to the
+band plans ([`band-plan.md`](band-plan.md)) with `decoder: "acars"`:
+
+| Region | Classic ACARS | Document |
+| --- | --- | --- |
+| Europe, France | 131.525, 131.725, 131.825 MHz | ICAO EUR Doc 011, edition 2025, Part II, table of 2.1: "reserved for ACARS data link"; Regulation (EU) 1079/2012, article 2 |
+| Americas | 131.450, 131.550, 131.725, 131.825 MHz | 47 CFR 87.173 and 87.287: the frequencies of the aircraft data link test stations |
+| Asia-Pacific | 128.800, 131.450, 131.550, 131.725, 131.850 MHz | ICAO's Asia-Pacific office, Seminar on Frequency Use, SP/05, September 2024 |
+
+- **What these documents do not say**: the FCC names the frequencies on
+  which data links are tested, not every one in service. The Asia-Pacific
+  paper lists its frequencies as registered for a data link, and says that
+  those under 136 MHz may in fact carry ACARS; 128.800 MHz is China's
+  alone. Secondary sources give more channels in the United States,
+  129.125, 130.025, 130.450 and 131.125 MHz among them: the free channel
+  serves for those.
+- **VDL Mode 2**: 136.700 to 136.975 MHz every 25 kHz in Europe (EUR Doc
+  011, 2.2), 136.675 MHz until the end of 2027; 136.850 and 136.900 to
+  136.975 MHz in 47 CFR 87.287; 136.900 to 136.975 MHz in Asia-Pacific.
+- **What a receiver reaches**: the two groups lie some 5 MHz apart, so
+  that an RTL-SDR hears one at a time. The classic channels of a region
+  fit within 1.024 MS/s, but for 128.800 MHz.
+- **The core's `channels` input**, as FT8's and NAVTEX's: a box per
+  channel, all ticked, and the free one; the tab says which are decoded
+  and which lie outside the span. It waits while none lies within it.
+- **Never suggested**, as every plugin of the private family, whatever
+  the band plan says.
+
+### ACARS's messages
+
+- **A message** has its time, direction, aircraft, flight, type in words,
+  frequency, level and text. A label that no public source explains shows
+  as it is, "Label 5Z", never guessed.
+- **The types' names** come from public documents, Eurocontrol's Datalink
+  Performance and Capacity Analysis, 2024 report, first: the general
+  response, the link test, the airport information, the weather requests,
+  the messages of the aircraft's own systems with the system that sends
+  them.
+- **A retransmission** is the same block, from the same aircraft or to it,
+  within the minutes that a sender goes on trying: it is counted.
+- **Several blocks** are joined by the message's number and letter from an
+  aircraft, and by the block identifiers that follow each other from the
+  ground, each block's check having passed. What to show of a message one
+  block of which never came is settled with the owner before the engine.
+- **An aircraft** is an entity keyed by its registration. The ground's
+  messages name the aircraft that they are for, so that they join its row.
+  The ground stations' own broadcasts name none: they stay among the
+  messages.
+- **Lost samples** ([Lost samples](#lost-samples-2026-12-24)): a loss
+  ends the block under way, which could not pass its check.
+
+### ACARS's privacy
+
+The private family's defaults: started from Decode or `--decode` alone;
+the line on the law in Decode and in the settings; in memory unless saved;
+nothing received in the log or a problem report, neither a registration
+nor a name given; nothing decrypted, an encrypted text showing as the
+characters received. Only these aircraft keeps the others out of every
+view, file and output.
+
+### ACARS's limits
+
+- A receiver on the ground hears the aircraft, and the ground stations
+  only when one is near: conversations often show one side.
+- The airlines' own formats stay text.
+- ACARS by satellite and on shortwave (HFDL) are not in it.
+- No database of aircraft, no lookup online, no feeding of a community
+  site.
+- Nothing is transmitted nor shown greyed.
+
+### ACARS's tests
+
+- **A modulator written for the tests** (`tests/acars_modulator.py`),
+  importing NumPy alone, apart from the decoder: fictitious registrations
+  and flights, made-up texts, the check computed bit after bit, the
+  tones, AM at several depths, a carrier offset, a clock a little off and
+  white noise.
+- **End to end**: a device of the fake rtl_tcp program, `acars`; the
+  journal and the output read back; nothing received in the log.
+
+### ACARS's spike
+
+On the test modulator's signal, needing no receiver
+(`tools/measure_plugins.py --plugin acars`). Its rules are settled with the
+owner before the measure, on four questions: the processor time of a
+region's channels at once from 2.4 MS/s; the messages found at each C/N;
+how many bits of a block may be corrected; and nothing returned that was
+not sent, over the whole measure and an hour of noise alone.
+
+### ACARS's pull requests
+
+1. This design, with its decisions in [`scoping.md`](scoping.md).
+2. The spike: the decoding blocks, `tests/acars_modulator.py`, the measure
+   against its rules.
+3. The plugin's engine: the channels, the reservation, the band plans,
+   `--decode acars`, the saved journal and the JSON output, the fake
+   rtl_tcp's device and `tools/watch_plugin.py`.
+4. Its tab, on a mock-up that the owner approves first.
+5. The out, off, on and in times.
+6. The controllers' messages and the position reports, ported from
+   libacars, with the map.
+7. VDL Mode 2's spike, its rules settled with the owner first; dumpvdl2,
+   GPL-3.0-or-later, may be ported from.
+8. VDL Mode 2 in the plugin, its channels and its reservation.
+
+`acarsdec` is under GPL-2.0-only as a whole: nothing of it is ported, and
+the classic decoder is written for Radiolack.
+
+### ACARS's done when
+
+The owner, on roamer, starts ACARS from Decode on their region's channels,
+reads the messages of the aircraft within reach, whole and with their
+types in words, sees each aircraft's row and gives one a name, on the
+desktop and the iPhone, and saves a journal; then does the same on VDL
+Mode 2's channels. Or a spike's report closes a step and says why.
+
 ## Adding a plugin
 
 What ADS-B's and APRS's pull requests took, as a checklist for the next
@@ -9502,7 +9700,8 @@ gets its own "done when", written when its turn comes: APRS's is in
 pagers' in [theirs](#pagers-done-when), Meteor-M's in
 [its own](#meteor-ms-done-when), FT8 and WSPR's in
 [its own](#ft8-and-wsprs-done-when), LoRa's in
-[its own](#loras-done-when).
+[its own](#loras-done-when), ACARS's in
+[its own](#acarss-done-when).
 
 ## Limits
 
