@@ -21,7 +21,7 @@ its tenth, on 2026-12-23
 weather fax, its eleventh and twelfth, on 2026-12-27
 ([NAVTEX, the eleventh plugin](#navtex-the-eleventh-plugin),
 [Weather fax, the twelfth plugin](#weather-fax-the-twelfth-plugin)); ACARS,
-its thirteenth, on 2026-12-28, not built yet
+its thirteenth, on 2026-12-28
 ([ACARS, the thirteenth plugin](#acars-the-thirteenth-plugin)).
 [`scoping.md`](scoping.md) holds its summary among the milestones, and
 its decisions. ADS-B is built, as the "Where … stands" sections say.
@@ -9379,9 +9379,9 @@ Pull request 3, the tab ([The fax's tab](#the-faxs-tab)), in
 Designed with the owner on 2026-12-28, one question at a time, after the
 weather fax: the messages that aircraft and their airlines exchange by
 radio, received only, the second plugin of private correspondence
-([Private correspondence](#private-correspondence)). Its decoding blocks
-alone are built. The order is NAVTEX's: a spike, the engine, a mock-up of
-the tab, then its code.
+([Private correspondence](#private-correspondence)). Its engine is built
+([Where ACARS stands](#where-acars-stands-2026-12-28)). The order is
+NAVTEX's: a spike, the engine, a mock-up of the tab, then its code.
 
 ### ACARS's decisions (2026-12-28)
 
@@ -9492,8 +9492,8 @@ band plans ([`band-plan.md`](band-plan.md)) with `decoder: "acars"`:
   within the minutes that a sender goes on trying: it is counted.
 - **Several blocks** are joined by the message's number and letter from an
   aircraft, and by the block identifiers that follow each other from the
-  ground, each block's check having passed. What to show of a message one
-  block of which never came is settled with the owner before the engine.
+  ground, each block's check having passed. A message that lacks a block
+  shows once it was waited for, marked incomplete.
 - **An aircraft** is an entity keyed by its registration. The ground's
   messages name the aircraft that they are for, so that they join its row.
   The ground stations' own broadcasts name none: they stay among the
@@ -9593,6 +9593,43 @@ one wrong bit put right at most:
 **What it does not tell**: one correction is not proven never to be
 wrong, only not seen to be on those trials. Fading, reflections, two
 aircraft at once and a receiver's own faults are not in the measure.
+
+### Where ACARS stands (2026-12-28)
+
+Everything below was tested on synthetic signals of fictitious aircraft:
+no real one has been received with it yet.
+
+- **Pull requests 1 and 2**: the design, and the spike, whose result is
+  above.
+- **Pull request 3, the plugin's engine**: `acars`, on the spike's
+  blocks.
+  - **Its channels**: a box for each of the seven that the band plans
+    name, those of the plan in use alone being decoded, which its
+    settings say, and the free one.
+  - **Reserved**, the receiver is tuned 50 kHz above the highest channel
+    held, at 1.024 MS/s first: 131.875 MHz for Europe's three,
+    131.900 MHz for Asia-Pacific's four around 131 MHz. 128.800 MHz is
+    then left out, as it needs a rate that a small receiver may not take.
+  - **A message's blocks**: an aircraft's are placed by the letter of
+    their number, in whatever order they come, so that a block that never
+    came is known. The ground's follow each other by their identifiers, A
+    to W in a ring; nothing tells that the first of them was missed.
+  - **A message that lacks a block** shows after 660 s from an aircraft,
+    90 s from the ground, libacars's own waits, marked incomplete, with
+    `[part missing]` where a block never came.
+  - **A retransmission** is the same block again within 660 s, or 90 s
+    for one without a text, whose identifier soon comes round again. It
+    is counted on its aircraft's entity: a message already shown does
+    not change.
+  - **The types in words** are those that Eurocontrol's report, WAVECOM's
+    help and libacars's sources name, sixteen labels, with three systems
+    of the aircraft's own.
+  - **Only these aircraft** ignores hyphens, which some aircraft leave
+    out, and drops the ground stations' own broadcasts too, as they name
+    no aircraft.
+  - **The saved journal** has a line per message, and the JSON output,
+    on port 8441, an object, its text as received; neither holds the
+    names given.
 
 ### ACARS's pull requests
 

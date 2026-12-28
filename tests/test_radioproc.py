@@ -1153,6 +1153,33 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         radio.configure_plugin({"id": "navtex", "run": False}, subscription)
         await message_where(subscription, state("source", lambda message: message["centre_hz"] == 145_000_000))
 
+    async def test_acars_decodes_the_fake_aircraft_reserving_the_receiver(self):
+        # ACARS (plugins.md, Where ACARS stands), from Start…'s second choice: the region's channels held together, a
+        # message joined from its two blocks, a retransmission counted, then the receiver brought back.
+        self.engine.close()
+        self.engine = self.started(plugins=PLUGINS)
+        radio, subscription = await self.shown({"kind": "rtl_sdr", "device": "acars"})
+        radio.configure({"centre_hz": 145_000_000})
+        await message_where(subscription, state("source", lambda message: message["centre_hz"] == 145_000_000))
+        radio.configure_plugin({"id": "acars", "reserve": True}, subscription)
+        await message_where(subscription, state("source", lambda message: (
+            message["centre_hz"], message["sample_rate_hz"]) == (131_875_000, 1_024_000)))
+        radio.configure_plugin({"results": ["acars"]}, subscription)
+        texts: set[str] = set()
+        seen: dict[str, dict] = {}
+
+        def heard(message: object) -> bool:
+            if isinstance(message, dict) and message.get("type") == "plugin_results" and message["id"] == "acars":
+                seen.update({entity["key"]: entity["fields"] for entity in message["entities"]})
+                texts.update(each["fields"]["text"] for each in message["messages"])
+            return len(texts) >= 5 and seen.get("QQ-TST", {}).get("retransmissions", 0) > 0
+        await message_where(subscription, heard, timeout=60)
+        self.assertEqual(texts, {"", "TEST WEATHER REQUEST", "#DFBTEST REPORT PART ONE\nTEST REPORT PART TWO",
+                                 "TEST WIND 270/45\nGATE 12", "TEST STATION"})
+        self.assertEqual(set(seen), {"QQ-TST", "QQ-ABC"})
+        radio.configure_plugin({"id": "acars", "run": False}, subscription)
+        await message_where(subscription, state("source", lambda message: message["centre_hz"] == 145_000_000))
+
     async def test_the_weather_fax_draws_the_fake_station_s_chart_reserving_the_receiver(self):
         # The weather fax (plugins.md, Where the fax stands), as --decode fax starts it: refused without a station,
         # then the receiver held clear of the one chosen, the chart shown as it comes, kept, saved, and the receiver

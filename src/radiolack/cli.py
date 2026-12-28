@@ -141,9 +141,10 @@ def build_parser() -> argparse.ArgumentParser:
              "WSPR's band hopping, for which it reserves the receiver and moves it, lora, LoRa, the formats ticked "
              "in its settings on the band plan's frequencies, and the free channel typed there, "
              "without tuning the receiver, navtex, NAVTEX's messages to ships, on 518, 490 and 4209.5 kHz and the "
-             "frequency typed in its settings, those within the span, without tuning the receiver, or fax, the weather "
+             "frequency typed in its settings, those within the span, without tuning the receiver, fax, the weather "
              "fax's charts, reserving the receiver centred 94 kHz above the station chosen in its settings, or the "
-             "frequency typed there; repeat it "
+             "frequency typed there, or acars, ACARS's messages of aircraft, on the band plan's channels and the "
+             "frequency typed in its settings, those within the span, without tuning the receiver; repeat it "
              "for several; when one cannot start, "
              "say why and run on without it",
     )
@@ -159,8 +160,9 @@ def build_parser() -> argparse.ArgumentParser:
              "pagers:json, as JSON lines, on 8436, ft8:json, FT8's, FT4's and WSPR's messages as JSON "
              "lines, on 8438, ft8:wsjtx, those messages as WSJT-X's network messages, sent to "
              "port 2237 where GridTracker or JTAlert listens, lora:kiss, LoRa APRS's frames as a KISS "
-             "TNC, on 8002, lora:json, every LoRa frame as JSON lines, on 8439, or navtex:json, NAVTEX's "
-             "messages as JSON lines, on 8440; served on 127.0.0.1 alone, while the plugin runs, "
+             "TNC, on 8002, lora:json, every LoRa frame as JSON lines, on 8439, navtex:json, NAVTEX's "
+             "messages as JSON lines, on 8440, or acars:json, ACARS's messages as JSON lines, on 8441; "
+             "served on 127.0.0.1 alone, while the plugin runs, "
              "to feeders and other programs, without starting it; repeat it for several; "
              "when one is not valid or cannot be turned on, say why and run on without it",
     )

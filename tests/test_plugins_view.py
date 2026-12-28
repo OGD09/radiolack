@@ -1375,9 +1375,9 @@ class PluginsViewTest(unittest.TestCase):
         self.assertLess(hello.index("pagers"), hello.index("meteor"))      # the case that the order mends
         families = [family for _, family in ordered]
         self.assertEqual(families, sorted(families))                      # 'open' before 'private'
-        self.assertEqual([one for one, family in ordered if family == "private"], ["pagers"])
+        self.assertEqual([one for one, family in ordered if family == "private"], ["pagers", "acars"])
         self.assertEqual([one for one, family in ordered if family == "open"],
-                         [one for one in hello if one != "pagers"])
+                         [one for one in hello if one not in ("pagers", "acars")])
 
     def test_the_tabs_keep_their_place(self):
         # As a browser's: a tab keeps its place whichever receiver is shown, a stopped one goes, a started one

@@ -1,0 +1,480 @@
+"""ACARS, the thirteenth plugin (docs/design/plugins.md, ACARS): the messages
+that aircraft and their airlines exchange by radio, classic ACARS's, on the
+channels that the band plan names and on one more frequency that the user
+types. Received only.
+
+Each channel within the span comes at 12 kS/s (the core's ``channels``),
+read by an ``acars_link.Receiver`` of its own (``_Listening``), which goes on
+when a setting changes; a loss ends the block under way. The receiver may be
+reserved for it (``_reservation``), a region's channels held together.
+
+A block names its aircraft, and its direction by its identifier, a digit from
+the aircraft, a letter from the ground; without an aircraft, it is a ground
+station's own broadcast. The same block again within ``REPEATED_S`` is a
+retransmission, counted and not shown. The blocks of a message are joined
+(``_join``): an aircraft's by the message's number and the letter that counts
+its blocks, so that a block that never came is known, the ground's by their
+identifiers, which must follow each other, as nothing else ties them. A
+message that lacks a block shows ``JOINED_S`` after its latest one, marked
+incomplete, ``MISSING`` in the place of what never came: nothing tells that
+the first blocks of the ground's message were missed.
+
+The time-outs, the sublabels and the characters that begin an aircraft's
+text are facts read in libacars's acars.c (MIT, nothing of it copied); the
+labels' names come from public documents alone (``KINDS``), any other shows
+as it is, "Label 5Z".
+
+The second plugin of private correspondence (docs/design/plugins.md, Private
+correspondence, ACARS's privacy): never suggested nor started by itself, its
+results in memory and to Radiolack's own clients alone, never in the log or
+a problem report, the line on the law under its settings' heading. Only these
+aircraft (``registrations``) drops the others where they are decoded.
+
+An aircraft is an entity by its registration, kept an hour after its latest
+message, named by the user. Its saved journal has a line per message
+(``journal_line``), its local output, JSON, an object per message
+(``json_line``) on port 8441 (``JSON_PORT``), both without the names given.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections import OrderedDict
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timezone
+from functools import lru_cache
+from typing import Any
+
+from . import acars_link
+from .core import (ENTITIES_MAX, NAME_KEY_FIELD, Block, ChannelInput, LocalOutput, Output, Plugin, Reservation,
+                   Setting, Value, mhz_text)
+from .pagers import LAW, PRIVATE, shown
+
+ID = "acars"
+NAME = "ACARS"
+RATE_HZ = acars_link.CHANNEL_RATE_HZ
+RATE_TOLERANCE = 1e-6           # the channel's rate, as the core computes it, this close to 12 kS/s
+HOLE_S = 0.5 / RATE_HZ          # a recording's block this late or early does not follow the latest
+
+JSON_PORT = 8441                # the JSON output's, beside NAVTEX's 8440
+AIRCRAFT_S = 3600.0             # an aircraft leaves after an hour without a message
+JOINED_S = {"aircraft": 660.0, "ground": 90.0}  # a message's next block waited for, by who sends it
+REPEATED_S = 660.0              # the same block again within this long is a retransmission,
+ANSWERED_S = 90.0               # or within this long without a text, as its identifier soon comes round again
+BLOCKS_KEPT = 5_000             # blocks remembered, and messages waiting, at most
+GROUND_IDS = "ABCDEFGHIJKLMNOPQRSTUVW"          # the identifiers that follow each other from the ground, in a ring
+MISSING = "[part missing]"
+
+AIRCRAFT, GROUND = "aircraft", "ground"
+
+# The labels that a public document names: Eurocontrol, Datalink Performance and Capacity Analysis, 2024 report,
+# 2.5.5.4; WAVECOM's help on ACARS for the ground stations' own; libacars's sources for the last five.
+KINDS = {
+    "_\x7f": "General response", "Q0": "Link test", "A9": "Airport information", "B9": "Airport information request",
+    "C1": "Cabin printer", "RA": "Command response", "5U": "Weather request", "42": "User defined",
+    "H1": "Aircraft systems", "SQ": "Ground station", ":;": "Frequency change",
+    "SA": "Media advisory", "AA": "Controllers' message", "BA": "Controllers' message",
+    "A6": "Position report request", "B6": "Position report",
+}
+# H1's sublabels, the system that sends or receives, from the same report.
+SYSTEMS = {"DF": "flight data unit", "CF": "central fault display", "M1": "flight management computer"}
+
+CHANNELS = "Channels"
+BOXES = tuple((hz, Setting(f"f{hz // 1000}", f"{mhz_text(hz)} MHz", "bool", True, group=CHANNELS))
+              for hz in (128_800_000, 131_450_000, 131_525_000, 131_550_000, 131_725_000, 131_825_000, 131_850_000))
+FREE = Setting("free_hz", "Another frequency", "number", 0, low=0, high=137_000_000, integer=True, group=CHANNELS,
+               hint="Off")
+IN_USE = "Of these, those of the band plan in use are decoded."
+NO_CHANNELS = "no channel to decode: tick one of the band plan's, or type another frequency, in its settings"
+
+# A receiver reserved for it: at one of AIS's rates, the first that it takes, centred above the channels held, so
+# that their images and the DC lie clear of them. From 50 kHz above, 1.024 MS/s holds 131.450 to 131.850 MHz.
+RESERVED_RATES_HZ = (1_024_000.0, 1_200_000.0, 1_400_000.0, 1_800_000.0, 2_000_000.0, 2_048_000.0, 2_400_000.0,
+                     2_500_000.0, 3_000_000.0, 6_000_000.0)
+RESERVED_OFFSET_HZ = 50_000.0
+RESERVED_SHARE = 0.9            # of half the span, where the channels held lie: within the receiver's own filter
+
+_REGISTRATION = re.compile(r"[A-Z0-9-]{1,7}")
+
+
+# ------------------------------------------------------------ The channels
+
+def _channels(settings: Mapping[str, Value], planned: Sequence[tuple[int, str]]) -> tuple[ChannelInput, ...]:
+    """Its channels: the band plan's that name it whose box is ticked, then
+    the frequency typed."""
+    named = {frequency_hz for frequency_hz, _ in planned}
+    frequencies = [frequency_hz for frequency_hz, setting in BOXES
+                   if frequency_hz in named and settings.get(setting.key, setting.default)]
+    free_hz = int(settings.get(FREE.key, FREE.default))
+    if free_hz > 0 and free_hz not in frequencies:
+        frequencies.append(free_hz)
+    return tuple(ChannelInput(float(each), acars_link.CHANNEL_WIDTH_HZ, RATE_HZ, label=f"{mhz_text(each)} MHz")
+                 for each in frequencies)
+
+
+def _reservation(settings: Mapping[str, Value], planned: Sequence[tuple[int, str]]) -> Reservation:
+    """Where a receiver reserved for it tunes: above the most of its
+    channels that the lowest of its rates holds together, the lowest ones
+    among as many. Raises ValueError, saying why, while its settings give
+    it none."""
+    frequencies = sorted(each.frequency_hz for each in _channels(settings, planned))
+    if not frequencies:
+        raise ValueError(f"{NAME} cannot reserve the receiver: {NO_CHANNELS}")
+    reach_hz = RESERVED_SHARE * RESERVED_RATES_HZ[0] / 2 - RESERVED_OFFSET_HZ - acars_link.CHANNEL_WIDTH_HZ / 2
+    held = max(([each for each in frequencies if first <= each <= first + reach_hz] for first in frequencies), key=len)
+    centre_hz = held[-1] + RESERVED_OFFSET_HZ
+    texts = [mhz_text(each) for each in held]
+    label = f"{' and '.join((', '.join(texts[:-1]), texts[-1])) if len(texts) > 1 else texts[0]} MHz"
+    return Reservation(centre_hz, RESERVED_RATES_HZ, 2 * (centre_hz - held[0] + acars_link.CHANNEL_WIDTH_HZ / 2),
+                       label=label, channels_hz=tuple(held))
+
+
+# ------------------------------------------------------- Only these aircraft
+
+def _plain(registration: str) -> str:
+    """A registration as it is compared: some aircraft leave its hyphen
+    out."""
+    return registration.replace("-", "").upper()
+
+
+@lru_cache(maxsize=8)       # read for each result shown as new settings come (still_shown)
+def registrations(text: str) -> frozenset[str]:
+    """The aircraft that Only these aircraft keeps, none for every one.
+    Raises ValueError, saying why, for a text that lists anything else."""
+    return frozenset(_plain(each) for each in registrations_text(text).split(", ") if each)
+
+
+def registrations_text(text: str) -> str:
+    """Only these aircraft as the setting keeps it: its registrations in
+    capitals, a comma and a space between them. Raises ValueError, saying
+    why, as ``registrations`` does."""
+    listed = [each.strip().lstrip(".").upper() for each in text.split(",")]
+    for each in filter(None, listed):
+        if not _REGISTRATION.fullmatch(each) or not _plain(each):
+            raise ValueError(f"Only these aircraft: {each[:24]!r} is not a registration: 7 letters, digits and "
+                             "hyphens at most")
+    return ", ".join(dict.fromkeys(filter(None, listed)))
+
+
+def kept(registration: str, only: frozenset[str]) -> bool:
+    """Whether Only these aircraft keeps a message of ``registration``, a
+    ground station's own broadcast naming none."""
+    return not only or _plain(registration) in only
+
+
+def still_shown(fields: Mapping[str, Any], settings: Mapping[str, Value]) -> Mapping[str, Any] | None:
+    """What new settings leave of a message or an aircraft shown
+    (``Plugin.still_shown``)."""
+    only = registrations(str(settings.get(ONLY.key, ONLY.default)))
+    return fields if kept(str(fields.get("registration", "")), only) else None
+
+
+# ------------------------------------------------------------- The messages
+
+@dataclass(frozen=True)
+class Message:
+    """A message: when its first block that came began (Unix time), its
+    channel, that block's level, who sent it, its aircraft, "" for a
+    ground station's own broadcast, its flight and its number, from an
+    aircraft alone, its label, acknowledgement and text, how many blocks
+    came, and whether they are all there."""
+
+    time_s: float
+    frequency_hz: int
+    level_db: float
+    sender: str
+    registration: str
+    flight: str
+    number: str
+    label: str
+    acknowledgement: str
+    text: str
+    blocks: int = 1
+    complete: bool = True
+
+    @property
+    def kind(self) -> str:
+        """Its type in words, with the system for one of the aircraft's
+        systems."""
+        name = KINDS.get(self.label)
+        if name is None:
+            return f"Label {shown(self.label)}"
+        system = SYSTEMS.get(self.sublabel)
+        return f"{name}, {system}" if system else name
+
+    @property
+    def sublabel(self) -> str:
+        """The system that an H1 message names: ``#M1B`` from the aircraft,
+        ``- #M1`` from the ground."""
+        if self.label != "H1":
+            return ""
+        found = re.match(r"#(..)B" if self.sender == AIRCRAFT else r"- #(..)", self.text)
+        return found.group(1) if found else ""
+
+    @property
+    def shown_text(self) -> str:
+        """Its text, its line ends as line feeds, its other control
+        characters by their names."""
+        lines = re.sub(r"\r\n|\n\r|\r", "\n", self.text).split("\n")
+        return "\n".join(map(shown, lines))
+
+    def says(self) -> str:
+        """Its line: its aircraft and flight, or that a ground station sent
+        it to none, its type and its text on one line."""
+        whose = ", ".join(filter(None, (self.registration or "No aircraft", self.flight)))
+        direction = "from the aircraft" if self.sender == AIRCRAFT else "from the ground"
+        head = f"{whose}, {direction}, {self.kind}{'' if self.complete else ', incomplete'}"
+        return f"{head}: {shown(self.text)}" if self.text else head
+
+
+def journal_line(message: Message) -> str:
+    """A message's line of the saved journal, after its time: ``131.725 MHz,
+    QQ-TST, XX0123, from the aircraft, Link test: text``, its control
+    characters by their names."""
+    return f"{mhz_text(message.frequency_hz)} MHz, {message.says()}"
+
+
+def json_line(message: Message) -> str:
+    """A message's line of the JSON output: its ``time`` in UTC, ISO 8601 to
+    the millisecond, ``frequency_hz``, ``level_db``, its ``sender``,
+    "aircraft" or "ground", the aircraft's ``registration`` and ``flight``,
+    null where it names none, its ``number``, ``label``, ``sublabel``,
+    ``type`` in words and ``acknowledgement``, null where there is none, the
+    ``blocks`` that came, whether it is ``complete``, and its ``text`` as
+    received."""
+    utc = datetime.fromtimestamp(message.time_s, timezone.utc).isoformat(timespec="milliseconds")
+    return json.dumps({
+        "time": utc.replace("+00:00", "Z"), "frequency_hz": message.frequency_hz, "level_db": message.level_db,
+        "sender": message.sender, "registration": message.registration or None, "flight": message.flight or None,
+        "number": message.number or None, "label": message.label, "sublabel": message.sublabel or None,
+        "type": message.kind, "acknowledgement": message.acknowledgement or None, "blocks": message.blocks,
+        "complete": message.complete, "text": message.text})
+
+
+def json_lines(frames: Sequence[str]) -> bytes:
+    """The JSON output's bytes of a block's messages: a line each."""
+    return "".join(f"{frame}\n" for frame in frames).encode()
+
+
+@dataclass
+class _Joining:
+    """A message whose blocks are coming: the first that came, when the
+    latest one did and its identifier, their texts by their place, and the
+    last one's place once it came."""
+
+    first: Message
+    latest_s: float
+    latest_id: str
+    texts: dict[int, str] = field(default_factory=dict)
+    last: int | None = None
+
+    def message(self) -> Message:
+        """What came of it, ``MISSING`` where a block, or several in a row,
+        did not."""
+        parts: list[str] = []
+        for place in range(max(self.texts) + 1 if self.last is None else self.last + 1):
+            text = self.texts.get(place)
+            if text is not None:
+                parts.append(text)
+            elif not parts or parts[-1] is not MISSING:
+                parts.append(MISSING)
+        if self.last is None:
+            parts.append(MISSING)
+        return replace(self.first, text="".join(parts), blocks=len(self.texts),
+                       complete=all(part is not MISSING for part in parts))
+
+    @property
+    def whole(self) -> bool:
+        return self.last is not None and all(place in self.texts for place in range(self.last + 1))
+
+
+def _next_id(block_id: str) -> str:
+    """The identifier that follows a ground's block's."""
+    return GROUND_IDS[(GROUND_IDS.index(block_id) + 1) % len(GROUND_IDS)]
+
+
+class _Listening:
+    """A channel's receiver, and how its samples stand against the clock."""
+
+    def __init__(self) -> None:
+        self._receiver = acars_link.Receiver()
+        self._count = 0                 # the samples given, those lost included
+        self.end_s = 0.0                # when the latest of them was read, as ``time.time()``
+
+    def take(self, block: Block) -> list[tuple[float, acars_link.Block]]:
+        """The blocks that ``block``'s samples complete, each with when it
+        began."""
+        if self._count:
+            missing_s = block.lost_s
+            if block.recorded:          # its times alone tell its holes
+                late_s = block.time_s - len(block.samples) / RATE_HZ - self.end_s
+                missing_s = late_s if abs(late_s) > HOLE_S else 0.0
+            if missing_s:
+                missing = max(0, round(missing_s * RATE_HZ))
+                self._receiver.restart(missing)
+                self._count += missing
+        self._count += len(block.samples)
+        self.end_s = block.time_s
+        began_s = block.time_s - self._count / RATE_HZ
+        return [(began_s + each.time_s, each) for each in self._receiver.process(block.samples)]
+
+
+class AcarsDecoder:
+    """The plugin's decoder (module docstring), on blocks of its channels
+    in turn."""
+
+    def __init__(self, rate_hz: float, settings: Mapping[str, Value]) -> None:
+        if abs(rate_hz / RATE_HZ - 1) > RATE_TOLERANCE:
+            raise ValueError(f"its channels come at {rate_hz:g} Hz rather than {RATE_HZ:g} Hz")
+        self._only = registrations(str(settings.get(ONLY.key, ONLY.default)))
+        self._listening: dict[int, _Listening] = {}                     # by frequency
+        self._blocks: OrderedDict[tuple[str, ...], float] = OrderedDict()       # each one's latest time
+        self._joining: OrderedDict[tuple[str, ...], _Joining] = OrderedDict()
+        # Each aircraft's messages and retransmissions counted, and when it was last heard, that one at the end.
+        self._heard: OrderedDict[str, tuple[int, int, float]] = OrderedDict()
+        self._recorded = False
+
+    def carry(self, previous: AcarsDecoder) -> None:
+        """Go on from ``previous``, which new settings replaced while the
+        plugin runs: its receivers, the messages under way and the counts,
+        but those of the aircraft that Only these aircraft no longer
+        keeps."""
+        self._listening, self._blocks, self._recorded = previous._listening, previous._blocks, previous._recorded
+        self._joining = OrderedDict((key, each) for key, each in previous._joining.items()
+                                    if kept(each.first.registration, self._only))
+        self._heard = OrderedDict((key, each) for key, each in previous._heard.items() if kept(key, self._only))
+
+    def process(self, block: Block) -> Output | None:
+        assert block.channel is not None
+        frequency_hz = round(block.channel.frequency_hz)
+        self._recorded = block.recorded
+        output = Output()
+        for began_s, each in self._listening.setdefault(frequency_hz, _Listening()).take(block):
+            self._take(frequency_hz, began_s, each, block.time_s, output)
+        return self._given(block.time_s, output)
+
+    def idle(self, time_s: float, context: Any) -> Output | None:
+        """No block comes any more: the messages under way end in their
+        time."""
+        return self._given(time_s, Output())
+
+    def finish(self) -> Output | None:
+        """What a recording, read whole, leaves incomplete; a receiver's
+        messages go on (``carry``)."""
+        output = Output()
+        if self._recorded:
+            while self._joining:
+                _, joining = self._joining.popitem(last=False)
+                self._tell(joining.message(), joining.latest_s, output)
+        return output if output.messages else None
+
+    def _given(self, time_s: float, output: Output) -> Output | None:
+        """``output``, with the messages that waited long enough, or None
+        for nothing."""
+        for key, joining in list(self._joining.items()):
+            excess = len(self._joining) > BLOCKS_KEPT
+            if excess or time_s - joining.latest_s > JOINED_S[joining.first.sender]:
+                del self._joining[key]
+                self._tell(joining.message(), time_s, output)
+        while self._blocks and (len(self._blocks) > BLOCKS_KEPT
+                                or time_s - next(iter(self._blocks.values())) > REPEATED_S):
+            self._blocks.popitem(last=False)
+        while self._heard and (len(self._heard) > ENTITIES_MAX
+                               or time_s - next(iter(self._heard.values()))[2] >= AIRCRAFT_S):
+            self._heard.popitem(last=False)
+        return output if output.entities or output.messages else None
+
+    def _take(self, frequency_hz: int, began_s: float, block: acars_link.Block, time_s: float,
+              output: Output) -> None:
+        """A block received: a retransmission counted, or its message once
+        whole."""
+        sender = AIRCRAFT if block.block_id.isdigit() else GROUND
+        registration = shown(block.registration.strip(". \0"))
+        if not kept(registration, self._only):
+            return
+        alike = (block.registration, block.block_id, block.label, block.text,
+                 "" if block.text else block.acknowledgement)
+        latest_s = self._blocks.pop(alike, None)
+        self._blocks[alike] = time_s
+        if latest_s is not None and time_s - latest_s <= (REPEATED_S if block.text else ANSWERED_S):
+            if registration:
+                self._count(registration, output, time_s, repeated=True)
+            return
+        text, number, flight = block.text, "", ""
+        if sender == AIRCRAFT and len(text) >= 10 and "A" <= text[3] <= "Z":
+            number, flight, text = shown(text[:4]), shown(text[4:10].strip()), text[10:]
+        message = Message(began_s, frequency_hz, round(block.level_db, 1), sender, registration, flight, number,
+                          block.label, "" if block.acknowledgement in "\x15\0" else shown(block.acknowledgement), text)
+        self._join(message, block, time_s, output)
+
+    def _join(self, message: Message, block: acars_link.Block, time_s: float, output: Output) -> None:
+        """Join a block to its message, told once whole."""
+        if message.number:
+            key = (block.registration, block.label, block.text[:3])
+            place = ord(block.text[3]) - ord("A")
+            joining = self._joining.get(key)
+        elif block.block_id and block.block_id in GROUND_IDS:
+            key, place = (block.registration, block.label), 0
+            joining = self._joining.get(key)
+            if joining is not None and block.block_id == _next_id(joining.latest_id):
+                place = max(joining.texts) + 1
+            elif joining is not None:           # another message, or what follows a block that never came
+                del self._joining[key]
+                self._tell(joining.message(), time_s, output)
+                joining = None
+        else:                                   # nothing ties it to another
+            if block.more:
+                message = replace(message, text=message.text + MISSING, complete=False)
+            self._tell(message, time_s, output)
+            return
+        if joining is None:
+            joining = self._joining[key] = _Joining(message, time_s, block.block_id)
+        joining.texts[place] = message.text
+        joining.latest_s, joining.latest_id = time_s, block.block_id
+        if not block.more:
+            joining.last = place
+        if joining.whole:
+            del self._joining[key]
+            self._tell(joining.message(), time_s, output)
+
+    def _tell(self, message: Message, time_s: float, output: Output) -> None:
+        """A message, its aircraft, its journal's line and its JSON
+        object."""
+        fields: dict[str, Any] = {
+            "sender": message.sender, "kind": message.kind, "label": shown(message.label),
+            "frequency_hz": message.frequency_hz, "level_db": message.level_db, "complete": message.complete,
+            "text": message.shown_text, "received_s": round(message.time_s, 1)}
+        if message.flight:
+            fields["flight"] = message.flight
+        if message.registration:
+            fields.update({"registration": message.registration, NAME_KEY_FIELD: message.registration})
+            self._count(message.registration, output, time_s, fields)
+        output.messages.append({"says": message.says(), **fields})
+        output.journal.append((message.time_s, journal_line(message)))
+        output.frames.append(json_line(message))
+
+    def _count(self, registration: str, output: Output, time_s: float, fields: Mapping[str, Any] | None = None,
+               repeated: bool = False) -> None:
+        """An aircraft's entity, its messages and retransmissions
+        counted."""
+        messages, repeats, _ = self._heard.pop(registration, (0, 0, 0.0))
+        messages, repeats = messages + (not repeated), repeats + repeated
+        self._heard[registration] = messages, repeats, time_s
+        output.entities.setdefault(registration, {}).update({
+            "registration": registration, NAME_KEY_FIELD: registration, **(fields or {}),
+            "messages": messages, "retransmissions": repeats})
+
+
+ONLY = Setting("only", "Only these aircraft", "text", "", group=PRIVATE, check=registrations_text,
+               hint="Every aircraft")
+
+PLUGIN = Plugin(
+    id=ID, name=NAME, family="private", input="channels",
+    rates=(RATE_HZ * (1 - RATE_TOLERANCE), RATE_HZ * (1 + RATE_TOLERANCE)),
+    make=AcarsDecoder, settings=(*(setting for _, setting in BOXES), FREE, ONLY), channels=_channels,
+    reserve_planned=_reservation, still_shown=still_shown, entity_s=AIRCRAFT_S,
+    entity_names=("aircraft", "aircraft"), notes=((CHANNELS, IN_USE), (PRIVATE, LAW)), names=True,
+    views=("journal", "table"), journal_name="Messages", journal=NAME, no_channels=NO_CHANNELS,
+    outputs=(LocalOutput("json", "JSON", JSON_PORT, json_lines),))

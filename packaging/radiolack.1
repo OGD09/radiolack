@@ -177,11 +177,14 @@ devices heard, and any other LoRa frame raw; \fInavtex\fR, NAVTEX,
 which decodes the safety messages that coast stations send to ships, on
 518, 490 and 4209.5 kHz and on the frequency typed in its settings, those
 within the span, without tuning the receiver, and keeps each message for
-three days; or \fIfax\fR, the weather fax, which draws the weather charts
+three days; \fIfax\fR, the weather fax, which draws the weather charts
 that stations send on shortwave, reserving the receiver centred 94 kHz
 above the station chosen in its settings, or the frequency typed there,
 keeps the latest 50 and saves each into the recordings folder as it ends
-while its Save every chart setting is on. The
+while its Save every chart setting is on; or \fIacars\fR, ACARS, which
+decodes the messages that aircraft and their airlines exchange, on the
+band plan's channels and on the frequency typed in its settings, those
+within the span, without tuning the receiver. The
 plugin goes on without any interface, and the receiver then opens at
 start. Given several times, it starts each plugin given. When a plugin
 cannot start, for instance with a receiver that does not tune or does
@@ -210,9 +213,10 @@ those messages as WSJT-X's network messages, sent in UDP datagrams to
 port 2237, where programs such as GridTracker and JTAlert listen,
 \fIlora:kiss\fR, the frames of LoRa APRS that LoRa decodes, as a KISS
 TNC over TCP serves them, on port 8002, \fIlora:json\fR, every
-frame that LoRa decodes, one JSON object a line, on port 8439, or
+frame that LoRa decodes, one JSON object a line, on port 8439,
 \fInavtex:json\fR, the messages that NAVTEX receives, one JSON object a
-line, on port 8440,
+line, on port 8440, or \fIacars:json\fR, the messages that ACARS
+receives, one JSON object a line, on port 8441,
 unless \fIPORT\fR or a port saved before says otherwise. The output
 listens on 127.0.0.1 alone, or sends there alone, while its plugin runs,
 for programs on this computer such as a feeder of a site that gathers

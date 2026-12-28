@@ -21,7 +21,7 @@ import aiohttp
 
 from radiolack import __version__, report, transmit, voice
 from radiolack.bandplan import PLANS, load_plan
-from radiolack.plugins import (adsb, ais, aprs, faxplugin, ft8plugin, ism, lora, meteor, navtexplugin, pagers,
+from radiolack.plugins import (acars, adsb, ais, aprs, faxplugin, ft8plugin, ism, lora, meteor, navtexplugin, pagers,
                                sstvplugin, satellites as satellites_plugin)
 from radiolack.recordings import meta_name, wav_header
 from radiolack.rtltcp import RtlSdrSource, RtlTcpSource
@@ -36,7 +36,7 @@ from tests.test_tiles import JPEG as TILE_JPEG, PNG as TILE_PNG, StandInTileServ
 from tests.fakes import (FAKE_CENTRE_HZ, FAKE_RTL_TCP, FakeRtlTcp, FakeRtlTcpRuns, FakeSource, FakeUpdates,
                          captured_log, plug_usb_device)
 from tests.test_engine import (FT8_HOP, FT8_SETTINGS, LORA_CHANNELS, LORA_OUTPUTS, LORA_RESERVATION, LORA_SETTINGS,
-                               FAX, NAVTEX, RECORDINGS_OFF)
+                               ACARS, FAX, NAVTEX, RECORDINGS_OFF)
 
 # The states a stream of this computer's interface starts with, after hello, in this order.
 STATES = ("source", "demod", "bookmarks", "band_plan", "antenna_position", "map_tiles", "scanner", "peaks",
@@ -319,7 +319,7 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
                                       ism.PLUGIN.describe(), ais.PLUGIN.describe(), pagers.PLUGIN.describe(),
                                       meteor.PLUGIN.describe(), ft8plugin.PLUGIN.describe(),
                                       lora.PLUGIN.describe(), navtexplugin.PLUGIN.describe(),
-                                      faxplugin.PLUGIN.describe()],
+                                      faxplugin.PLUGIN.describe(), acars.PLUGIN.describe()],
                           "transmit": False,
                           "voice": {"settings": voice.VOICE.describe(),
                                     "identification": voice.IDENTIFICATION.describe(),
@@ -400,7 +400,7 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
                  "lost_s": 0.0, "frequency_hz": None, "input": "channels", "channel": None, "channels": LORA_CHANNELS,
                  "from_plan": [], "journal": None, "journal_stopped": None, "outputs": LORA_OUTPUTS, "refused": 0,
                  "image_problem": None, **RECORDINGS_OFF, "reservation": LORA_RESERVATION},
-                {**RECORDINGS_OFF, **NAVTEX}, {**RECORDINGS_OFF, **FAX}],
+                {**RECORDINGS_OFF, **NAVTEX}, {**RECORDINGS_OFF, **FAX}, {**RECORDINGS_OFF, **ACARS}],
                 "holder": None})
             # No satellite followed, none ever.
             self.assertEqual(await ws.receive_json(timeout=5), {"type": "follow", "number": None, "ended": None})
