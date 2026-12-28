@@ -1536,5 +1536,78 @@ class FaxRunTest(unittest.TestCase):
                          (plugins.FAX_RUNS, plugins.FAX_SECONDS, plugins.FAX_CHARTS, plugins.NOISE_S))
 
 
+class AcarsRulesTest(unittest.TestCase):
+    """ACARS's rules' arithmetic, on figures given, and its tally."""
+
+    @staticmethod
+    def verdicts(found=95, percent=10.0, invented=()):
+        result = plugins.AcarsMeasure(noise_s=3600.0)
+        for each in plugins.ACARS_CORRECTIONS:
+            result.percent[each] = [percent]
+            result.found[each][plugins.ACARS_RULE_DB] = found
+            result.invented[each] = ["a block"] * (each in invented)
+        result.sent[plugins.ACARS_RULE_DB] = 100
+        return "\n".join(plugins.acars_verdicts(result))
+
+    def test_every_rule_passes(self):
+        text = self.verdicts()
+        self.assertNotIn("fails", text)
+        self.assertRegex(text, r"^1\. .*5 channels 10\.0% of one core \(rule 20%\): passes\.")
+        self.assertRegex(text, r"\n2\. At 8 dB in 25 kHz, 2 .*: 95\.0% of the blocks \(rule 95%\): passes\.")
+        self.assertRegex(text, r"\n3\. .*: 2: passes\.\n4\. .* \(rule 0 with 2\): passes\.$")
+
+    def test_each_rule_fails_on_its_limit(self):
+        self.assertIn("(rule 20%): fails", self.verdicts(percent=20.0))
+        self.assertIn("(rule 95%): fails", self.verdicts(found=94))
+        text = self.verdicts(invented=(0,))
+        self.assertIn("not even without correction: fails", text)
+        self.assertIn("(rule 0 with 0): fails", text)
+
+    def test_the_most_correction_that_invents_nothing_is_kept(self):
+        self.assertIn(": 1: passes", self.verdicts(invented=(2,)))
+        self.assertIn(": 0: passes", self.verdicts(invented=(1,)))
+
+    def test_a_block_returned_twice_or_not_sent_is_invented(self):
+        modulator = plugins.acars_modulator
+        sent = modulator.Transmission(modulator.Block(text="TEST"), 12_000, 8.0)
+        scene = modulator.Scene(12_000.0, [sent], 1, sent.end(12_000.0))
+        start_s = 1.0 + sent.before_s + 8 * modulator.PRE_KEY * sent.bit_s
+
+        def block(time_s, text="TEST"):
+            return plugins.acars_link.Block(time_s, 0.0, "2", ".QQ-TST", "\x15", "H1", "1", text, False)
+
+        result = plugins.AcarsMeasure()
+        plugins.acars_found(result, 1, scene, [block(start_s, "TASK"), block(start_s), block(start_s), block(0.0)])
+        self.assertEqual((result.found[1][8.0], len(result.invented[1])), (1, 3))
+
+
+class AcarsRunTest(unittest.TestCase):
+    def test_a_short_measure_writes_its_tables(self):
+        # One C/N, one block: a run that never reads its figures.
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(plugins.acars_modulator, "alone", functools.partial(
+                    plugins.acars_modulator.alone, levels=(16.0,))):
+            output = Path(folder) / "table.md"
+            out, err = io.StringIO(), io.StringIO()
+            status = plugins.main(["--plugin", "acars", "--runs", "1", "--seconds", "0.5", "--messages", "1",
+                                   "--noise-s", "1", "--output", str(output)], out, err)
+            self.assertEqual(status, plugins.EXIT_DONE, err.getvalue())
+            text = output.read_text(encoding="utf-8")
+        self.assertEqual(text, out.getvalue())
+        for number in range(1, 5):
+            self.assertRegex(text, rf"\n{number}\. .*(passes|fails)")
+        self.assertEqual([row[0] for row in tables_of(text)[0][1:]],
+                         [f"{level:g}" for level in plugins.acars_modulator.LEVELS_DB])
+
+    def test_its_options(self):
+        for argv in (["--plugin", "acars", "--slots", "1"], ["--plugin", "acars", "--messages", "0"]):
+            with self.subTest(argv=argv), self.assertRaises(SystemExit):
+                with mock.patch("sys.stderr", io.StringIO()):
+                    plugins.parse_options(argv)
+        options = plugins.parse_options(["--plugin", "acars"])
+        self.assertEqual((options.runs, options.seconds, options.messages, options.noise_s),
+                         (plugins.ACARS_RUNS, plugins.ACARS_SECONDS, plugins.ACARS_MESSAGES, plugins.NOISE_S))
+
+
 if __name__ == "__main__":
     unittest.main()

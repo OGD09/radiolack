@@ -1559,6 +1559,17 @@ the history under the tag `v0.1.0`.
   (`_forget`), the receiver's correction its `clock`, and a chart's lines
   shifted and straightened by hand, those received left as they are
   (`corrected`);
+  `acars_link`, classic ACARS's decoding blocks from its spike
+  (plugins.md, ACARS, the thirteenth plugin), apart from the plugin that
+  comes after it, written for Radiolack from public descriptions, none of
+  acarsdec's code, GPL-2.0-only, copied: an AM channel 10 kHz wide at
+  12 kS/s into blocks (`Receiver`, `Block`), the carrier's line found
+  within 1.5 kHz in each frame (`_audio`), the audio's filter matched to a
+  bit (`_extend`), the synchronisation sought at every sample (`_search`),
+  the bits read as the sender's clock drifts (`_advance`), a block
+  returned only whole, its structure, its parities and its check passing
+  (`check`), or `CORRECTIONS` wrong bits at most put right (`corrected`),
+  and samples lost told by `restart`;
   `faxplugin`, the weather fax's plugin (plugins.md, Where the fax
   stands), of the open family: a station's channel, chosen among
   `web/fax-stations.json`'s (`stations`, `Station`, its signal's middle,
@@ -2377,6 +2388,14 @@ the history under the tag `v0.1.0`.
   program's `fax` device serves at 7.880 MHz, and
   `tests/test_fax_plugin.py` tests the plugin (`tests/test_radioproc.py`
   runs it on the device, reserved).
+  `tests/acars_modulator.py` makes classic ACARS's blocks of fictitious
+  aircraft, registrations under `QQ` and flights under `XX`, importing
+  NumPy alone, as the measure loads it from its file, written from public
+  descriptions apart from the decoder: the parity, the check from a shift
+  register, the keyed audio of an AM carrier at an offset, a modulation
+  depth and a clock off, at a C/N in 25 kHz over white noise
+  (`Transmission`, `Scene`), and the measure's scenes (`alone`, `busy`,
+  `quiet`); `tests/test_acars_link.py` tests the blocks against it.
   `tests/drm_modulator.py` is DRM's test
   transmitter, written apart from the decoder: robustness modes A to D
   at every occupancy that each takes (`Service.robustness`,
@@ -2562,8 +2581,14 @@ the history under the tag `v0.1.0`.
   30 ppm off: the processor time of a chart from 2.4 MS/s, the charts
   started, framed and ended by their tones, the points right, the charts
   joined late kept, and any chart returned that was not sent, over an hour
-  of noise alone and of a carrier at rest too; needing no
-  receiver; `tests/test_measure_plugins.py` runs the thirteen briefly,
+  of noise alone and of a carrier at rest too; with `--plugin acars`,
+  ACARS's spike (plugins.md, ACARS's spike), on the test modulator's
+  blocks at C/N in 25 kHz from 2 to 16 dB, their carriers up to 1 kHz and
+  their clocks up to 100 ppm off: the processor time of five busy channels
+  from 2.4 MS/s, the blocks found at each C/N with no wrong bit put right,
+  one and two at most, and any block returned that was not sent, over an
+  hour of noise alone too; needing no
+  receiver; `tests/test_measure_plugins.py` runs the fourteen briefly,
   never reading their figures. `watch_plugin.py` (plugins.md, pull request 6) prints a
   plugin's entities, such as ADS-B's aircraft, APRS's stations, the
   ISM sensors, AIS's stations, the pagers' addresses, FT8 and
