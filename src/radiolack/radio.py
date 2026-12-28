@@ -353,6 +353,7 @@ class Radio:
         # again.
         self._carrier: CarrierMeasure | None = None
         self._carrier_waiting: dict[Subscription, int | None] = {}
+        self._making_image = asyncio.Lock()     # an image corrected by hand as it is saved, one at a time
         self._carrier_began = 0.0
         self._source_changes = 0
         # The check of the driver's computation while one runs (pllcheck.py).
@@ -2564,17 +2565,33 @@ class Radio:
         recording.start()
         return recording
 
-    def _save_image(self, plugin_id: str, started_s: float, label: str, data: bytes,
-                    view: str = "") -> asyncio.Future[str]:
-        """Save a plugin's image, a PNG file's bytes, or one of its views,
-        for the plugins (plugins/host.py): from a worker thread, into the
+    def _save_image(self, plugin_id: str, started_s: float, label: str,
+                    data: bytes | Callable[[], bytes], view: str = "") -> asyncio.Future[str]:
+        """Save a plugin's image, a PNG file's bytes, or a function that
+        makes them there, or one of its views, for the plugins
+        (plugins/host.py): from a worker thread, into the
         recordings folder, a future of its file's name. Raises ValueError,
         writing nothing, without a recordings folder and on the simulated
-        band."""
+        band. Images that a function makes are saved one at a time: the
+        worker threads that process the samples stay free."""
         folder = self._recording_folder()
-        return asyncio.get_running_loop().run_in_executor(
-            None, functools.partial(save_image, folder, started_s, plugin_id, label, data,
-                                    make_folder=folder == self._engine.default_recordings, view=view))
+        make_folder = folder == self._engine.default_recordings
+
+        def write() -> str:
+            return save_image(folder, started_s, plugin_id, label, data() if callable(data) else data,
+                              make_folder=make_folder, view=view)
+
+        loop = asyncio.get_running_loop()
+        if not callable(data):
+            return loop.run_in_executor(None, write)
+
+        async def in_turn() -> str:
+            async with self._making_image:
+                if self._closed:
+                    raise ValueError("Radiolack was closing")
+                return await loop.run_in_executor(None, write)
+
+        return asyncio.ensure_future(in_turn())
 
     def _recording_event(self, recording: Recording, event: str, value: Any) -> None:
         """What a recording's thread told: its file was made ("opened", its

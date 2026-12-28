@@ -14,7 +14,12 @@
  * image, the info line and the indicator at the left, the gallery a grid
  * at the right over the journal. Meteor-M's tab is the same view (plugins.md,
  * Meteor-M's tab), its images passes, each seen in the view chosen under
- * it, without the tuning indicator, its words meteortab.js's. The functions
+ * it, without the tuning indicator, its words meteortab.js's. The weather
+ * fax's too (plugins.md, The fax's tab), its images charts, whose length
+ * nothing tells beforehand: the chart being received has no room under it
+ * nor progress, Fit | Full size shows it whole or at its own size, moved
+ * by hand, and Adjust shows Shift and Straighten, the chart drawn here
+ * corrected, its files as received (faxtab.js). The functions
  * apart from the view are pure, for the tests in Node; pane.js holds the
  * images' PNG files and asks for them, by HTTP (imagefiles.js) or, for a
  * small image or from an older engine, through the stream.
@@ -23,12 +28,16 @@
 import { SCREEN, channels, font, rgba } from './palette.js';
 import { OVERLAY_VIEW } from './stream.js';
 import {
+  FAX_ID, FAX_MARKS, FAX_SPAN, STRAIGHTEN_MAX, adjustmentOf, chartInfo, corrected, scaled, slantAcross, slantFor,
+} from './faxtab.js';
+import {
   activity, activityInfo, backLabel, passCaption, passInfo, passView, pendingItem, shownLabel, shownPass, viewLabel,
   viewWords, viewerNote,
 } from './meteortab.js';
 
 /** @typedef {import('./stream.js').PluginImage} PluginImage */
 /** @typedef {import('./stream.js').LiveRows} LiveRows */
+/** @typedef {import('./faxtab.js').Adjustment} Adjustment */
 
 /**
  * The image being received as this interface holds it: its rows so far,
@@ -66,6 +75,10 @@ export const MARKS = [
   { hz: 1500, label: '1500 black', sync: false },
   { hz: 2300, label: '2300 white', sync: false },
 ];
+/** The tuning indicator's span, SSTV's. */
+const SSTV_SPAN = [1000, 2500];
+/** A correction by hand that the engine has not sent back after this long is let go. */
+const HAND_MS = 3000;
 /** The tuning indicator's range, in dB under the spectrum's highest. */
 const TUNE_RANGE_DB = 40;
 
@@ -290,9 +303,10 @@ export function imageName(pluginId, image, view = '') {
  * @param {Record<string, unknown>} fields  what the plugin shows: `spectrum` and `spectrum_hz`
  * @param {number} width
  * @param {number} height
+ * @param {{hz: number, label: string, sync: boolean}[]} [among]  the marks, SSTV's by default
  * @returns {{bars: {x: number, w: number, h: number}[], marks: {x: number, label: string, sync: boolean}[]} | null}
  */
-export function tuneScene(fields, width, height) {
+export function tuneScene(fields, width, height, among = MARKS) {
   const levels = fields.spectrum, span = fields.spectrum_hz;
   if (!Array.isArray(levels) || !levels.length || !levels.every(finite) || !Array.isArray(span)
     || span.length !== 2 || !finite(span[0]) || !finite(span[1]) || !(span[1] > span[0])) return null;
@@ -301,7 +315,7 @@ export function tuneScene(fields, width, height) {
   const bars = levels.map((db, n) => ({ x: n * w, w,
     h: height * Math.min(1, Math.max(0, (db - (top - TUNE_RANGE_DB)) / TUNE_RANGE_DB)) }));
   const [low, high] = span;
-  const marks = MARKS.filter((mark) => mark.hz >= low && mark.hz <= high)
+  const marks = among.filter((mark) => mark.hz >= low && mark.hz <= high)
     .map((mark) => ({ x: (mark.hz - low) / (high - low) * width, label: mark.label, sync: mark.sync }));
   return { bars, marks };
 }
@@ -361,6 +375,7 @@ const galleryUrl = (model, image) => model.thumbnails.get(image.number) ?? model
  * @property {(foot: 'gallery' | 'journal') => void} foot
  * @property {(view: string) => void} view
  * @property {() => void} borders  Borders pressed
+ * @property {(key: string, by: Adjustment) => void} adjust  a chart shifted or straightened by hand
  * @property {(shows: 'image' | 'map') => void} shows  Image or Map chosen
  */
 
@@ -438,14 +453,48 @@ export function paintedLines(width, height, points, thickness) {
 }
 
 /**
- * Copy the image being received onto a canvas of its size.
+ * Copy an image's pixels onto a canvas of its size, corrected by hand if
+ * it is.
  * @param {HTMLCanvasElement} canvas
- * @param {LiveImage} image
+ * @param {{width: number, height: number, rgba: Uint8ClampedArray<ArrayBuffer>}} image
+ * @param {Adjustment | null} [by]
  */
-function paint(canvas, image) {
+function paint(canvas, image, by = null) {
   if (canvas.width !== image.width) canvas.width = image.width;
   if (canvas.height !== image.height) canvas.height = image.height;
-  canvas.getContext('2d')?.putImageData(new ImageData(image.rgba, image.width, image.height), 0, 0);
+  const { rgba } = image;
+  const pixels = by && (by.shift || by.slantPpm) ? new Uint8ClampedArray(corrected(
+    new Uint32Array(rgba.buffer, rgba.byteOffset, image.width * image.height), image.width, by).buffer)
+    : rgba.subarray(0, image.width * image.height * 4);
+  canvas.getContext('2d')?.putImageData(new ImageData(pixels, image.width, image.height), 0, 0);
+}
+
+/**
+ * The chart being received without the room under its lines.
+ * @param {LiveImage} image
+ */
+const received = (image) => ({ width: image.width, height: Math.max(1, image.rows), rgba: image.rgba });
+
+/**
+ * A number with its sign, as Shift and Straighten show it.
+ * @param {number} n
+ */
+const signed = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
+
+/**
+ * An image file's pixels, once it has loaded, or null when it has none.
+ * @param {HTMLImageElement} file
+ * @returns {{width: number, height: number, rgba: Uint8ClampedArray<ArrayBuffer>} | null}
+ */
+function pixelsOf(file) {
+  const { naturalWidth: width, naturalHeight: height } = file;
+  const reader = document.createElement('canvas');
+  reader.width = width;
+  reader.height = height;
+  const context = reader.getContext('2d', { willReadFrequently: true });
+  if (!context || !width || !height) return null;
+  context.drawImage(file, 0, 0);
+  return { width, height, rgba: context.getImageData(0, 0, width, height).data };
 }
 
 /**
@@ -457,6 +506,7 @@ export class ImagesView {
   element = el('div', 'images-tab');
   #main = el('div', 'images-main');
   #viewer = el('div', 'images-viewer');
+  #frame = el('div', 'images-frame');           // what shows the image, which scrolls at full size
   #canvas = /** @type {HTMLCanvasElement} */ (el('canvas', 'images-live'));
   #picture = /** @type {HTMLImageElement} */ (el('img', 'images-picture'));
   #empty = el('p', 'note images-empty');
@@ -470,6 +520,21 @@ export class ImagesView {
   #mapSlot = el('div', 'images-map');           // the map in place of the image, Map chosen
   #sideMap = el('div', 'images-map images-side-map');      // the map beside the image, over the whole window
   #info = el('div', 'images-info');
+  #zoom = el('div', 'segmented images-views');          // Fit | Full size, a chart's
+  #fullSize = false;
+  #adjust = el('div', 'images-adjust');         // Shift and Straighten
+  #adjustOpen = false;
+  /** @type {Record<'shift' | 'straighten', {slider: HTMLInputElement, text: HTMLElement}>} */
+  #rows;
+  #reset = /** @type {HTMLButtonElement} */ (button('Reset', { act: 'reset' }));
+  /** @type {{key: string, by: Adjustment, sentMs: number | null} | null} */
+  #hand = null;         // a chart's correction by hand until the engine sends it back, sent once released
+  /** @type {{key: string, width: number, lines: number, by: Adjustment} | null} */
+  #chart = null;        // the chart shown, as the strip corrects it
+  /** @type {{url: string, image: {width: number, height: number, rgba: Uint8ClampedArray<ArrayBuffer>} | null}} */
+  #file = { url: '', image: null };     // the pixels of the chart shown, once corrected, as received
+  /** @type {ImagesModel | null} */
+  #model = null;
   #tune = /** @type {HTMLCanvasElement} */ (el('canvas', 'images-tune'));
   #side = el('div', 'images-side');
   #switch = el('div', 'segmented images-switch');
@@ -496,8 +561,12 @@ export class ImagesView {
     this.#overlay.hidden = true;
     this.#bordersButton.title = 'Draw the coastlines and borders over the image';
     this.#bottom.append(this.#views, this.#bordersButton);
-    this.#viewer.append(this.#canvas, this.#picture, this.#overlay, this.#empty, this.#label, this.#tools,
-      this.#bottom);
+    this.#frame.append(this.#canvas, this.#picture, this.#overlay);
+    this.#zoom.setAttribute('role', 'group');
+    this.#zoom.setAttribute('aria-label', 'Size');
+    this.#zoom.append(button('Fit', { act: 'fit' }, ''), button('Full size', { act: 'full' }, ''));
+    this.#viewer.append(this.#frame, this.#empty, this.#label, this.#tools, this.#bottom, this.#zoom);
+    this.#rows = this.#makeAdjust(actions);
     this.#tune.setAttribute('role', 'img');
     this.#tune.setAttribute('aria-label', 'Tuning: the audio\'s spectrum from 1000 to 2500 Hz');
     this.#top.setAttribute('role', 'group');
@@ -506,7 +575,7 @@ export class ImagesView {
     this.#top.hidden = true;
     this.#mapSlot.hidden = true;
     this.#sideMap.hidden = true;
-    this.#main.append(this.#top, this.#viewer, this.#mapSlot, this.#info, this.#tune);
+    this.#main.append(this.#top, this.#viewer, this.#mapSlot, this.#info, this.#adjust, this.#tune);
     this.#switch.setAttribute('role', 'group');
     this.#switch.setAttribute('aria-label', 'Show');
     this.#gallery.setAttribute('aria-label', 'Images, the newest first');
@@ -522,13 +591,27 @@ export class ImagesView {
       else if (act === 'view' && target.dataset.view) actions.view(target.dataset.view);
       else if (act === 'borders') actions.borders();
       else if (act === 'shows') actions.shows(target.dataset.shows === 'map' ? 'map' : 'image');
+      else if (act === 'fit' || act === 'full') this.#setFullSize(act === 'full');
+      else if (act === 'adjust') {
+        this.#adjustOpen = !this.#adjustOpen;
+        this.#again();
+      } else if (act === 'download') this.#download(target);
     });
+    this.#dragged();
     new ResizeObserver(() => { this.#keys.tune = ''; this.#drawTune(); }).observe(this.#tune);
     new ResizeObserver(() => this.#paintLines()).observe(this.#viewer);
   }
 
   /** @param {ImagesModel} model */
   update(model) {
+    this.#model = model;
+    const fax = model.pluginId === FAX_ID;
+    this.element.classList.toggle('fax', fax);
+    if (!fax) {
+      this.#chart = null;
+      this.#frame.classList.remove('full-size');
+      for (const part of [this.#adjust, this.#zoom]) if (!part.hidden) part.hidden = true;
+    }
     if (model.passes) {
       const doing = activity(model.liveFields);
       const shown = shownPass(model.chosen, doing, model.images);
@@ -543,6 +626,7 @@ export class ImagesView {
       this.#drawPasses(model, doing);
     } else {
       const shown = shownImage(model.chosen, model.live, model.images);
+      if (fax) this.#drawChart(shown);
       this.#drawViewer(model, shown);
       this.#drawInfo(model, shown);
       if (this.#tune.hidden) this.#tune.hidden = false;
@@ -659,14 +743,10 @@ export class ImagesView {
     const file = new Image();
     file.onload = () => {
       if (this.#overlayUrl !== url) return;
-      const { naturalWidth: width, naturalHeight: height } = file;
-      const reader = document.createElement('canvas');
-      reader.width = width;
-      reader.height = height;
-      const context = reader.getContext('2d', { willReadFrequently: true });
-      if (!context || !width || !height) return;
-      context.drawImage(file, 0, 0);
-      this.#lines = { width, height, points: linePoints(context.getImageData(0, 0, width, height).data), thickness: 0 };
+      const pixels = pixelsOf(file);
+      if (!pixels) return;
+      const { width, height, rgba: data } = pixels;
+      this.#lines = { width, height, points: linePoints(data), thickness: 0 };
       this.#paintLines();
     };
     file.src = url;
@@ -761,28 +841,43 @@ export class ImagesView {
    */
   #drawViewer(model, shown) {
     const live = shown.kind === 'live' ? shown.image : null;
+    const chart = this.#chart;
     if (live) {
-      const painted = `${live.key}:${live.rows}`;
-      if (painted !== this.#painted) { this.#painted = painted; paint(this.#canvas, live); }
+      const painted = `${live.key}:${live.rows}:${chart ? JSON.stringify(chart.by) : ''}`;
+      if (painted !== this.#painted) {
+        this.#painted = painted;
+        this.#keepingFoot(() => paint(this.#canvas, chart ? received(live) : live, chart?.by));
+      }
     }
     const ended = shown.kind === 'chosen' || shown.kind === 'latest' ? shown.image : null;
     const url = ended ? model.urls.get(ended.number) ?? '' : '';
+    // A chart corrected by hand shows on the canvas, once its file's pixels are read.
+    const redrawn = Boolean(url && chart && (chart.by.shift || chart.by.slantPpm)) && this.#paintFile(url);
     const key = JSON.stringify([shown.kind, ended && [ended.number, ended.saved], url, live?.key,
-      model.live !== null, model.images[0]?.number]);
+      model.live !== null, model.images[0]?.number, redrawn, chart && this.#adjustOpen]);
     if (key === this.#keys.viewer) return;
     this.#keys.viewer = key;
-    this.#canvas.hidden = !live;
-    this.#picture.hidden = !url;
+    this.#canvas.hidden = !live && !redrawn;
+    this.#canvas.setAttribute('aria-label', ended ? `${ended.label}, received at ${utcTime(ended.startedS)} UTC`
+      : 'The image being received');
+    this.#picture.hidden = !url || redrawn;
     if (url && this.#picture.getAttribute('src') !== url) this.#picture.setAttribute('src', url);
     if (ended) this.#picture.alt = `${ended.label}, received at ${utcTime(ended.startedS)} UTC`;
     this.#empty.hidden = Boolean(live || url);
-    this.#empty.textContent = ended ? 'Asking for the image…' : 'No image yet.';
+    const what = chart || model.pluginId === FAX_ID ? 'chart' : 'image';
+    this.#empty.textContent = ended ? `Asking for the ${what}…` : `No ${what} yet.`;
     this.#label.className = `images-label${live ? ' live' : ''}`;
     this.#label.textContent = live ? 'Live' : !ended ? ''
       : shown.kind === 'latest' ? `Latest, ${utcTime(ended.startedS)} UTC` : `${utcTime(ended.startedS)} UTC`;
     this.#label.hidden = !this.#label.textContent;
     /** @type {HTMLElement[]} */
     const tools = [];
+    if (chart) {
+      const adjust = button('Adjust', { act: 'adjust' });
+      adjust.setAttribute('aria-pressed', String(this.#adjustOpen));
+      adjust.title = 'Shift and straighten the chart';
+      tools.push(adjust);
+    }
     if (shown.kind === 'chosen') {
       if (model.live) tools.push(button('Live', { act: 'choose' }));
       else if (model.images[0] && model.images[0].number !== shown.image.number) {
@@ -793,18 +888,238 @@ export class ImagesView {
       if (ended.saved) tools.push(el('span', 'tag saved', 'Saved'));
       else {
         const save = button('Save', { act: 'save', number: String(ended.number) });
-        save.title = 'Save the image in the recordings folder';
+        save.title = `Save the ${what} in the recordings folder`;
         tools.push(save);
       }
-      if (url) {
+      if (redrawn) {
+        const download = button('Download', { act: 'download' });
+        download.title = `Download the ${what} to this device`;
+        tools.push(download);
+      } else if (url) {
         const download = el('a', 'btn', 'Download');
         download.setAttribute('href', url);
         download.setAttribute('download', imageName(model.pluginId, ended));
-        download.title = 'Download the image to this device';
+        download.title = `Download the ${what} to this device`;
         tools.push(download);
       }
     }
     this.#tools.replaceChildren(...tools);
+  }
+
+  /** The view drawn again as it is, for what changed here alone. */
+  #again() {
+    if (this.#model) this.update(this.#model);
+  }
+
+  /**
+   * Shift and Straighten under a chart: a slider each, − and + a pixel at a
+   * time, and Reset. A slider corrects the chart here as it moves, and for
+   * every interface once released.
+   * @param {ImagesActions} actions
+   */
+  #makeAdjust(actions) {
+    /**
+     * Correct the chart shown, and once `done` tell the engine.
+     * @param {Partial<Adjustment>} by
+     * @param {boolean} done
+     */
+    const correct = (by, done) => {
+      const chart = this.#chart;
+      // Another chart came to show under the hand: the one that it corrects is not this one.
+      if (!chart || (this.#hand && this.#hand.sentMs === null && this.#hand.key !== chart.key)) return;
+      this.#hand = { key: chart.key, by: { ...chart.by, ...by }, sentMs: done ? Date.now() : null };
+      if (done) actions.adjust(chart.key, this.#hand.by);
+      this.#again();
+    };
+    /** The slider let go: the engine is told of the chart that it moved, unless it was. */
+    const released = () => {
+      const hand = this.#hand;
+      if (!hand || hand.sentMs !== null) return false;
+      hand.sentMs = Date.now();
+      actions.adjust(hand.key, hand.by);
+      this.#again();
+      return true;
+    };
+    const half = () => Math.floor((this.#chart?.width ?? 0) / 2);
+    const set = {
+      /** @param {number} value @param {boolean} done */
+      shift: (value, done) => correct({ shift: Math.min(half(), Math.max(-half(), value)) }, done),
+      /** @param {number} value @param {boolean} done */
+      straighten: (value, done) => {
+        const { width, lines } = this.#chart ?? { width: 0, lines: 0 };
+        correct({ slantPpm: slantFor(value, width, lines) }, done);
+      },
+    };
+    const now = {
+      shift: () => this.#chart?.by.shift ?? 0,
+      straighten: () => (this.#chart ? slantAcross(this.#chart.by.slantPpm, this.#chart.width, this.#chart.lines) : 0),
+    };
+    /** @param {'shift' | 'straighten'} name @param {string} words @param {string} less @param {string} more */
+    const row = (name, words, less, more) => {
+      const slider = /** @type {HTMLInputElement} */ (el('input'));
+      slider.type = 'range';
+      slider.step = '1';
+      slider.setAttribute('aria-label', words);
+      slider.addEventListener('input', () => set[name](Number(slider.value), false));
+      slider.addEventListener('change', () => { if (!released()) set[name](Number(slider.value), true); });
+      // Brought back to where it was, a slider lets go without a change.
+      for (const end of ['pointerup', 'pointercancel', 'blur']) slider.addEventListener(end, () => setTimeout(released));
+      /** @param {string} text @param {string} title @param {number} by */
+      const step = (text, title, by) => {
+        const b = button(text, {});
+        b.title = title;
+        b.setAttribute('aria-label', `${words}: ${title.toLowerCase()}`);
+        b.addEventListener('click', () => set[name](now[name]() + by, true));
+        return b;
+      };
+      const track = el('span', 'adjust-slider');
+      track.append(slider);
+      const text = el('output');
+      const line = el('div', 'adjust-row');
+      line.append(el('span', 'adjust-name', words), step('−', less, -1), track, step('+', more, 1), text);
+      this.#adjust.append(line);
+      return { slider, text };
+    };
+    this.#adjust.setAttribute('role', 'group');
+    this.#adjust.setAttribute('aria-label', 'Adjust the chart');
+    const rows = { shift: row('shift', 'Shift', 'To the left', 'To the right'),
+      straighten: row('straighten', 'Straighten', 'Its foot to the left', 'Its foot to the right') };
+    this.#reset.addEventListener('click', () => correct({ shift: 0, slantPpm: 0 }, true));
+    const foot = el('div', 'adjust-foot');
+    foot.append(el('p', 'note', 'Kept with the chart, on every device. The lines stay as received.'), this.#reset);
+    this.#adjust.append(foot);
+    return rows;
+  }
+
+  /**
+   * The weather fax's own around the chart shown: how it is corrected, by
+   * the hand that corrects it here or as the engine says, the strip, and
+   * Fit | Full size.
+   * @param {Shown} shown
+   */
+  #drawChart(shown) {
+    const image = shown.kind === 'none' ? null : shown.image;
+    if (image) {
+      const told = adjustmentOf(image.fields);
+      const hand = this.#hand;
+      if (hand && hand.sentMs !== null && (hand.key !== image.key || Date.now() - hand.sentMs > HAND_MS
+        || (told.shift === hand.by.shift && Math.abs(told.slantPpm - hand.by.slantPpm) < 1e-6))) this.#hand = null;
+      this.#chart = { key: image.key, width: image.width, lines: 'rows' in image ? image.rows : image.height,
+        by: this.#hand?.key === image.key ? this.#hand.by : told };
+    } else this.#chart = null;
+    const chart = this.#chart;
+    this.#frame.classList.toggle('received', shown.kind === 'live');
+    this.#frame.classList.toggle('full-size', this.#fullSize);
+    // A pixel of the chart a pixel of the screen.
+    if (chart) this.#frame.style.setProperty('--chart-width', `${chart.width / (window.devicePixelRatio || 1)}px`);
+    if (this.#zoom.hidden === Boolean(chart)) this.#zoom.hidden = !chart;
+    this.#zoom.querySelectorAll('button').forEach((b) => {
+      const pressed = String((b.dataset.act === 'full') === this.#fullSize);
+      if (b.getAttribute('aria-pressed') !== pressed) b.setAttribute('aria-pressed', pressed);
+    });
+    const open = Boolean(chart) && this.#adjustOpen;
+    if (this.#adjust.hidden === open) this.#adjust.hidden = !open;
+    if (!chart || !open) return;
+    const { shift, straighten } = this.#rows;
+    for (const [{ slider, text }, reach, value] of /** @type {const} */ ([
+      [shift, Math.floor(chart.width / 2), chart.by.shift],
+      [straighten, STRAIGHTEN_MAX, slantAcross(chart.by.slantPpm, chart.width, chart.lines)]])) {
+      if (slider.max !== String(reach)) { slider.min = String(-reach); slider.max = String(reach); }
+      const at = String(Math.min(reach, Math.max(-reach, value)));
+      if (slider.value !== at) slider.value = at;
+      if (text.textContent !== signed(value)) text.textContent = signed(value);
+    }
+    const plain = !chart.by.shift && !chart.by.slantPpm;
+    if (this.#reset.disabled !== plain) this.#reset.disabled = plain;
+  }
+
+  /**
+   * The chart shown corrected on the canvas, from its file's pixels, read
+   * once: false until they are.
+   * @param {string} url
+   */
+  #paintFile(url) {
+    if (this.#file.url !== url) {
+      this.#file = { url, image: null };
+      const file = new Image();
+      file.onload = () => {
+        if (this.#file.url !== url) return;
+        this.#file.image = pixelsOf(file);
+        this.#again();
+      };
+      file.src = url;
+    }
+    const { image } = this.#file, by = this.#chart?.by;
+    if (!image || !by) return false;
+    const painted = `${url}:${JSON.stringify(by)}`;
+    if (painted !== this.#painted) { this.#painted = painted; paint(this.#canvas, image, by); }
+    return true;
+  }
+
+  /**
+   * Download the chart as corrected, a PNG file made here.
+   * @param {HTMLElement} from  Download, pressed
+   */
+  #download(from) {
+    const model = this.#model;
+    const image = model?.images.find((one) => one.key === this.#chart?.key);
+    if (!model || !image) return;
+    this.#canvas.toBlob((png) => {
+      if (!png) return;
+      const link = /** @type {HTMLAnchorElement} */ (el('a'));
+      link.href = URL.createObjectURL(png);
+      link.download = imageName(model.pluginId, image);
+      from.after(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+    }, 'image/png');
+  }
+
+  /** @param {boolean} full */
+  #setFullSize(full) {
+    if (this.#fullSize === full) return;
+    this.#fullSize = full;
+    this.#again();
+    this.#frame.scrollTo(0, full && this.#frame.classList.contains('received') ? this.#frame.scrollHeight : 0);
+  }
+
+  /**
+   * Paint a chart that grows: seen at its own size at its latest line, it
+   * stays there.
+   * @param {() => void} painting
+   */
+  #keepingFoot(painting) {
+    const frame = this.#frame;
+    const follows = this.#fullSize && frame.scrollHeight - frame.scrollTop - frame.clientHeight < 4;
+    painting();
+    if (follows) frame.scrollTop = frame.scrollHeight;
+  }
+
+  /** A chart at its own size moved by the mouse, as a finger scrolls it. */
+  #dragged() {
+    /** @type {{id: number, x: number, y: number, left: number, top: number} | null} */
+    let from = null;
+    const frame = this.#frame;
+    frame.addEventListener('pointerdown', (event) => {
+      const { left, top } = frame.getBoundingClientRect();
+      if (!frame.classList.contains('full-size') || event.pointerType !== 'mouse' || event.button !== 0
+        // Its scroll bars.
+        || event.clientX - left >= frame.clientWidth || event.clientY - top >= frame.clientHeight) return;
+      from = { id: event.pointerId, x: event.clientX, y: event.clientY, left: frame.scrollLeft, top: frame.scrollTop };
+      frame.setPointerCapture(event.pointerId);
+      event.preventDefault();
+    });
+    frame.addEventListener('pointermove', (event) => {
+      if (!from || event.pointerId !== from.id) return;
+      frame.scrollLeft = from.left + from.x - event.clientX;
+      frame.scrollTop = from.top + from.y - event.clientY;
+    });
+    // The browser would carry the image itself away.
+    frame.addEventListener('dragstart', (event) => {
+      if (frame.classList.contains('full-size')) event.preventDefault();
+    });
+    for (const end of ['pointerup', 'pointercancel']) frame.addEventListener(end, () => { from = null; });
   }
 
   /**
@@ -813,7 +1128,8 @@ export class ImagesView {
    */
   #drawInfo(model, shown) {
     const image = shown.kind === 'chosen' || shown.kind === 'latest' ? shown.image : null;
-    this.#drawParts(infoParts(shown, model.liveFields, problemOf(model, image)));
+    const problem = problemOf(model, image);
+    this.#drawParts(model.pluginId === FAX_ID ? chartInfo(shown, problem) : infoParts(shown, model.liveFields, problem));
   }
 
   /** @param {InfoPart[]} parts */
@@ -831,9 +1147,12 @@ export class ImagesView {
     const ratio = window.devicePixelRatio || 1;
     const width = Math.round(canvas.clientWidth * ratio), height = Math.round(canvas.clientHeight * ratio);
     const fields = this.#tuneFields ?? {};
-    const key = JSON.stringify([width, height, fields.spectrum, fields.spectrum_hz]);
+    const fax = this.#model?.pluginId === FAX_ID;
+    const [usual, among] = fax ? [FAX_SPAN, FAX_MARKS] : [SSTV_SPAN, MARKS];
+    const key = JSON.stringify([width, height, fax, fields.spectrum, fields.spectrum_hz]);
     if (key === this.#keys.tune || !width || !height) return;
     this.#keys.tune = key;
+    canvas.setAttribute('aria-label', `Tuning: the audio's spectrum from ${usual[0]} to ${usual[1]} Hz`);
     canvas.width = width;
     canvas.height = height;
     const g = canvas.getContext('2d');
@@ -843,9 +1162,9 @@ export class ImagesView {
     g.clearRect(0, 0, width, height);
     g.fillStyle = rgba(SCREEN.white, 0.03);
     g.fillRect(0, 0, width, area);
-    const span = Array.isArray(fields.spectrum_hz) ? fields.spectrum_hz : [1000, 2500];
-    const scene = tuneScene({ ...fields, spectrum_hz: span }, width, area)
-      ?? tuneScene({ spectrum: [0], spectrum_hz: [1000, 2500] }, width, area);
+    const span = Array.isArray(fields.spectrum_hz) ? fields.spectrum_hz : usual;
+    const scene = tuneScene({ ...fields, spectrum_hz: span }, width, area, among)
+      ?? tuneScene({ spectrum: [0], spectrum_hz: usual }, width, area, among);
     if (!scene) return;
     g.fillStyle = SCREEN.blue;
     if (Array.isArray(fields.spectrum)) {
@@ -872,14 +1191,19 @@ export class ImagesView {
 
   /** @param {ImagesModel} model */
   #drawGallery(model) {
-    const live = model.live;
+    const live = model.live, fax = model.pluginId === FAX_ID;
     if (live) {
-      const painted = `${live.key}:${live.rows}`;
-      if (this.#thumb.dataset.painted !== painted) { this.#thumb.dataset.painted = painted; paint(this.#thumb, live); }
+      const by = fax ? adjustmentOf(live.fields) : null;
+      const painted = `${live.key}:${live.rows}:${by ? JSON.stringify(by) : ''}`;
+      if (this.#thumb.dataset.painted !== painted) {
+        this.#thumb.dataset.painted = painted;
+        paint(this.#thumb, fax ? received(live) : live, by);
+      }
     }
     const progress = live ? `${(100 * live.rows / live.height).toFixed(1)}%` : '';
-    const key = JSON.stringify([live && [live.key, live.label], model.chosen,
-      model.images.map((image) => [image.number, caption(image), galleryUrl(model, image)])]);
+    const key = JSON.stringify([fax, live && [live.key, live.label], model.chosen,
+      model.images.map((image) => [image.number, caption(image), galleryUrl(model, image),
+        fax ? adjustmentOf(image.fields) : null])]);
     if (key === this.#keys.gallery) {
       const bar = /** @type {HTMLElement | null} */ (this.#gallery.querySelector('.images-progress i'));
       if (bar && bar.style.width !== progress) bar.style.width = progress;
@@ -897,7 +1221,7 @@ export class ImagesView {
       progressBar.append(bar);
       const words = el('div', 'images-caption');
       words.append(el('span', 'tag live', 'receiving'), el('span', '', live.label));
-      item.append(this.#thumb, words, progressBar);
+      item.append(this.#thumb, words, ...(fax ? [] : [progressBar]));      // nothing tells a chart's length
       items.push(item);
     }
     for (const image of model.images) {
@@ -906,10 +1230,18 @@ export class ImagesView {
       item.setAttribute('aria-pressed', String(image.number === model.chosen));
       item.setAttribute('aria-label', `${label}, ${time} UTC${incomplete ? ', incomplete' : ''}${saved ? ', saved' : ''}`);
       const url = galleryUrl(model, image);
+      const by = fax ? adjustmentOf(image.fields) : null;
       if (url) {
-        const picture = el('img');
-        picture.setAttribute('src', url);
-        picture.setAttribute('alt', '');
+        const picture = /** @type {HTMLImageElement} */ (el('img'));
+        picture.alt = '';
+        if (by && (by.shift || by.slantPpm)) picture.onload = () => {
+          const canvas = /** @type {HTMLCanvasElement} */ (el('canvas'));
+          const pixels = pixelsOf(picture);
+          if (!pixels) return;
+          paint(canvas, pixels, scaled(by, image, pixels));
+          picture.replaceWith(canvas);
+        };
+        picture.src = url;
         item.append(picture);
       } else item.append(el('span', 'images-pending'));
       const words = el('div', 'images-caption');
@@ -919,20 +1251,21 @@ export class ImagesView {
       item.append(words);
       items.push(item);
     }
-    if (!items.length) items.push(el('p', 'note empty', 'No image yet.'));
+    if (!items.length) items.push(el('p', 'note empty', fax ? 'No chart yet.' : 'No image yet.'));
     this.#gallery.replaceChildren(...items);
   }
 
   /** @param {ImagesModel} model */
   #drawFoot(model) {
     if (this.#journalSlot.firstChild !== model.journal) this.#journalSlot.replaceChildren(model.journal);
-    const key = JSON.stringify([model.foot, model.images.length, model.passes]);
+    const key = JSON.stringify([model.foot, model.images.length, model.pluginId]);
     if (key === this.#keys.foot) return;
     this.#keys.foot = key;
     this.element.dataset.foot = model.foot;
     const gallery = model.passes ? 'Passes' : 'Gallery';
     this.#galleryTitle.textContent = gallery;
-    this.#gallery.setAttribute('aria-label', model.passes ? 'Passes, the newest first' : 'Images, the newest first');
+    this.#gallery.setAttribute('aria-label', `${model.passes ? 'Passes' : model.pluginId === FAX_ID ? 'Charts'
+      : 'Images'}, the newest first`);
     const views = /** @type {const} */ ([['gallery', `${gallery} (${model.images.length})`], ['journal', 'Journal']]);
     this.#switch.replaceChildren(...views.map(([view, text]) => {
       const b = button(text, { act: 'foot', foot: view }, '');

@@ -72,6 +72,7 @@ import {
   unfollowedText, upText,
 } from './schedule.js';
 import { SATELLITES_ID, headText, noticeOf, satelliteRows } from './satellitetab.js';
+import { FAX_ID, STATION_KEY, khz, stationGroups, stationLine } from './faxtab.js';
 import { FT8_ID, headWhere, legendItems, slotsLine } from './ft8tab.js';
 import {
   LORA_ID, channelsLine, formatLegend, lineHead, loraCell, loraColumns, loraDetails, loraRow,
@@ -804,6 +805,10 @@ export class PluginsPane {
         this.#drawBody();
       },
       save: (number) => { if (this.#tab !== null) this.#host.stream.sendPlugin(this.#tab, { save: number }); },
+      adjust: (key, by) => {
+        if (this.#tab === null) return;
+        this.#host.stream.sendPlugin(this.#tab, { adjust: { key, shift: by.shift, slant_ppm: by.slantPpm } });
+      },
       foot: (foot) => { this.#imagesFoot = foot; this.#drawBody(); },
       view: (view) => {
         if (this.#tab === null) return;
@@ -1967,6 +1972,7 @@ export class PluginsPane {
         : entry.id === SATELLITES_ID ? headText(this.#satellites?.satellites ?? null,
           this.#results.get(entry.id)?.entities ?? [], Date.now() / 1000)
           : entry.id === FT8_ID ? headWhere(state, this.#host.capture()) ?? inputText(entry, state)
+          : entry.id === FAX_ID && state.input === 'channel' && state.frequencyHz ? `${khz(state.frequencyHz)} kHz`
             // LoRa's and NAVTEX's line under the head names their channels.
             : takenInput(entry, state) === 'receiver' 
               || (entry.id === NAVTEX_ID ? frequenciesLine(state, this.#host.capture())
@@ -2063,7 +2069,8 @@ export class PluginsPane {
    * clock's offset, or what to do while none of its frequencies lies
    * within the span; or LoRa's channels (loratab.js) or NAVTEX's
    * frequencies (navtextab.js), in the place of the band hopping, or the
-   * pagers' FLEX messages dropped (`droppedLine`);
+   * pagers' FLEX messages dropped (`droppedLine`), or the weather fax's
+   * station (faxtab.js);
    * hidden for the other tabs. Made again only when what it holds
    * changes, its figures moving on in place each second.
    * @param {PluginEntry | undefined} entry
@@ -2076,6 +2083,8 @@ export class PluginsPane {
         hop: channelsLine(state, this.#host.capture(), this.#state?.holder === entry.id) }
         : entry?.id === NAVTEX_ID
           ? { slots: [], clock: null, advice: null, hop: frequenciesLine(state, this.#host.capture()) }
+        : entry?.id === FAX_ID && state?.state === 'running'
+          ? { slots: [], clock: null, advice: null, hop: stationLine(this.#live.get(entry.id)?.fields ?? {}) }
         : entry?.id === PAGERS_ID
           ? { slots: [], clock: null, advice: null, hop: droppedLine(this.#results.get(entry.id)) }
           : null;
@@ -3674,12 +3683,22 @@ export class PluginsPane {
         select.dataset.setting = setting.key;
         // Those that the band plan in use leaves, LoRa's bands, and the one chosen, which another plan may not have.
         const offered = state.reservation?.offered[setting.key];
-        for (const option of setting.options) {
-          if (offered && option.value !== value && !offered.includes(option.value)) continue;
-          const o = el('option', '', option.name);
-          o.value = option.value;
-          o.selected = option.value === value;
-          select.append(o);
+        // The weather fax's stations, each its frequencies under its name.
+        const groups = entry.id === FAX_ID && setting.key === STATION_KEY ? stationGroups(setting.options)
+          : [{ station: null, options: setting.options }];
+        for (const group of groups) {
+          const into = group.station === null ? select : el('optgroup');
+          if (into !== select) {
+            into.setAttribute('label', String(group.station));
+            select.append(into);
+          }
+          for (const option of group.options) {
+            if (offered && option.value !== value && !offered.includes(option.value)) continue;
+            const o = el('option', '', option.name);
+            o.value = option.value;
+            o.selected = option.value === value;
+            into.append(o);
+          }
         }
         field.append(select);
       } else {

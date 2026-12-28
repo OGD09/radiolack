@@ -465,6 +465,51 @@ class ImagesTest(unittest.TestCase):
         results.add(Output(pictures=[self.picture("4", 0)]), 3.0)
         self.assertEqual(results.latest_image(), 3)
 
+    def test_an_image_adjusted_by_hand_from_its_first_rows_on(self) -> None:
+        results = Results(images=1)
+        self.assertFalse(results.adjust("a", 3, 0.0))
+        results.add(Output(live=Live({}, self.picture("a", 2, height=4, fields={"n": 1}))), 1.0)
+        version, live_version = results.version, results.live_version
+        self.assertTrue(results.adjust("a", 3, -12.5))
+        self.assertEqual((results.version, results.live_version), (version, live_version + 1))
+        self.assertTrue(results.adjust("a", 3, -12.5))        # as it is: nothing changes
+        self.assertEqual(results.live_version, live_version + 1)
+        # Its rows come on, as received, and it ends so adjusted.
+        results.add(Output(live=Live({}, self.picture("a", 3, height=4, fields={"n": 2}))), 2.0)
+        fields, image, pixels = results.live(None, 0)
+        self.assertEqual((image["fields"], len(pixels)), ({"n": 2, "shift": 3, "slant_ppm": -12.5}, 3 * 3 * 3))
+        results.add(Output(live=Live({}), pictures=[self.picture("a", 4, fields={"n": 3})]), 3.0)
+        [listed] = results.images()
+        self.assertEqual((listed["key"], listed["fields"]), ("a", {"n": 3, "shift": 3, "slant_ppm": -12.5}))
+        self.assertEqual(results.image(1)["adjusted"], (3, -12.5))
+        # Saved so; adjusted otherwise while it was being saved, it is not.
+        results.saved(1)
+        self.assertFalse(results.images()[0]["saved"])
+        results.saved(1, (3, -12.5))
+        self.assertTrue(results.images()[0]["saved"])
+        # Taken back, it is as received, no longer the one saved.
+        version = results.version
+        self.assertTrue(results.adjust("a", 0, 0.0))
+        [listed] = results.images()
+        self.assertEqual((listed["fields"], listed["saved"], results.version), ({"n": 3}, False, version + 1))
+        self.assertIsNone(results.image(1)["adjusted"])
+        # Gone from the gallery, it takes its adjustment with it.
+        results.adjust("a", 1, 0.0)
+        results.add(Output(live=Live({}), pictures=[self.picture("b", 4)]), 4.0)
+        self.assertFalse(results.adjust("a", 2, 0.0))
+        self.assertEqual(results._adjusted, {})
+
+    def test_a_png_file_reads_back_as_written_and_no_other(self) -> None:
+        noise = np.random.default_rng(2).integers(0, 256, (5, 7, 3), np.uint8)
+        for pixels in (noise, noise[:, :, 0]):
+            np.testing.assert_array_equal(pngfile.decode(pngfile.encode(pixels)), pixels)
+        data = pngfile.encode(noise)
+        at = data.index(b"IHDR") + 12
+        for wrong in (b"", b"GIF89a", data[:20], data[:60], data[:at] + b"\x10" + data[at + 1:],
+                      data[:at + 1] + b"\x06" + data[at + 2:]):
+            with self.subTest(wrong=wrong[:30]), self.assertRaises(ValueError):
+                pngfile.decode(wrong)
+
     def test_refuses_images_it_cannot_keep(self) -> None:
         results = Results(images=2)
         for output in (Output(pictures=[Picture("a", 1.0, "x", np.zeros(6, np.uint8), 2)]),

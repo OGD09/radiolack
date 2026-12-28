@@ -885,6 +885,7 @@ html.one-view #pane-body.with-map .map { flex: 1 1 auto; border-bottom: 0; }
 .images-tab [hidden] { display: none !important; }
 .images-main { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
 .images-viewer { position: relative; flex: 1 1 0; min-height: 120px; }
+.images-frame { position: absolute; inset: 0; }
 .images-viewer canvas, .images-viewer img {
   position: absolute; inset: 8px; width: calc(100% - 16px); height: calc(100% - 16px); object-fit: contain;
 }
@@ -959,6 +960,43 @@ html.pane-full:not(.one-view) .images-tab:not(.side-map) .images-gallery {
   scroll-snap-type: none;
 }
 html.pane-full:not(.one-view) .images-tab:not(.side-map) .images-gallery > .images-item { width: auto; }
+/* The weather fax's tab: the chart between its buttons, at the top while it is received, or at its own size, which
+   scrolls; Shift and Straighten in a well under it, a mark at each slider's middle. */
+.images-tab.fax .images-frame { inset: 44px 0; }
+html.one-view .images-tab.fax .images-frame { inset: 48px 0; }
+.images-tab.fax .images-frame canvas, .images-tab.fax .images-frame img { inset: 0 8px; height: 100%; }
+.images-tab.fax .images-frame.received canvas { object-position: top; }
+.images-tab.fax .images-frame.full-size { overflow: auto; overscroll-behavior: contain; cursor: grab; }
+.images-tab.fax .images-frame.full-size:active { cursor: grabbing; }
+.images-tab.fax .images-frame.full-size canvas, .images-tab.fax .images-frame.full-size img {
+  position: static; width: var(--chart-width); height: auto;
+}
+.images-viewer > .images-views { position: absolute; left: 12px; bottom: 8px; }
+.images-tab.fax .images-tools { top: 8px; }
+.images-tab.fax .images-item canvas, .images-tab.fax .images-item img, .images-tab.fax .images-item .images-pending {
+  aspect-ratio: 3 / 2;
+}
+.images-tab.fax .images-gallery, .images-tab.fax .images-journal { height: 142px; }
+.images-adjust { flex: none; margin: 2px 12px 8px; padding: 6px 12px 8px; background: var(--well); border-radius: 8px; }
+.adjust-row { display: flex; align-items: center; gap: 8px; min-height: 34px; }
+.adjust-name { flex: 0 0 66px; }
+.adjust-row .btn { flex: none; min-width: 32px; }
+.adjust-slider { position: relative; flex: 1 1 0; min-width: 0; display: flex; align-items: center; }
+.adjust-slider::before {
+  content: ""; position: absolute; left: calc(50% - 1px); top: calc(50% - 7px); width: 2px; height: 14px;
+  background: var(--muted); border-radius: 1px;
+}
+/* Its zero at the middle, so that no side of the track fills, as a native slider's does. */
+.adjust-slider input { position: relative; appearance: none; height: 24px; background: transparent; }
+.adjust-slider input::-webkit-slider-runnable-track { height: 3px; border-radius: 2px; background: var(--line); }
+.adjust-slider input::-moz-range-track { height: 3px; border-radius: 2px; background: var(--line); }
+.adjust-slider input::-webkit-slider-thumb {
+  appearance: none; width: 16px; height: 16px; margin-top: -6.5px; border-radius: 50%; background: var(--accent);
+}
+.adjust-slider input::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--accent); }
+.adjust-row output { flex: 0 0 40px; text-align: right; font-variant-numeric: tabular-nums; }
+.adjust-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.adjust-foot .note { margin: 0; }
 /* Meteor-M's tab: Image | Map at its head, the map in place of the image; over the whole window, the map beside
    the image, over the gallery and the journal. */
 .images-top { flex: none; margin: 6px 8px 0; }

@@ -12,13 +12,16 @@
  * listening or to reserve the receiver; a plugin of the VFO's audio, while
  * the VFO is on its entry, or while Follow holds the VFO on a satellite's
  * downlink whose use names it, such as an ISS event's SSTV, wherever the
- * Doppler and the offset put the VFO. A plugin that runs, waits or stopped on the
+ * Doppler and the offset put the VFO; the weather fax, which the band plans
+ * do not name, while the VFO is near a station of its own list (faxtab.js),
+ * a press starting it on that station. A plugin that runs, waits or stopped on the
  * receiver shown shows its chip instead, and one of private correspondence
  * is never suggested. No DOM: pane.js draws them.
  */
 
 import { formatFrequency } from './frequency.js';
 import { SPOT_TOLERANCE_HZ } from './channels.js';
+import { FAX_ID, khz, stationNear } from './faxtab.js';
 import { isActive } from './plugins.js';
 
 /** @typedef {import('./stream.js').PluginEntry} PluginEntry */
@@ -233,6 +236,17 @@ export function suggestions(decoded, plugins, state, reach) {
     if (entry.family === 'private') continue;
     const current = state.plugins.find((one) => one.id === entry.id);
     if (!current || isActive(current)) continue;
+    if (entry.id === FAX_ID) {
+      const near = stationNear(entry, reach.vfoHz);
+      const station = near && { decoder: entry.id, from: near.frequencyHz, to: near.frequencyHz, f: near.frequencyHz,
+        type: '' };
+      if (!station || !withinReach('channel', station, reach, null, [])) continue;
+      found.push({ audio: false, distance: distance(station, reach.vfoHz),
+        suggestion: { id: entry.id, name: entry.name, press: 'start', frequencyHz: near.frequencyHz,
+          settings: near.settings, label: `Decode ${entry.name} ${khz(near.frequencyHz)}`,
+          title: `Start ${entry.name} on its station at ${khz(near.frequencyHz)} kHz` } });
+      continue;
+    }
     let best = null, bestDistance = Infinity;
     for (const one of decoded) {
       if (one.decoder !== entry.id || !suggestedOn(entry, one)) continue;

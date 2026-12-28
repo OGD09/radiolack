@@ -151,11 +151,17 @@ def corrected(pixels: np.ndarray, shift: int = 0, slant_ppm: float = 0.0) -> np.
     lines, across = pixels.shape
     moves = np.rint(slant_ppm * 1e-6 * across * np.arange(lines)).astype(np.int64) - shift
     # A chart is one long line, wrapped: what leaves a line on one side is the next one's, or the one before's.
-    places = np.arange(lines)[:, None] * across + np.arange(across) + moves[:, None]
-    # Nothing comes before the first line nor after the last one: their own other side.
-    places = np.where(places < 0, places % across, places)
-    places = np.where(places >= lines * across, (lines - 1) * across + places % across, places)
-    return pixels.reshape(-1)[places]
+    chart, out = pixels.reshape(-1), np.empty_like(pixels)
+    # Line by line, as the places of the longest chart's points would take 340 MiB.
+    for line, first in enumerate((np.arange(lines) * across + moves).tolist()):
+        if 0 <= first <= (lines - 1) * across:
+            out[line] = chart[first:first + across]
+            continue
+        # Nothing comes before the first line nor after the last one: their own other side.
+        places = first + np.arange(across)
+        places = np.where(places < 0, places % across, places)
+        out[line] = chart[np.where(places >= lines * across, (lines - 1) * across + places % across, places)]
+    return out
 
 
 class _Track:

@@ -781,8 +781,8 @@ receivers hear into data.
    in 0.51.0, no station received yet ([`plugins.md`](plugins.md), Where
    NAVTEX stands); the fax's spike's five rules passed the same day too
    ([`plugins.md`](plugins.md), The fax's spike's result), its engine
-   built ([`plugins.md`](plugins.md), Where the fax stands), its tab to come. The map's online tiles, brought forward,
-   are done (0.33.0, and the satellite background in 0.37.1).
+   and its tab built, unreleased ([`plugins.md`](plugins.md), Where the
+   fax stands). The map's online tiles, brought forward, are done (0.33.0, and the satellite background in 0.37.1).
 
 Done when, for ADS-B's step: started with `--decode adsb` next to the
 receivers, Radiolack shows the aircraft within reach in a table and on

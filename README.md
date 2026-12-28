@@ -2162,7 +2162,10 @@ rate of 1 MS/s or above, so that a press never starts them waiting.
 AIS's, "Decode AIS 162.000", shows while its channel, the centre of the
 plan's AIS band between AIS 1 and AIS 2, lies within the span, 40 kHz
 from its edges, at a rate of 144 kS/s or above: a press starts it on
-that channel, touching neither the VFO nor the receiver.
+that channel, touching neither the VFO nor the receiver. The weather
+fax's, such as "Decode Weather fax 7880", shows while the VFO is within
+3 kHz of a frequency of its stations' list, the signal's middle or a
+receiver's dial in USB: a press starts it on that station.
 With several plugins within reach, each has its button, on its frequency nearest the VFO. Once the
 plugin runs, its chip takes the button's place; after Stop, the button
 comes back. A start from it opens the pane beside the spectrum on a
@@ -3437,8 +3440,19 @@ charts stay in memory until the weather fax stops; **Save every chart**,
 off at first, saves each as a PNG file such as
 `2026-12-27_14-30-00Z_fax_hamburg.png` in the recordings folder as it
 ends. Fading and interference show as noise: a fax has no error
-correction. A chart that leans tells a receiver's clock a little off: set
-its frequency correction, which the lines follow.
+correction.
+
+Its tab shows the chart being received, line after line, with the audio's
+spectrum under it, its black at 1500 Hz and its white at 2300 Hz, and the
+charts received in the **Gallery**; a press on one shows it large, with
+Save and Download. **Fit** shows the whole chart, **Full size** each of
+its pixels, moved by the mouse or a finger. **Adjust** corrects a chart by
+hand, being received or not: **Shift** moves it sideways, as one joined
+late begins anywhere in its line, and **Straighten** moves its foot, for
+one that leans. Both are kept with the chart, on every device, and in the
+file saved; **Reset** gives the lines back as received. Every chart
+leaning the same way tells a receiver's clock a little off: set its
+frequency correction, which the lines follow.
 
 The list of 21 stations comes from the United States' National Weather
 Service, of 7 March 2025, which says itself that it may be incomplete or
