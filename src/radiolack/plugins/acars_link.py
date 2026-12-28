@@ -61,7 +61,7 @@ SYNC = (0xAB, 0x2A, 0x16, 0x16, 0x01)   # ``+``, ``*``, two ``SYN``, ``SOH``, li
 HEADER = 12                             # characters: mode, registration, acknowledgement, label, block identifier
 TEXT_MAX = 220
 LENGTH_MAX = HEADER + 1 + TEXT_MAX + 3  # with ``STX``, ``ETX`` and the check
-CORRECTIONS = 1                         # wrong bits put right in a block, at most
+CORRECTIONS = 1                         # wrong bits put right in a block, at most: two let a false block through
 
 
 @dataclass(frozen=True)

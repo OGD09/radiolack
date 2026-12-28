@@ -333,7 +333,7 @@ the blocks of its test modulator (tests/acars_modulator.py, loaded from its
 file): fictitious aircraft's, their texts of none to 220 characters, their
 carriers within 1 kHz of the channel's centre, their clocks within 100 ppm
 and their modulation depths from 60 to 90%, at C/N of the carrier in 25 kHz
-from 2 to 16 dB over white noise, against the rules proposed to the owner
+from 2 to 16 dB over white noise, against the rules set with the owner
 on 2026-12-28, before the measure:
 
 1. Processor time: from 2.4 MS/s, back to back, the channels' filters

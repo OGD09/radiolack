@@ -2731,6 +2731,9 @@ the history under the tag `v0.1.0`.
   about four minutes with its defaults. The weather fax's: `python3
   tools/measure_plugins.py --plugin fax [--runs N] [--charts C]
   [--seconds S] [--noise-s S] [--seed N] [--output FILE]`; about four
+  minutes with its defaults. ACARS's: `python3
+  tools/measure_plugins.py --plugin acars [--runs N] [--messages M]
+  [--seconds S] [--noise-s S] [--seed N] [--output FILE]`; about six
   minutes with its defaults.
 - DRM's decoder on recordings: `python3 tools/measure_drm.py RECORDING ...
   [--frequency HZ] [--iterations 0,1,2] [--seconds S] [--output FILE]`,

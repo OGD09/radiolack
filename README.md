@@ -997,8 +997,8 @@ aircraft's data link, on fictitious aircraft's messages at C/N in 25 kHz
 from 2 to 16 dB, their carriers and clocks off: the processor time of five
 busy channels, the messages found with no wrong bit put right, one and two
 at most, and any message returned that was not sent, over an hour of noise
-alone too; `--messages` sets how many each run sends at each C/N. None of
-them needs a receiver.
+alone too; `--messages` sets how many each run sends at each C/N; about
+six minutes. None of them needs a receiver.
 
 `tools/measure_drm.py` measures DRM's channel decoder on I/Q recordings
 that Radiolack made of DRM broadcasts
