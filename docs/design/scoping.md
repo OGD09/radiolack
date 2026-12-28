@@ -785,7 +785,9 @@ receivers hear into data.
    requests merged from 2026-12-27 to 2026-12-28 (#426 to #429) and
    released in 0.52.0, no station received yet
    ([`plugins.md`](plugins.md), Where the fax stands); then ACARS,
-   designed on 2026-12-28 (see Decisions), its spike next. The map's online tiles, brought forward, are done (0.33.0, and the satellite background in 0.37.1).
+   designed on 2026-12-28 (see Decisions), its spike's four rules passed
+   the same day ([`plugins.md`](plugins.md), ACARS's spike's result), its
+   engine next. The map's online tiles, brought forward, are done (0.33.0, and the satellite background in 0.37.1).
 
 Done when, for ADS-B's step: started with `--decode adsb` next to the
 receivers, Radiolack shows the aircraft within reach in a table and on

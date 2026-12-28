@@ -1,0 +1,248 @@
+"""ACARS's blocks made from known content, as an aircraft or a ground
+station sends them, for the tests and tools/measure_plugins.py
+(docs/design/plugins.md, ACARS, the thirteenth plugin): fictitious
+messages, never a recording. The registrations begin with ``QQ``, which no
+country has, as ITU leaves the Q prefixes out, and the flights with ``XX``.
+
+Written from WAVECOM's public description of ACARS, apart from the
+plugin's code (radiolack/plugins/acars_link.py): ``bits`` lays a block out
+one bit after another, sixteen characters of ones, ``+*``, two ``SYN``,
+``SOH``, the block, its check, ``DEL``, each character's seven bits the
+lowest first, then its odd parity; ``check_bits`` divides the block by the
+polynomial in a register of sixteen bits, bit after bit.
+
+``Transmission`` sends them at 2400 bits a second by keying the audio of an
+AM carrier: a bit equal to the one before is a whole period of 2400 Hz, one
+that changes half a period of 1200 Hz, the wave crossing zero between two
+bits, its phase computed at each sample's time, not summed. The carrier
+stands alone a moment before the block and after it, at an offset, with the
+sender's clock off by ``clock_ppm``, at a modulation ``depth`` and at a C/N
+of the carrier alone in the channel's 25 kHz. ``Scene`` lays transmissions
+one after another over white noise, block after block."""
+
+from __future__ import annotations
+
+import bisect
+import math
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+
+import numpy as np
+
+BAUD = 2400.0
+NOISE_BANDWIDTH_HZ = 25_000.0
+NOISE_DENSITY = 1.0             # the scenes' noise power per hertz
+OFFSET_HZ = 1_000.0             # the carrier's, at most
+CLOCK_PPM = 100.0
+DEPTHS = (0.6, 0.9)
+TEXT_MAX = 220
+LEVELS_DB = (2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 10.0, 12.0, 16.0)
+
+PRE_KEY = 16                    # characters of ones, without parity
+SOH, STX, ETX, ETB, SYN, DEL = "\x01", "\x02", "\x03", "\x17", "\x16", "\x7f"
+NAK = "\x15"
+
+LABELS = ("H1", "Q0", "5U", "10", "80", "SA", "B9", "_\x7f")
+WORDS = ("TEST", "ETA", "FUEL", "GATE", "WIND", "REPORT", "POSITION", "CABIN", "CREW", "DELAY", "REQUEST", "CHECK",
+         "ENGINE", "TEMP", "FLIGHT", "LEVEL", "PLEASE", "CONFIRM", "/", "-", "#", "0", "25", "1013", "270/45")
+
+
+@dataclass(frozen=True)
+class Block:
+    """A block as sent: its fields, each as long as it must be."""
+
+    mode: str = "2"
+    registration: str = ".QQ-TST"
+    acknowledgement: str = NAK
+    label: str = "H1"
+    block_id: str = "1"
+    text: str = ""
+    more: bool = False
+
+    @property
+    def characters(self) -> str:
+        assert len(self.registration) == 7 and len(self.label) == 2 and len(self.text) <= TEXT_MAX
+        text = STX + self.text if self.text else ""
+        return (self.mode + self.registration + self.acknowledgement + self.label + self.block_id + text
+                + (ETB if self.more else ETX))
+
+
+def character_bits(character: str) -> list[int]:
+    seven = [ord(character) >> place & 1 for place in range(7)]
+    return [*seven, 1 - sum(seven) % 2]
+
+
+def check_bits(sent: Sequence[int]) -> list[int]:
+    """The remainder of the bits, each divided as it comes by
+    x^16 + x^12 + x^5 + 1, the highest power first."""
+    register = [0] * 16                 # the powers 0 to 15
+    for bit in sent:
+        out = register[15] ^ bit
+        register = [out, *register[:15]]
+        register[5] ^= out
+        register[12] ^= out
+    return register[::-1]
+
+
+def bits(block: Block) -> list[int]:
+    sent = [bit for character in block.characters for bit in character_bits(character)]
+    before = [bit for character in "+*" + SYN * 2 + SOH for bit in character_bits(character)]
+    return [1] * (8 * PRE_KEY) + before + sent + check_bits(sent) + character_bits(DEL)
+
+
+@dataclass
+class Transmission:
+    """A block in a scene: its carrier's first sample ``start``, its C/N in
+    25 kHz, its carrier's offset, its clock's error, its modulation depth,
+    how long the carrier stands alone before and after it, and whether its
+    audio is the other way up."""
+
+    block: Block
+    start: int
+    level_db: float
+    offset_hz: float = 0.0
+    clock_ppm: float = 0.0
+    depth: float = 0.8
+    phase: float = 0.0
+    before_s: float = 0.03
+    after_s: float = 0.01
+    inverted: bool = False
+    sent: list[int] | None = None       # its bits, if not the block's own
+    _cycles: np.ndarray | None = field(default=None, repr=False)
+    _edges: np.ndarray | None = field(default=None, repr=False)
+
+    @property
+    def bit_s(self) -> float:
+        return 1 / (BAUD * (1 + self.clock_ppm / 1e6))
+
+    def _made(self) -> tuple[np.ndarray, np.ndarray]:
+        """The periods that each bit lasts, and those since the first bit's
+        start at each bit's."""
+        if self._cycles is None:
+            sent = np.array(self.sent if self.sent is not None else bits(self.block))
+            self._cycles = np.where(np.diff(sent, prepend=1) == 0, 1.0, 0.5)
+            self._edges = np.concatenate(([0.0], np.cumsum(self._cycles)))
+        assert self._edges is not None
+        return self._cycles, self._edges
+
+    @property
+    def length_s(self) -> float:
+        return self.before_s + len(self._made()[0]) * self.bit_s + self.after_s
+
+    def end(self, rate_hz: float) -> int:
+        return self.start + math.ceil(self.length_s * rate_hz)
+
+    def audio(self, elapsed: np.ndarray) -> np.ndarray:
+        """The keyed audio, between -1 and 1, at times counted in seconds
+        from the first bit's start."""
+        cycles, edges = self._made()
+        index = np.clip(np.floor(elapsed / self.bit_s).astype(np.int64), 0, len(cycles) - 1)
+        wave = np.sin(2 * math.pi * (edges[index] + cycles[index] * (elapsed / self.bit_s - index)))
+        wave[(elapsed < 0) | (elapsed >= len(cycles) * self.bit_s)] = 0
+        return -wave if self.inverted else wave
+
+    def at(self, elapsed: np.ndarray) -> np.ndarray:
+        """Its samples at times counted in seconds from its carrier's
+        start."""
+        amplitude = math.sqrt(10 ** (self.level_db / 10) * NOISE_DENSITY * NOISE_BANDWIDTH_HZ)
+        wave = (amplitude * (1 + self.depth * self.audio(elapsed - self.before_s))
+                * np.exp(1j * (self.phase + 2 * math.pi * self.offset_hz * elapsed)))
+        wave[(elapsed < 0) | (elapsed >= self.length_s)] = 0
+        return wave.astype(np.complex64)
+
+    def samples(self, first: int, count: int, rate_hz: float) -> np.ndarray:
+        """Its samples for the scene's samples ``first`` to ``first +
+        count``, zero outside it."""
+        out = np.zeros(count, np.complex64)
+        begins, ends = max(first, self.start), min(first + count, self.end(rate_hz))
+        if begins < ends:
+            out[begins - first:ends - first] = self.at((np.arange(begins, ends) - self.start) / rate_hz)
+        return out
+
+
+@dataclass
+class Scene:
+    """Transmissions over white noise of ``NOISE_DENSITY``, as complex
+    samples at ``rate_hz`` centred on their channel; a block's noise comes
+    from ``seed`` and the block's start."""
+
+    rate_hz: float
+    transmissions: list[Transmission]
+    seed: int = 0
+    end: int = 0
+    _starts: list[int] = field(default_factory=list, repr=False)
+    _longest: int = field(default=0, repr=False)
+
+    def __post_init__(self) -> None:
+        self.transmissions.sort(key=lambda each: each.start)
+        self._starts = [each.start for each in self.transmissions]
+        self._longest = max((each.end(self.rate_hz) - each.start for each in self.transmissions), default=0)
+
+    def block(self, start: int, count: int, noise: bool = True) -> np.ndarray:
+        """Samples ``start`` to ``start + count``."""
+        samples = np.zeros(count, np.complex64)
+        if noise:
+            rng = np.random.default_rng((self.seed, start))
+            sigma = math.sqrt(NOISE_DENSITY * self.rate_hz / 2)
+            samples += rng.normal(0.0, sigma, count) + 1j * rng.normal(0.0, sigma, count)
+        first = bisect.bisect_left(self._starts, start - self._longest)
+        for each in self.transmissions[first:bisect.bisect_left(self._starts, start + count)]:
+            samples += each.samples(start, count, self.rate_hz)
+        return samples
+
+
+def block(rng: np.random.Generator, length: int | None = None) -> Block:
+    """A fictitious block, from an aircraft or to one, its text as long as
+    ``length``, or drawn from none to the longest."""
+    length = int(rng.integers(0, TEXT_MAX + 1)) if length is None else length
+    letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    registration = ".QQ-" + "".join(rng.choice(list(letters), 3))
+    down = rng.random() < 0.6
+    text = (f"M{rng.integers(0, 100):02d}AXX{rng.integers(0, 10_000):04d}" if down else "")
+    while len(text) < length:
+        text += str(rng.choice(WORDS)) + ("\r\n" if rng.random() < 0.1 else " ")
+    return Block(str(rng.choice(list("2EFGX"))), registration,
+                 NAK if rng.random() < 0.7 else str(rng.choice(list(letters if down else "0123456789"))),
+                 str(rng.choice(LABELS)), str(rng.choice(list("0123456789" if down else letters))),
+                 text[:length], bool(rng.random() < 0.2))
+
+
+def _sent(rng: np.random.Generator, sent: Block, start: int, level_db: float) -> Transmission:
+    return Transmission(sent, start, level_db, float(rng.uniform(-OFFSET_HZ, OFFSET_HZ)),
+                        float(rng.uniform(-CLOCK_PPM, CLOCK_PPM)), float(rng.uniform(*DEPTHS)),
+                        float(rng.uniform(0, 2 * math.pi)), float(rng.uniform(0.005, 0.1)),
+                        float(rng.uniform(0.0, 0.02)), bool(rng.random() < 0.5))
+
+
+def alone(rate_hz: float, count: int, seed: int, levels: Sequence[float] = LEVELS_DB) -> Scene:
+    """``count`` blocks at each level, in a random order one after another,
+    0.05 to 0.5 s apart."""
+    rng = np.random.default_rng(seed)
+    transmissions = []
+    time_s = 0.5
+    for level in rng.permutation(np.repeat(levels, count)).tolist():
+        sent = _sent(rng, block(rng), round(time_s * rate_hz), level)
+        transmissions.append(sent)
+        time_s = sent.end(rate_hz) / rate_hz + float(rng.uniform(0.05, 0.5))
+    return Scene(rate_hz, transmissions, seed, round((time_s + 0.5) * rate_hz))
+
+
+def busy(rate_hz: float, seconds: float, seed: int, level_db: float = 12.0,
+         centres_hz: Sequence[float] = (0.0,)) -> Scene:
+    """Channels centred on ``centres_hz`` that hardly rest for ``seconds``:
+    long blocks one after another, 0.05 s apart."""
+    rng = np.random.default_rng(seed)
+    transmissions = []
+    for centre_hz in centres_hz:
+        time_s = 0.0
+        while time_s < seconds:
+            sent = _sent(rng, block(rng, TEXT_MAX), round(time_s * rate_hz), level_db)
+            sent.offset_hz += centre_hz
+            transmissions.append(sent)
+            time_s += sent.length_s + 0.05
+    return Scene(rate_hz, transmissions, seed, round(seconds * rate_hz))
+
+
+def quiet(rate_hz: float, seconds: float, seed: int) -> Scene:
+    """Noise alone."""
+    return Scene(rate_hz, [], seed, round(seconds * rate_hz))

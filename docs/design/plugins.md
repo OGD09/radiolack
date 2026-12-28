@@ -9379,9 +9379,9 @@ Pull request 3, the tab ([The fax's tab](#the-faxs-tab)), in
 Designed with the owner on 2026-12-28, one question at a time, after the
 weather fax: the messages that aircraft and their airlines exchange by
 radio, received only, the second plugin of private correspondence
-([Private correspondence](#private-correspondence)). Nothing is built yet.
-The order is NAVTEX's: a spike, the engine, a mock-up of the tab, then its
-code.
+([Private correspondence](#private-correspondence)). Its decoding blocks
+alone are built. The order is NAVTEX's: a spike, the engine, a mock-up of
+the tab, then its code.
 
 ### ACARS's decisions (2026-12-28)
 
@@ -9532,18 +9532,74 @@ view, file and output.
 
 ### ACARS's spike
 
-On the test modulator's signal, needing no receiver
-(`tools/measure_plugins.py --plugin acars`). Its rules are settled with the
-owner before the measure, on four questions: the processor time of a
-region's channels at once from 2.4 MS/s; the messages found at each C/N;
-how many bits of a block may be corrected; and nothing returned that was
-not sent, over the whole measure and an hour of noise alone.
+On the test modulator's fictitious blocks, needing no receiver
+(`tools/measure_plugins.py --plugin acars`), their carriers within 1 kHz
+of the channel's centre, their clocks within 100 parts per million and
+their modulation depths from 60 to 90%. Its rules, set with the owner on
+2026-12-28 before the measure, each C/N that of the carrier in 25 kHz; if
+one fails, as in the other spikes, the blocks are reworked, twice at most,
+then the owner decides:
+
+| Question | Passes when |
+| --- | --- |
+| What does it cost? | From 2.4 MS/s, back to back, the channels' filters included, five busy channels at once, a region's four and the free one, take under 20% of one core. |
+| Does it find the blocks? | At 8 dB, 95% of them. |
+| How many wrong bits are put right? | Of none, one and two at most in a block, the most that return nothing that was not sent. |
+| Does it invent? | No block returned that was not sent, over the whole measure and an hour of noise alone. |
+
+White noise is kinder than the air, whose fading, reflections and
+colliding aircraft the measure does not reproduce; the owner's reception
+tells.
+
+`tests/test_measure_plugins.py` runs the measure briefly, never reading
+its figures.
+
+### ACARS's spike's result (2026-12-28)
+
+Measured on the owner's laptop, roamer, an Intel Core i7-7500U, with
+`tools/measure_plugins.py --plugin acars` at its defaults, in about six
+minutes, at a load of 1.6 to 1.9: three runs, each 300 blocks at each of
+ten C/N, their texts of none to 220 characters, and 20 s of five busy
+channels from 2.4 MS/s; then an hour of noise alone. The decoder is
+`acars_link`, written for Radiolack; the test transmitter,
+`tests/acars_modulator.py`, is written apart from it. The four rules pass,
+one wrong bit put right at most:
+
+- **Processor time**: five busy channels take 15.2% of one core at the
+  median, 16.0% at most, within the rule's 20%, their filters about half
+  of it.
+- **Blocks found**: all 900 at 8 dB, for the rule's 95%, and 95.6% at
+  4 dB.
+- **Nothing invented**: no block returned that was not sent, over the
+  measure nor the hour of noise, whatever the bits put right.
+- **One wrong bit put right, not two**: over the measure, two returned
+  nothing false either (16.9% of one core at the median, 17.9% at most),
+  which alone would have kept two. A trial apart from the measure, on
+  138,000 made-up blocks with 0.2 to 1% of their bits wrong, told them
+  apart: two returned 3 false blocks beside 30,347 right ones, one none
+  beside 18,693. A false block is a message that nobody sent, shown as
+  received; two would find 98.6% of the blocks at 4 dB rather than 95.6%,
+  and nothing more from 6 dB.
+
+| C/N in 25 kHz | None put right | One at most | Two at most |
+| --- | --- | --- | --- |
+| 2 dB | 39.4% | 59.8% | 70.1% |
+| 3 dB | 63.2% | 82.6% | 91.3% |
+| 4 dB | 86.0% | 95.6% | 98.6% |
+| 5 dB | 94.9% | 99.3% | 99.9% |
+| 6 dB | 99.4% | 100% | 100% |
+| 8 dB and above | 100% | 100% | 100% |
+
+**What it does not tell**: one correction is not proven never to be
+wrong, only not seen to be on those trials. Fading, reflections, two
+aircraft at once and a receiver's own faults are not in the measure.
 
 ### ACARS's pull requests
 
-1. This design, with its decisions in [`scoping.md`](scoping.md).
+1. This design, with its decisions in [`scoping.md`](scoping.md) (#430).
 2. The spike: the decoding blocks, `tests/acars_modulator.py`, the measure
-   against its rules.
+   against its rules
+   ([ACARS's spike's result](#acarss-spikes-result-2026-12-28)).
 3. The plugin's engine: the channels, the reservation, the band plans,
    `--decode acars`, the saved journal and the JSON output, the fake
    rtl_tcp's device and `tools/watch_plugin.py`.

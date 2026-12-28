@@ -4,7 +4,8 @@ Tests, and spike 11 of scoping.md. ADS-B's decoding core
 (radiolack/plugins/mode_s.py) is the first, measured by default; each
 plugin's spike adds its own measure, which ``--plugin`` chooses: APRS's,
 SSTV's, the ISM sensors', AIS's, the pagers', FLEX's, Meteor-M's, FT8 and
-WSPR's, FT4's, LoRa's, NAVTEX's and the weather fax's follow ADS-B's below.
+WSPR's, FT4's, LoRa's, NAVTEX's, the weather fax's and ACARS's follow ADS-B's
+below.
 
 The scene is the test modulator's (tests/mode_s_modulator.py, loaded from
 its file): a busy sky of ``--frames-per-s`` frames a second on average,
@@ -326,6 +327,25 @@ rules that the owner set on 2026-12-27, before the measure:
    and no chart returned that was not sent, nor any in two, over the whole
    measure.
 
+``--plugin acars`` measures classic ACARS's decoding
+(radiolack/plugins/acars_link.py; docs/design/plugins.md, ACARS's spike) on
+the blocks of its test modulator (tests/acars_modulator.py, loaded from its
+file): fictitious aircraft's, their texts of none to 220 characters, their
+carriers within 1 kHz of the channel's centre, their clocks within 100 ppm
+and their modulation depths from 60 to 90%, at C/N of the carrier in 25 kHz
+from 2 to 16 dB over white noise, against the rules set with the owner
+on 2026-12-28, before the measure:
+
+1. Processor time: from 2.4 MS/s, back to back, the channels' filters
+   included, five channels at once, a region's four and the free one, each
+   busy, under 20% of one core. The five share one transform
+   (dsp.FilterBank).
+2. Blocks found: at least 95% at 8 dB.
+3. Wrong bits put right in a block: of none, one and two at most, the most
+   that return nothing that was not sent.
+4. Nothing invented: no block returned that was not sent, over the whole
+   measure and ``--noise-s`` of noise alone.
+
 It needs no receiver and no network, and runs from a checkout of the
 repository; the Debian package does not install it.
 """
@@ -358,9 +378,9 @@ from radiolack.allocator import keep_freed_memory  # noqa: E402
 from radiolack.demod import (AUDIO_HIGH_PASS_HZ, CHANNEL_RATE_HZ, MODE_BANDWIDTHS_HZ, SQUELCH_RANGE_DB,  # noqa: E402
                               Demodulator, DemodSettings)
 from radiolack.dsp import FftFilter, FilterBank, shaped  # noqa: E402
-from radiolack.plugins import (afsk, ais_link, ax25, ccsds, fax, flex, ft4, ft8, gmsk, ism, ism_meters,  # noqa: E402
-                                ism_remotes, ism_rtl433_nexus, ism_rtl433_tpms_renault, ism_weather, lora_phy, lrpt,
-                                lrpt_demod, msumr, navtex, pocsag, pulses, sstv, wspr)
+from radiolack.plugins import (acars_link, afsk, ais_link, ax25, ccsds, fax, flex, ft4, ft8, gmsk, ism,  # noqa: E402
+                                ism_meters, ism_remotes, ism_rtl433_nexus, ism_rtl433_tpms_renault, ism_weather,
+                                lora_phy, lrpt, lrpt_demod, msumr, navtex, pocsag, pulses, sstv, wspr)
 from radiolack.plugins.core import ChannelInput, _Channel  # noqa: E402
 from radiolack.plugins.mode_s import Activity, Frame, FrameFinder  # noqa: E402
 from radiolack.radio import FRAME_RATE  # noqa: E402
@@ -378,6 +398,7 @@ FT8_MODULATOR = REPOSITORY / "tests" / "ft8_modulator.py"
 LORA_MODULATOR = REPOSITORY / "tests" / "lora_modulator.py"
 NAVTEX_MODULATOR = REPOSITORY / "tests" / "navtex_modulator.py"
 FAX_MODULATOR = REPOSITORY / "tests" / "fax_modulator.py"
+ACARS_MODULATOR = REPOSITORY / "tests" / "acars_modulator.py"
 RATES_HZ = (2_000_000.0, 2_400_000.0, 3_200_000.0)
 RULE_RATE_HZ = 2_400_000.0
 LIMIT_PCT = 20.0            # rule 1: of one core, back to back at 2.4 MS/s
@@ -415,6 +436,7 @@ ft8_modulator = load_modulator(FT8_MODULATOR, "ft8_modulator")
 lora_modulator = load_modulator(LORA_MODULATOR, "lora_modulator")
 navtex_modulator = load_modulator(NAVTEX_MODULATOR, "navtex_modulator")
 fax_modulator = load_modulator(FAX_MODULATOR, "fax_modulator")
+acars_modulator = load_modulator(ACARS_MODULATOR, "acars_modulator")
 
 
 def block_size(rate_hz: float) -> int:
@@ -4420,6 +4442,204 @@ def main_fax(options: argparse.Namespace, out: TextIO, err: TextIO, started: dat
     return write_tables("\n".join(fax_report(result, options, started, first_load)) + "\n", options, out, err)
 
 
+# ---------------------------------------------------------------- ACARS
+
+ACARS_RUNS = 3
+ACARS_MESSAGES = 300                        # at each C/N, in each run
+ACARS_SECONDS = 20.0                        # of the five busy channels, timed in each run
+ACARS_CENTRES_HZ = (-225_000.0, -125_000.0, 50_000.0, 150_000.0, 700_000.0)     # a region's four, and a free one
+ACARS_LIMIT_PCT = 20.0                      # rule 1: the five channels, of one core
+ACARS_RULE_DB = 8.0                         # rule 2: at this C/N in 25 kHz,
+ACARS_FOUND_PCT = 95.0                      # of the blocks
+ACARS_CORRECTIONS = (0, 1, 2)               # rule 3: wrong bits put right in a block
+ACARS_MATCH_S = 0.01                        # a block returned is the one sent when it began this close
+
+
+@dataclass
+class AcarsMeasure:
+    """Rule 1's figures by run; the blocks sent by C/N; by how many wrong
+    bits are put right, those found, those returned that were not sent and
+    how many of them came over the noise alone."""
+
+    percent: dict[int, list[float]] = field(default_factory=lambda: {each: [] for each in ACARS_CORRECTIONS})
+    filter_percent: list[float] = field(default_factory=list)
+    loads: list[str] = field(default_factory=list)
+    sent: Counter[float] = field(default_factory=Counter)
+    found: dict[int, Counter[float]] = field(
+        default_factory=lambda: {each: Counter() for each in ACARS_CORRECTIONS})
+    invented: dict[int, list[str]] = field(default_factory=lambda: {each: [] for each in ACARS_CORRECTIONS})
+    noise_blocks: dict[int, int] = field(default_factory=dict)
+    noise_s: float = 0.0
+
+    def kept(self) -> int | None:
+        """Rule 3's: the most wrong bits put right without a block returned
+        that was not sent, nor with fewer; None where even none does."""
+        clean = [each for each in ACARS_CORRECTIONS if not any(self.invented[less] for less in range(each + 1))]
+        return clean[-1] if clean else None
+
+
+def acars_found(result: AcarsMeasure, corrections: int, scene: Any, blocks: Sequence[acars_link.Block]) -> None:
+    """Find each block returned among those sent, by when its ``+*`` began
+    and all its fields; one returned again was not sent twice."""
+    modulator = acars_modulator
+    sent = [(each.start / scene.rate_hz + each.before_s + 8 * modulator.PRE_KEY * each.bit_s, each)
+            for each in scene.transmissions]
+    starts = [time_s for time_s, _ in sent]
+    taken = set()
+    for block in blocks:
+        place = bisect.bisect_left(starts, block.time_s - ACARS_MATCH_S)
+        fields = modulator.Block(block.mode, block.registration, block.acknowledgement, block.label, block.block_id,
+                                 block.text, block.more)
+        if place < len(sent) and place not in taken and starts[place] < block.time_s + ACARS_MATCH_S \
+                and sent[place][1].block == fields:
+            taken.add(place)
+            result.found[corrections][sent[place][1].level_db] += 1
+        else:
+            result.invented[corrections].append(
+                f"{corrections} corrected at most, {block.corrected} here, at {block.time_s:.2f} s:"
+                f" {block.registration!r} {block.label!r} {block.text[:40]!r}")
+
+
+def decode_acars(scene: Any, progress: Callable[[str], None] | None = None) -> dict[int, list[acars_link.Block]]:
+    """A scene at the channel's rate through the core's channel filter: its
+    blocks, by how many wrong bits are put right."""
+    filtering = _Channel(ChannelInput(0.0, acars_link.CHANNEL_WIDTH_HZ, acars_link.CHANNEL_RATE_HZ), 0.0,
+                         scene.rate_hz, 1.0)
+    receivers = {each: acars_link.Receiver(each) for each in ACARS_CORRECTIONS}
+    blocks: dict[int, list[acars_link.Block]] = {each: [] for each in ACARS_CORRECTIONS}
+    step = round(scene.rate_hz)
+    for number, start in enumerate(range(0, scene.end + step, step), 1):
+        samples = filtering.filter.process(scene.block(start, step))
+        for each, receiver in receivers.items():
+            blocks[each] += receiver.process(samples)
+        if progress is not None and number % 600 == 0:
+            progress(f"  {number // 60} min of noise")
+    return blocks
+
+
+def time_acars(seconds: float, seed: int) -> tuple[dict[int, float], float]:
+    """Five busy channels from the receiver's rate: percent of one core by
+    how many wrong bits are put right, and the filters' part."""
+    size = block_size(RECEIVER_RATE_HZ)
+    scene = acars_modulator.busy(RECEIVER_RATE_HZ, seconds, seed, centres_hz=ACARS_CENTRES_HZ)
+    bank = FilterBank([_Channel(ChannelInput(centre_hz, acars_link.CHANNEL_WIDTH_HZ, acars_link.CHANNEL_RATE_HZ), 0.0,
+                                RECEIVER_RATE_HZ, 1.0).filter for centre_hz in ACARS_CENTRES_HZ])
+    channels = {each: [acars_link.Receiver(each) for _ in ACARS_CENTRES_HZ] for each in ACARS_CORRECTIONS}
+    filtered = 0
+    decoded = dict.fromkeys(ACARS_CORRECTIONS, 0)
+    blocks = max(1, round(seconds * RECEIVER_RATE_HZ / size))
+    for index in range(blocks):
+        samples = scene.block(index * size, size)
+        began = time.thread_time_ns()
+        parts = bank.process(samples)
+        filtered += time.thread_time_ns() - began
+        for each, receivers in channels.items():
+            began = time.thread_time_ns()
+            for receiver, part in zip(receivers, parts):
+                receiver.process(part)
+            decoded[each] += time.thread_time_ns() - began
+    period = blocks * size / RECEIVER_RATE_HZ
+    return ({each: (filtered + spent) / 1e9 / period * 100 for each, spent in decoded.items()},
+            filtered / 1e9 / period * 100)
+
+
+def measure_acars(options: argparse.Namespace, progress: Callable[[str], None]) -> AcarsMeasure:
+    result = AcarsMeasure()
+    for number in range(options.runs):
+        seed = options.seed + number
+        progress(f"Run {number + 1} of {options.runs}")
+        progress("  processor time")
+        percent, filter_percent = time_acars(options.seconds, seed)
+        for each, spent in percent.items():
+            result.percent[each].append(spent)
+        result.filter_percent.append(filter_percent)
+        result.loads.append(load())
+        progress("  blocks at each C/N")
+        scene = acars_modulator.alone(acars_link.CHANNEL_RATE_HZ, options.messages, seed)
+        result.sent.update(each.level_db for each in scene.transmissions)
+        for each, blocks in decode_acars(scene).items():
+            acars_found(result, each, scene, blocks)
+    result.noise_s = options.noise_s
+    progress(f"Noise alone, {options.noise_s:g} s")
+    quiet = acars_modulator.quiet(acars_link.CHANNEL_RATE_HZ, options.noise_s, options.seed + options.runs)
+    for each, blocks in decode_acars(quiet, progress).items():
+        result.noise_blocks[each] = len(blocks)
+        acars_found(result, each, quiet, blocks)
+    return result
+
+
+def acars_verdicts(result: AcarsMeasure) -> list[str]:
+    kept = result.kept()
+    shown = kept if kept is not None else ACARS_CORRECTIONS[0]
+    cost = statistics.median(result.percent[shown])
+    level = ACARS_RULE_DB
+    found = 100 * result.found[shown][level] / result.sent[level] if result.sent[level] else 0.0
+    returned = "; ".join(f"{len(result.invented[each])} with {each} corrected, {result.noise_blocks.get(each, 0)} of"
+                         " them over the noise alone" for each in ACARS_CORRECTIONS)
+    return [
+        f"1. Processor time, the filters included, median of the runs: {len(ACARS_CENTRES_HZ)} channels {cost:.1f}% of"
+        f" one core (rule {ACARS_LIMIT_PCT:g}%): {'passes' if cost < ACARS_LIMIT_PCT else 'fails'}.",
+        f"2. At {level:g} dB in 25 kHz, {shown} wrong bits put right at most: {found:.1f}% of the blocks (rule"
+        f" {ACARS_FOUND_PCT:g}%): {'passes' if found >= ACARS_FOUND_PCT else 'fails'}.",
+        f"3. Wrong bits put right in a block, the most that return nothing not sent:"
+        f" {'none, not even without correction: fails' if kept is None else f'{kept}: passes'}.",
+        f"4. Blocks returned, not sent, over every C/N and {result.noise_s:g} s of noise alone: {returned} (rule 0 with"
+        f" {shown}): {'fails' if result.invented[shown] else 'passes'}.",
+    ]
+
+
+def acars_report(result: AcarsMeasure, options: argparse.Namespace, started: datetime, first_load: str) -> list[str]:
+    modulator = acars_modulator
+    lines = [
+        "# ACARS's decoding: processor time and blocks found (ACARS's spike)",
+        "",
+        f"- Measured on {started:%Y-%m-%d %H:%M} UTC, {options.runs} runs; seeds {options.seed} to"
+        f" {options.seed + options.runs - 1}; then {result.noise_s:g} s of noise alone.",
+        f"- Processor: {processor()}, {os.cpu_count()} logical processors; load average {first_load} at start,"
+        f" {', '.join(result.loads)} after each run's processor time.",
+        f"- Python {platform.python_version()}, NumPy {np.__version__}.",
+        f"- Each run, {options.messages} blocks at each C/N, their texts of none to {modulator.TEXT_MAX} characters,"
+        f" each carrier within {modulator.OFFSET_HZ:g} Hz, each clock within {modulator.CLOCK_PPM:g} ppm and each"
+        f" modulation depth between {modulator.DEPTHS[0]:.0%} and {modulator.DEPTHS[1]:.0%}, over white noise, the C/N"
+        f" the carrier's in 25 kHz; and {len(ACARS_CENTRES_HZ)} busy channels at 12 dB from"
+        f" {megas(RECEIVER_RATE_HZ)} MS/s, {options.seconds:g} s.",
+        "",
+        "## Verdicts",
+        "",
+        *acars_verdicts(result),
+        "",
+        "## Blocks found",
+        "",
+        f"| C/N (dB) | Sent | {' | '.join(f'{each} corrected' for each in ACARS_CORRECTIONS)} |",
+        f"| --- | --- |{' --- |' * len(ACARS_CORRECTIONS)}",
+    ]
+    for level in modulator.LEVELS_DB:
+        sent = result.sent[level]
+        found = " | ".join(share(result.found[each][level], sent) for each in ACARS_CORRECTIONS)
+        lines.append(f"| {level:g} | {sent} | {found} |")
+    lines += ["", "## Processor time", "", "Percent of one core, each run, the filters included:"]
+    lines += [f"- {each} corrected: {', '.join(f'{percent:.1f}' for percent in result.percent[each])}."
+              for each in ACARS_CORRECTIONS]
+    lines += [f"- The filters alone: {', '.join(f'{percent:.1f}' for percent in result.filter_percent)}."]
+    invented = [each for corrections in ACARS_CORRECTIONS for each in result.invented[corrections]]
+    if invented:
+        lines += ["", "## Returned, not sent", ""] + [f"- {each}" for each in invented[:20]]
+    return lines
+
+
+def main_acars(options: argparse.Namespace, out: TextIO, err: TextIO, started: datetime, first_load: str) -> int:
+    """ACARS's measure, its tables printed and written."""
+    def progress(line: str) -> None:
+        print(line, file=err, flush=True)
+
+    try:
+        result = measure_acars(options, progress)
+    except KeyboardInterrupt:
+        print("Interrupted: no table.", file=err)
+        return EXIT_INTERRUPTED
+    return write_tables("\n".join(acars_report(result, options, started, first_load)) + "\n", options, out, err)
+
+
 def positive(kind: type) -> Callable[[str], object]:
     def parse(text: str) -> object:
         value = kind(text)
@@ -4456,6 +4676,7 @@ OWN = {
     "lora": {"runs": LORA_RUNS, "seconds": LORA_SECONDS, "noise_s": NOISE_S, "frames": LORA_FRAMES},
     "navtex": {"runs": NAVTEX_RUNS, "seconds": NAVTEX_SECONDS, "noise_s": NOISE_S, "messages": NAVTEX_MESSAGES},
     "fax": {"runs": FAX_RUNS, "seconds": FAX_SECONDS, "noise_s": NOISE_S, "charts": FAX_CHARTS},
+    "acars": {"runs": ACARS_RUNS, "seconds": ACARS_SECONDS, "noise_s": NOISE_S, "messages": ACARS_MESSAGES},
 }
 
 
@@ -4493,15 +4714,17 @@ def build_parser() -> argparse.ArgumentParser:
                     " characters read at each SNR, and any message returned that was not sent, over the noise"
                     " alone too. The weather fax's, on made-up charts: the processor time of one being received,"
                     " the charts framed at each SNR, the image's points and slant, the charts joined late, and any"
-                    " chart returned that was not sent, over the noise and a carrier alone too. No receiver, no"
-                    " network.")
+                    " chart returned that was not sent, over the noise and a carrier alone too. ACARS's, on"
+                    " fictitious aircraft's blocks: the processor time of five busy channels, the blocks found at"
+                    " each C/N with no bit, one and two corrected, and any block returned that was not sent, over"
+                    " the noise alone too. No receiver, no network.")
     parser.add_argument("--plugin", choices=tuple(OWN), default="adsb",
                         help="the plugin whose decoding is measured (default adsb)")
     parser.add_argument("--runs", type=positive(int),
                         help=f"runs, each with fresh state (default 5, SSTV {SSTV_RUNS}, ISM {ISM_RUNS},"
                              f" AIS {AIS_RUNS}, pagers {PAGERS_RUNS}, FLEX {FLEX_RUNS}, Meteor-M {METEOR_RUNS},"
                              f" FT8 {FT8_RUNS}, FT4 {FT4_RUNS}, LoRa {LORA_RUNS},"
-                             f" NAVTEX {NAVTEX_RUNS}, fax {FAX_RUNS})")
+                             f" NAVTEX {NAVTEX_RUNS}, fax {FAX_RUNS}, ACARS {ACARS_RUNS})")
     parser.add_argument("--seconds", type=positive(float),
                         help="ADS-B, APRS, ISM, AIS, pagers and FLEX: seconds of signal timed at each rate in each"
                              f" run and each measure (default 10, AIS {AIS_SECONDS:g}, pagers {PAGERS_SECONDS:g},"
@@ -4510,7 +4733,8 @@ def build_parser() -> argparse.ArgumentParser:
                              f" each run (default 10); LoRa: seconds of busy channels timed in each run"
                              f" (default {LORA_SECONDS:g}); NAVTEX: seconds of four busy channels timed in each run"
                              f" (default {NAVTEX_SECONDS:g}); fax: seconds of a chart timed in each run"
-                             f" (default {FAX_SECONDS:g})")
+                             f" (default {FAX_SECONDS:g}); ACARS: seconds of five busy channels timed in each run"
+                             f" (default {ACARS_SECONDS:g})")
     parser.add_argument("--warmup-s", type=positive(float),
                         help="ADS-B: seconds of signal decoded first in each run, not timed (default 1)")
     parser.add_argument("--rates", type=rate_list,
@@ -4540,7 +4764,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--messages", type=positive(int),
                         help=f"AIS: messages at each C/N on each channel in each run (default {AIS_MESSAGES});"
                              f" FLEX: at each C/N in each mode (default {FLEX_MESSAGES}); NAVTEX: at each SNR in each"
-                             f" run (default {NAVTEX_MESSAGES})")
+                             f" run (default {NAVTEX_MESSAGES}); ACARS: blocks at each C/N in each run"
+                             f" (default {ACARS_MESSAGES})")
     parser.add_argument("--pages", type=positive(int),
                         help=f"pagers: pages at each C/N at each rate in each run (default {PAGERS_PAGES})")
     parser.add_argument("--charts", type=positive(int),
@@ -4600,6 +4825,8 @@ def main(argv: Sequence[str] | None = None, out: TextIO = sys.stdout, err: TextI
         return main_navtex(options, out, err, started, first_load)
     if options.plugin == "fax":
         return main_fax(options, out, err, started, first_load)
+    if options.plugin == "acars":
+        return main_acars(options, out, err, started, first_load)
     runs: list[Run] = []
     paced_runs: list[PacedRun] = []
     tallies = {rate: Tally() for rate in options.rates}
