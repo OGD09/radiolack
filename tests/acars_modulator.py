@@ -253,7 +253,7 @@ def quiet(rate_hz: float, seconds: float, seed: int) -> Scene:
 ACARS_HZ = 131_725_000          # Traffic's middle channel
 TRAFFIC_S = 6.0                 # its messages come back this often
 # Each block's channel, in hertz from ACARS_HZ, its start and itself: a link test, a message in two blocks, on two
-# channels, one sent again, one from the ground, its answer, and a ground station's own broadcast.
+# channels, one sent again, one from the ground, its answer, a ground station's own broadcast, and a take-off.
 SENT = (
     (0, 0.2, Block(registration=".QQ-TST", label="Q0", block_id="1", text="S01AXX0123")),
     (100_000, 0.4, Block(registration=".QQ-ABC", label="H1", block_id="4", more=True,
@@ -265,6 +265,7 @@ SENT = (
     (0, 3.0, Block(registration=".QQ-TST", label="5U", block_id="2", text="M02AXX0123TEST WEATHER REQUEST")),
     (-200_000, 3.4, Block(registration="\0" * 7, label="SQ", block_id="\0", text="TEST STATION")),
     (0, 4.2, Block(registration=".QQ-TST", acknowledgement="2", label="_\x7f", block_id="X")),
+    (-200_000, 4.8, Block(registration=".QQ-TST", label="QQ", block_id="3", text="M03AXX0123ZZAAZZBB12140268")),
 )
 
 

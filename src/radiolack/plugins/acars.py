@@ -24,6 +24,15 @@ text are facts read in libacars's acars.c (MIT, nothing of it copied); the
 labels' names come from public documents alone (``KINDS``), any other shows
 as it is, "Label 5Z".
 
+An aircraft's reports of leaving the gate, taking off, landing and reaching
+the gate, "out", "off", "on" and "in", are read further (``Message.report``)
+under four labels alone (``REPORTS``), the only ones that two open decoders,
+acarsdec (GPL-2.0-only) and acars-decoder-typescript (MIT), lay out alike,
+read as facts, nothing of them copied: no public document gives the layout.
+The other labels said to carry such times stay text. A time is as sent:
+nothing read says that it is UTC. An aircraft's row keeps those of its
+flight (``_Leg``).
+
 The second plugin of private correspondence (docs/design/plugins.md, Private
 correspondence, ACARS's privacy): never suggested nor started by itself, its
 results in memory and to Radiolack's own clients alone, never in the log or
@@ -78,9 +87,16 @@ KINDS = {
     "H1": "Aircraft systems", "SQ": "Ground station", ":;": "Frequency change",
     "SA": "Media advisory", "AA": "Controllers' message", "BA": "Controllers' message",
     "A6": "Position report request", "B6": "Position report",
+    "QP": "Out", "QQ": "Off", "QR": "On", "QS": "In",       # REPORTS
 }
 # H1's sublabels, the system that sends or receives, from the same report.
 SYSTEMS = {"DF": "flight data unit", "CF": "central fault display", "M1": "flight management computer"}
+
+# The reports of a flight's times, by label: the departure and the destination, four letters each, then the hour and
+# the minute (module docstring); what follows, the fuel, stays in the text alone.
+REPORTS = {"QP": "out", "QQ": "off", "QR": "on", "QS": "in"}
+EVENTS = ("out", "off", "on", "in")     # in a flight's order
+_REPORT = re.compile(r"([A-Z]{4})([A-Z]{4})([01][0-9]|2[0-3])([0-5][0-9])")
 
 CHANNELS = "Channels"
 BOXES = tuple((hz, Setting(f"f{hz // 1000}", f"{mhz_text(hz)} MHz", "bool", True, group=CHANNELS))
@@ -175,6 +191,17 @@ def still_shown(fields: Mapping[str, Any], settings: Mapping[str, Value]) -> Map
 # ------------------------------------------------------------- The messages
 
 @dataclass(frozen=True)
+class Report:
+    """What an aircraft's report says: one of ``EVENTS``, when, "12:02" as
+    sent, and the flight's departure and destination."""
+
+    event: str
+    time: str
+    departure: str
+    destination: str
+
+
+@dataclass(frozen=True)
 class Message:
     """A message: when its first block that came began (Unix time), its
     channel, that block's level, who sent it, its aircraft, "" for a
@@ -215,6 +242,17 @@ class Message:
         return found.group(1) if found else ""
 
     @property
+    def report(self) -> Report | None:
+        """The report that it is, None for any other message and for one
+        that is not laid out as expected."""
+        event = REPORTS.get(self.label)
+        found = _REPORT.match(self.text) if event and self.sender == AIRCRAFT and self.complete else None
+        if event is None or found is None:
+            return None
+        departure, destination, hour, minute = found.groups()
+        return Report(event, f"{hour}:{minute}", departure, destination)
+
+    @property
     def shown_text(self) -> str:
         """Its text, its line ends as line feeds, its other control
         characters by their names."""
@@ -243,15 +281,20 @@ def json_line(message: Message) -> str:
     "aircraft" or "ground", the aircraft's ``registration`` and ``flight``,
     null where it names none, its ``number``, ``label``, ``sublabel``,
     ``type`` in words and ``acknowledgement``, null where there is none, the
-    ``blocks`` that came, whether it is ``complete``, and its ``text`` as
-    received."""
+    ``blocks`` that came, whether it is ``complete``, its ``text`` as
+    received, and what a report says (``Message.report``), null for any other
+    message: its ``event``, its ``event_time``, "12:02" as sent, its
+    ``departure`` and its ``destination``."""
+    report = message.report
     utc = datetime.fromtimestamp(message.time_s, timezone.utc).isoformat(timespec="milliseconds")
     return json.dumps({
         "time": utc.replace("+00:00", "Z"), "frequency_hz": message.frequency_hz, "level_db": message.level_db,
         "sender": message.sender, "registration": message.registration or None, "flight": message.flight or None,
         "number": message.number or None, "label": message.label, "sublabel": message.sublabel or None,
         "type": message.kind, "acknowledgement": message.acknowledgement or None, "blocks": message.blocks,
-        "complete": message.complete, "text": message.text})
+        "complete": message.complete, "text": message.text, "event": report and report.event,
+        "event_time": report and report.time, "departure": report and report.departure,
+        "destination": report and report.destination})
 
 
 def json_lines(frames: Sequence[str]) -> bytes:
@@ -289,6 +332,36 @@ class _Joining:
     @property
     def whole(self) -> bool:
         return self.last is not None and all(place in self.texts for place in range(self.last + 1))
+
+
+@dataclass
+class _Leg:
+    """An aircraft's flight, as its reports tell it: its number, departure
+    and destination, its times by event, and when the latest report was
+    sent."""
+
+    flight: tuple[str, str, str]
+    times: dict[str, str]
+    latest_s: float
+
+    def take(self, message: Message, report: Report) -> None:
+        """A report sent after the latest one: those of another flight go,
+        as do the events that follow it, but when it repeats one known."""
+        flight = (message.flight, report.departure, report.destination)
+        leaving = report.event in ("out", "off")
+        self.latest_s = message.time_s
+        if flight == self.flight and self.times.get(report.event) == report.time:
+            return
+        if flight != self.flight or leaving and not self.times.keys().isdisjoint(("on", "in")):
+            self.flight, self.times = flight, {}
+        before = EVENTS[:EVENTS.index(report.event)]
+        self.times = {event: time for event, time in self.times.items() if event in before}
+        self.times[report.event] = report.time
+
+    def fields(self) -> dict[str, str]:
+        """Its aircraft's fields."""
+        return {"departure": self.flight[1], "destination": self.flight[2],
+                **{f"{event}_time": time for event, time in self.times.items()}}
 
 
 def _next_id(block_id: str) -> str:
@@ -336,6 +409,7 @@ class AcarsDecoder:
         # Each aircraft's messages and retransmissions counted, when it was last heard, that one at the end, and when
         # the message that its entity shows began.
         self._heard: OrderedDict[str, tuple[int, int, float, float]] = OrderedDict()
+        self._legs: dict[str, _Leg] = {}        # the flight that each aircraft's reports tell, among those heard
         self._recorded = False
 
     def carry(self, previous: AcarsDecoder) -> None:
@@ -347,6 +421,7 @@ class AcarsDecoder:
         self._joining = OrderedDict((key, each) for key, each in previous._joining.items()
                                     if kept(each.first.registration, self._only))
         self._heard = OrderedDict((key, each) for key, each in previous._heard.items() if kept(key, self._only))
+        self._legs = {key: each for key, each in previous._legs.items() if key in self._heard}
 
     def process(self, block: Block) -> Output | None:
         assert block.channel is not None
@@ -385,7 +460,8 @@ class AcarsDecoder:
             self._blocks.popitem(last=False)
         while self._heard and (len(self._heard) > ENTITIES_MAX
                                or time_s - next(iter(self._heard.values()))[2] >= AIRCRAFT_S):
-            self._heard.popitem(last=False)
+            registration, _ = self._heard.popitem(last=False)
+            self._legs.pop(registration, None)
         return output if output.entities or output.messages else None
 
     def _take(self, frequency_hz: int, began_s: float, block: acars_link.Block, time_s: float,
@@ -453,9 +529,30 @@ class AcarsDecoder:
         if message.registration:
             fields.update({"registration": message.registration, NAME_KEY_FIELD: message.registration})
             self._count(message.registration, output, time_s, fields)
+        report = message.report
+        if report is not None:
+            fields.update({"event": report.event, "event_time": report.time, "departure": report.departure,
+                           "destination": report.destination})
+            if message.registration:
+                self._follow(message, report, output)
         output.messages.append({"says": message.says(), **fields})
         output.journal.append((message.time_s, journal_line(message)))
         output.frames.append(json_line(message))
+
+    def _follow(self, message: Message, report: Report, output: Output) -> None:
+        """A report's flight on its aircraft's entity: its route and its
+        times, those of the flight before cleared."""
+        leg = self._legs.setdefault(message.registration, _Leg(("", "", ""), {}, -math.inf))
+        if message.time_s < leg.latest_s:       # told late
+            return
+        before = leg.fields()
+        leg.take(message, report)
+        after = leg.fields()
+        output.entities[message.registration].update(after)
+        cleared = [*output.cleared.pop(message.registration, []), *before]
+        cleared = [name for name in dict.fromkeys(cleared) if name not in after]
+        if cleared:
+            output.cleared[message.registration] = cleared
 
     def _count(self, registration: str, output: Output, time_s: float, fields: Mapping[str, Any] | None = None,
                repeated: bool = False) -> None:

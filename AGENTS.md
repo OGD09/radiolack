@@ -1579,6 +1579,9 @@ the history under the tag `v0.1.0`.
   (`_Joining`, `_join`), an aircraft's by the letter of their number, the
   ground's by identifiers that follow each other (`GROUND_IDS`), one that
   lacks a block told after `JOINED_S`, incomplete, `MISSING` in its place;
+  the out, off, on and in reports read under four labels alone
+  (`REPORTS`, `Message.report`), an aircraft's row keeping its flight's
+  (`_Leg`);
   the same block within `REPEATED_S` a retransmission, counted; the types
   in words that a public source names alone (`KINDS`, `SYSTEMS`); Only
   these aircraft (`registrations`, `still_shown`); an entity per
@@ -1922,9 +1925,10 @@ the history under the tag `v0.1.0`.
   channels decoded and those outside the span (`acarsChannelsLine`,
   `plugins.js`' `decodedLine`, NAVTEX's too); its messages in the order
   that they were sent (`latestSent`), each with its aircraft, its type and
-  its text in parts, what never came apart (`acarsLine`); its table, a row
-  per aircraft, the latest first (`acarsRow`); and an aircraft's card
-  (`acarsDetails`)),
+  what a report of a flight's times says, its text in parts, what never
+  came apart (`acarsLine`); its table, a row per aircraft, the latest
+  first (`acarsRow`); and an aircraft's card, its flight's route and times
+  among it (`acarsDetails`)),
   `faxtab.js` (plugins.md, The fax's tab: the line under the head, the
   station and what is heard (`stationLine`); a chart's info line
   (`chartInfo`); a chart drawn as corrected by hand, pixel for pixel as

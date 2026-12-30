@@ -56,6 +56,8 @@ const DECODERS = {
     + 'M17.4 7.6l3.2-1', fill: '' },
   // A sheet and two lines of pressure across it.
   fax: { path: 'M5 3.5h14v17H5zM5 9.5c3.5-.5 4 3 7 3s3.5-3.5 7-3M5 14.5c3.5-.5 4 3 7 3s3.5-3.5 7-3', fill: '' },
+  // A message, and an aircraft in it.
+  acars: { path: 'M4 4h16v11.5H11L6.5 20v-4.5H4zM12 6.3v7M7.8 10.6l4.2-2 4.2 2M10.3 13.1l1.7-.9 1.7.9', fill: '' },
   meteor: { path: 'M7 18.5h10.5a4 4 0 0 0 .3-8A5.6 5.6 0 0 0 7.1 10.6 4 4 0 0 0 7 18.5z', fill: '' },
 };
 
