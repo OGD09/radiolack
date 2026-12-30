@@ -289,8 +289,8 @@ stops Radiolack.
 | `--port PORT` | Listens on this port instead of any free one. |
 | `--remote [PORT]` | Turns remote access on at start, on PORT (default: the port used last, 8443 the first time), and prints the addresses that devices open, the certificate's fingerprint and the access code: see [Without a window](#without-a-window). |
 | `--scan memory`, `--scan sweep`, `--scan signals` | Starts a scan at start without waiting for an interface: the memory scan, the range scan with its saved settings (`sweep`), or the range scan over the current window, stopping to listen (`signals`): see [Without a window](#without-a-window). When it cannot start, Radiolack says why and runs on without it. |
-| `--decode PLUGIN` | Starts a decoder at start without waiting for an interface, `adsb`, which reserves the receiver at 1090 MHz, `aprs`, which decodes its channel at the band plan's APRS frequency, `satellites`, which predicts the satellites' passes, `sstv`, which receives SSTV's images in the VFO's audio, `ism`, which reserves the receiver centred 200 kHz above the ISM sensors' channel at the band plan's frequency, `ais`, which reserves the receiver centred 256 kHz above its channel at the band plan's 162.000 MHz, between AIS 1 and AIS 2, `pagers`, which reserves the receiver centred 256 kHz above its channel at the Frequency set in its settings or given by the band plan and decodes that channel, `meteor`, which holds no receiver and decodes each pass that the schedule gives it after its set, `ft8`, which decodes FT8, FT4 and WSPR on the band plan's dial frequencies within the span or on the VFO, as its Listen setting chooses, and reserves the receiver to follow WSPR's band hopping when its saved settings do, `lora`, which decodes the formats ticked in its settings, LoRa APRS at first, on the band plan's frequencies within the span, and the free channel typed there, on the span as it is, neither reserving nor tuning the receiver, `navtex`, which decodes NAVTEX's messages on 518, 490 and 4209.5 kHz and the frequency typed in its settings, those within the span, likewise, or `fax`, which reserves the receiver for the weather fax's station chosen in its settings: see [Decoding](#decoding). Given several times, it starts each one. When one cannot start, Radiolack says why and runs on without it. |
-| `--output PLUGIN:FORMAT[:PORT]` | Turns a decoder's local output on at start, and saves it, as ADS-B's Local outputs do: `adsb:beast`, Beast on port 30005, `adsb:avr`, AVR on port 30002, `adsb:sbs`, SBS on port 30003, `aprs:kiss`, APRS's frames as a KISS TNC on port 8001, `ism:json`, the ISM sensors' frames as JSON lines on port 8434, `ais:nmea`, AIS's `!AIVDM` sentences on port 10110, `ais:json`, AIS's messages as JSON lines on port 8435, `pagers:multimonng`, the pagers' pages as multimon-ng's lines on port 8437, `pagers:json`, the pagers' pages as JSON lines on port 8436, `ft8:json`, FT8's, FT4's and WSPR's messages as JSON lines on port 8438, `ft8:wsjtx`, those messages as WSJT-X's network messages sent to port 2237, `lora:kiss`, LoRa APRS's frames as a KISS TNC on port 8002, `lora:json`, every LoRa frame as JSON lines on port 8439, or `navtex:json`, NAVTEX's messages as JSON lines on port 8440, unless `PORT` or a port saved before says otherwise, served on 127.0.0.1 alone while the decoder runs, which it does not start: see [Decoding](#decoding). Given several times, it turns on each one. When a value is not one, or one cannot be turned on, Radiolack says why and runs on without it. |
+| `--decode PLUGIN` | Starts a decoder at start without waiting for an interface, `adsb`, which reserves the receiver at 1090 MHz, `aprs`, which decodes its channel at the band plan's APRS frequency, `satellites`, which predicts the satellites' passes, `sstv`, which receives SSTV's images in the VFO's audio, `ism`, which reserves the receiver centred 200 kHz above the ISM sensors' channel at the band plan's frequency, `ais`, which reserves the receiver centred 256 kHz above its channel at the band plan's 162.000 MHz, between AIS 1 and AIS 2, `pagers`, which reserves the receiver centred 256 kHz above its channel at the Frequency set in its settings or given by the band plan and decodes that channel, `meteor`, which holds no receiver and decodes each pass that the schedule gives it after its set, `ft8`, which decodes FT8, FT4 and WSPR on the band plan's dial frequencies within the span or on the VFO, as its Listen setting chooses, and reserves the receiver to follow WSPR's band hopping when its saved settings do, `lora`, which decodes the formats ticked in its settings, LoRa APRS at first, on the band plan's frequencies within the span, and the free channel typed there, on the span as it is, neither reserving nor tuning the receiver, `navtex`, which decodes NAVTEX's messages on 518, 490 and 4209.5 kHz and the frequency typed in its settings, those within the span, likewise, `fax`, which reserves the receiver for the weather fax's station chosen in its settings, or `acars`, which decodes ACARS's messages on the band plan's channels and the frequency typed in its settings, those within the span, neither reserving nor tuning the receiver: see [Decoding](#decoding). Given several times, it starts each one. When one cannot start, Radiolack says why and runs on without it. |
+| `--output PLUGIN:FORMAT[:PORT]` | Turns a decoder's local output on at start, and saves it, as ADS-B's Local outputs do: `adsb:beast`, Beast on port 30005, `adsb:avr`, AVR on port 30002, `adsb:sbs`, SBS on port 30003, `aprs:kiss`, APRS's frames as a KISS TNC on port 8001, `ism:json`, the ISM sensors' frames as JSON lines on port 8434, `ais:nmea`, AIS's `!AIVDM` sentences on port 10110, `ais:json`, AIS's messages as JSON lines on port 8435, `pagers:multimonng`, the pagers' pages as multimon-ng's lines on port 8437, `pagers:json`, the pagers' pages as JSON lines on port 8436, `ft8:json`, FT8's, FT4's and WSPR's messages as JSON lines on port 8438, `ft8:wsjtx`, those messages as WSJT-X's network messages sent to port 2237, `lora:kiss`, LoRa APRS's frames as a KISS TNC on port 8002, `lora:json`, every LoRa frame as JSON lines on port 8439, `navtex:json`, NAVTEX's messages as JSON lines on port 8440, or `acars:json`, ACARS's messages as JSON lines on port 8441, unless `PORT` or a port saved before says otherwise, served on 127.0.0.1 alone while the decoder runs, which it does not start: see [Decoding](#decoding). Given several times, it turns on each one. When a value is not one, or one cannot be turned on, Radiolack says why and runs on without it. |
 | `--bias-tee` | Turns the antenna power on at start (4.5 V on the antenna socket of an RTL-SDR Blog V3 or V4, or a SoapySDR device's own, once it opens) for the first receiver given or reopened: see [Antenna power](#antenna-power). Off without it; never saved. The simulated band and a SoapySDR device without antenna power ignore it, which Radiolack says. |
 | `--rtl-sdr [DEVICE]` | Reads the RTL-SDR receiver plugged into this computer instead of the sources used last, through an rtl_tcp that Radiolack runs. DEVICE is the receiver's index or serial number (default 0, the first one): see [RTL-SDR receivers](#rtl-sdr-receivers). |
 | `--rtl-tcp [ADDRESS]` | Reads an RTL-SDR receiver through an rtl_tcp server you run, at ADDRESS (default: the address used last, 127.0.0.1:1234 the first time), instead of the sources used last. The Receivers menu can change the address. One rtl_tcp server at a time. |
@@ -1873,7 +1873,7 @@ Radiolack decodes what its receivers hear with decoders of its own,
 written in Python and shipped with it, which it calls plugins
 ([docs/design/plugins.md](docs/design/plugins.md)): ADS-B, APRS, the
 satellites, SSTV, the ISM sensors, AIS, the pagers, Meteor-M's images,
-FT8, FT4 and WSPR, LoRa, NAVTEX, and the weather fax so far. A
+FT8, FT4 and WSPR, LoRa, NAVTEX, the weather fax, and ACARS so far. A
 plugin runs beside its receiver, without any interface, until stopped,
 and none runs at start unless `--decode` starts it, or an interface's
 Decode menu. Its results show in a pane beside the spectrum, on every
@@ -3468,6 +3468,52 @@ station has been received with it yet. It is received only. `--decode fax`
 starts it at start, reserving the receiver for the station chosen in its
 settings, and `python3 tools/watch_plugin.py 8080 fax` prints the charts
 received.
+
+**ACARS**, the thirteenth plugin, decodes the short messages that aircraft
+and their airlines exchange by radio, around 131 MHz
+([docs/design/plugins.md](docs/design/plugins.md), ACARS). They are
+private correspondence: Decode lists it under that heading with the line
+on the law, and never suggests it. It listens to the channels that the
+band plan in use names, those within the span, all at once, the VFO left
+free:
+
+| Region | Channels |
+| --- | --- |
+| Europe, France | 131.525, 131.725 and 131.825 MHz |
+| Americas | 131.450, 131.550, 131.725 and 131.825 MHz |
+| Asia-Pacific | 128.800, 131.450, 131.550, 131.725 and 131.850 MHz |
+
+Its settings have a box for each channel, and **Another frequency** for
+one more: only channels that an official document names are in the band
+plans, and others are in use. In **Decode**, its switch offers the span as
+it is or the receiver reserved for it, which then holds the region's
+channels together, but 128.800 MHz.
+
+Each message shows its aircraft's registration, its flight, who sent it,
+its type in words and its text as it came. A type that no public document
+names shows as it is, "Label 5Z". Only messages whose check passes show.
+One sent in several blocks is joined. When a block never came, the rest
+shows after a wait, 11 minutes for an aircraft's and a minute and a half
+for the ground's, marked incomplete, with `[part missing]` in its place. A
+message sent again is counted on its aircraft, not shown twice. An
+aircraft leaves the list after an hour without a message. You hear mostly
+the aircraft: a ground station only when one is near.
+
+**Only these aircraft**, in its settings, keeps the messages of the
+registrations listed, with commas between them, and drops the others as
+they are decoded, the ground stations' own broadcasts too.
+
+**Save** writes the messages in the recordings folder, in a text file such
+as `2026-12-28_14-30-00Z_acars.txt`, a line each. **JSON**, in its
+settings' Local outputs, off at first, gives them to a program on this
+computer, on 127.0.0.1's port 8441, an object a line (`nc 127.0.0.1
+8441`). Nothing is kept unless you save it.
+
+Its decoder has been tested on synthetic signals alone: no real aircraft
+has been received with it yet. It decodes classic ACARS, not VDL Mode 2
+yet. It is received only. `--decode acars` starts it at start, on the span
+as it is, and `python3 tools/watch_plugin.py 8080 acars` prints the
+aircraft.
 
 **The schedule** receives satellites automatically, whether or not an
 interface is open or any decoder runs, as long as Radiolack runs

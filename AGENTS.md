@@ -632,8 +632,8 @@ the history under the tag `v0.1.0`.
   browser), `plugins` (the plugins, docs/design/plugins.md; `PLUGINS`
   names the modules whose `PLUGIN` the engine offers, ADS-B's, APRS's,
   the satellites', SSTV's, the ISM sensors', AIS's, the pagers',
-  Meteor-M's, FT8, FT4 and WSPR's, LoRa's, NAVTEX's and the weather
-  fax's; `core`
+  Meteor-M's, FT8, FT4 and WSPR's, LoRa's, NAVTEX's, the weather
+  fax's and ACARS's; `core`
   declares a plugin, its settings, a text among them checked by the
   plugin (`Setting.check`, `TEXT_LIMIT`), what a number's or a text's
   field shows while empty (`Setting.hint`, `HINT_LIMIT`), input and rates, the VFO's channel
@@ -1570,6 +1570,22 @@ the history under the tag `v0.1.0`.
   returned only whole, its structure, its parities and its check passing
   (`check`), or `CORRECTIONS` wrong bits at most put right (`corrected`),
   and samples lost told by `restart`;
+  `acars`, ACARS's plugin (plugins.md, Where ACARS stands), of the
+  private family: a channel per box ticked that the band plan in use
+  names, and the free one (`_channels`), or the receiver reserved, the
+  most of them held from 50 kHz above (`_reservation`), each channel's
+  receiver against the clock (`_Listening`), a recording's holes told by
+  its blocks' times and its end by `finish`; a message's blocks joined
+  (`_Joining`, `_join`), an aircraft's by the letter of their number, the
+  ground's by identifiers that follow each other (`GROUND_IDS`), one that
+  lacks a block told after `JOINED_S`, incomplete, `MISSING` in its place;
+  the same block within `REPEATED_S` a retransmission, counted; the types
+  in words that a public source names alone (`KINDS`, `SYSTEMS`); Only
+  these aircraft (`registrations`, `still_shown`); an entity per
+  registration, kept an hour, and a message each (`Message.says`); its
+  saved journal (`journal_line`), and its local output, JSON
+  (`json_line`), on port 8441 (`JSON_PORT`); it logs nothing; received
+  only, no transmit function, not even greyed;
   `faxplugin`, the weather fax's plugin (plugins.md, Where the fax
   stands), of the open family: a station's channel, chosen among
   `web/fax-stations.json`'s (`stations`, `Station`, its signal's middle,
@@ -2395,7 +2411,11 @@ the history under the tag `v0.1.0`.
   register, the keyed audio of an AM carrier at an offset, a modulation
   depth and a clock off, at a C/N in 25 kHz over white noise
   (`Transmission`, `Scene`), and the measure's scenes (`alone`, `busy`,
-  `quiet`); `tests/test_acars_link.py` tests the blocks against it.
+  `quiet`); `tests/test_acars_link.py` tests the blocks against it. It
+  also sends a few fictitious aircraft's messages on three channels round
+  and round (`Traffic`), which the fake rtl_tcp program's `acars` device
+  serves around 131.725 MHz, and `tests/test_acars.py` tests the plugin
+  (`tests/test_radioproc.py` runs it on the device, reserved).
   `tests/drm_modulator.py` is DRM's test
   transmitter, written apart from the decoder: robustness modes A to D
   at every occupancy that each takes (`Service.robustness`,
@@ -2592,7 +2612,7 @@ the history under the tag `v0.1.0`.
   never reading their figures. `watch_plugin.py` (plugins.md, pull request 6) prints a
   plugin's entities, such as ADS-B's aircraft, APRS's stations, the
   ISM sensors, AIS's stations, the pagers' addresses, FT8 and
-  WSPR's stations, LoRa's, or NAVTEX's messages, or its
+  WSPR's stations, LoRa's, NAVTEX's messages, or ACARS's aircraft, or its
   images, such as SSTV's, with the one being received, or Meteor-M's
   passes, with the one recorded or decoded, from a Radiolack that
   runs, through its stream on 127.0.0.1, reading only: it starts, stops

@@ -1,0 +1,361 @@
+"""Tests for ACARS's plugin (radiolack/plugins/acars.py), on the test
+modulator's blocks of fictitious aircraft."""
+
+import json
+import math
+import unittest
+
+import numpy as np
+
+from radiolack.bandplan import PLANS, load_plan
+from radiolack.plugins import acars, acars_link
+from radiolack.plugins.acars import MISSING, PLUGIN
+from radiolack.plugins.core import Block as Samples
+from radiolack.plugins.core import ChannelInput, Output
+from radiolack.recordings import journal_line
+from tests import acars_modulator
+from tests.acars_modulator import Block, Scene, Transmission
+
+RATE_HZ = acars.RATE_HZ
+BLOCK = 1_200
+START_S = 1_800_000_000.0
+CHANNEL_HZ = 131_725_000
+EUROPE = ((131_525_000, "ACARS"), (131_725_000, "ACARS"), (131_825_000, "ACARS"))
+
+
+def down(number, text="TEST", more=False, block_id="1", registration=".QQ-TST", label="H1", **fields):
+    """An aircraft's block: its message's number and letter, then its
+    flight, before its text."""
+    return Block(registration=registration, label=label, block_id=block_id, text=f"{number}XX0123{text}", more=more,
+                 **fields)
+
+
+def up(block_id, text="TEST", more=False, registration=".QQ-TST", label="C1", **fields):
+    return Block(registration=registration, label=label, block_id=block_id, text=text, more=more, **fields)
+
+
+class Radio:
+    """Blocks given to a decoder as the plugins' core gives them, its clock
+    going on from one to the next."""
+
+    def __init__(self, recorded=False, **settings):
+        self.decoder = PLUGIN.make(RATE_HZ, {**PLUGIN.defaults(), **settings})
+        self.recorded = recorded
+        self.time_s = START_S
+        self.lost_s = 0.0
+        self.entities, self.messages, self.journal, self.frames = {}, [], [], []
+
+    def note(self, output):
+        for key, fields in (output or Output()).entities.items():
+            self.entities.setdefault(key, {}).update(fields)
+        for name in ("messages", "journal", "frames"):
+            getattr(self, name).extend(getattr(output or Output(), name))
+
+    def set(self, **settings):
+        """New settings, as the core changes the decoder."""
+        self.note(self.decoder.finish())
+        decoder = PLUGIN.make(RATE_HZ, {**PLUGIN.defaults(), **settings})
+        decoder.carry(self.decoder)
+        self.decoder = decoder
+
+    def wait(self, seconds):
+        self.time_s += seconds
+        self.lost_s += seconds
+        self.note(self.decoder.idle(self.time_s, None))
+
+    def give(self, samples, frequency_hz=CHANNEL_HZ):
+        channel = ChannelInput(float(frequency_hz), acars_link.CHANNEL_WIDTH_HZ, RATE_HZ)
+        for start in range(0, len(samples), BLOCK):
+            part = samples[start:start + BLOCK]
+            self.time_s += len(part) / RATE_HZ
+            self.note(self.decoder.process(Samples(
+                part, RATE_HZ, frequency_hz, self.time_s, channel=channel, recorded=self.recorded,
+                lost_s=0.0 if self.recorded else self.lost_s)))
+            self.lost_s = 0.0
+
+    def hear(self, *blocks, frequency_hz=CHANNEL_HZ):
+        """Blocks one after another on a channel, 0.1 s apart."""
+        for each in blocks:
+            sent = Transmission(each, 600, 25.0, 200.0, 20.0)
+            count = math.ceil((sent.end(RATE_HZ) + 2_400) / BLOCK) * BLOCK
+            self.give(Scene(RATE_HZ, [sent], 5, count).block(0, count), frequency_hz)
+
+    def texts(self):
+        return [each["text"] for each in self.messages]
+
+
+class MessagesTest(unittest.TestCase):
+    def test_an_aircraft_s_message_with_its_type_and_its_entity(self):
+        radio = Radio()
+        radio.hear(down("D07A", "#DFBTEST\r\nREPORT\x01", acknowledgement="K"))
+        self.assertEqual(len(radio.messages), 1)
+        fields = dict(radio.messages[0])
+        level_db = fields.pop("level_db")
+        self.assertAlmostEqual(level_db, 25 + 10 * math.log10(25_000), delta=1.0)
+        self.assertAlmostEqual(fields.pop("received_s"), START_S + 0.13, delta=0.2)
+        shown = {"sender": "aircraft", "kind": "Aircraft systems, flight data unit", "label": "H1",
+                 "frequency_hz": CHANNEL_HZ, "complete": True, "text": "#DFBTEST\nREPORT<SOH>", "flight": "XX0123",
+                 "registration": "QQ-TST", "name_key": "QQ-TST"}
+        self.assertEqual(fields, {"says": "QQ-TST, XX0123, from the aircraft, Aircraft systems, flight data unit: "
+                                          "#DFBTEST<CR><LF>REPORT<SOH>", **shown})
+        entity = dict(radio.entities["QQ-TST"])
+        self.assertEqual((entity.pop("level_db"), entity.pop("messages"), entity.pop("retransmissions")),
+                         (level_db, 1, 0))
+        entity.pop("received_s")
+        self.assertEqual(entity, shown)
+
+    def test_the_ground_s_message_joins_its_aircraft_s_row(self):
+        radio = Radio()
+        radio.hear(down("M01A", label="5U"), up("K", "TEST WIND", acknowledgement="1"))
+        self.assertEqual([each["says"] for each in radio.messages],
+                         ["QQ-TST, XX0123, from the aircraft, Weather request: TEST",
+                          "QQ-TST, from the ground, Cabin printer: TEST WIND"])
+        entity = radio.entities["QQ-TST"]
+        self.assertEqual((entity["messages"], entity["flight"], entity["text"]), (2, "XX0123", "TEST WIND"))
+
+    def test_a_ground_station_s_broadcast_names_no_aircraft(self):
+        radio = Radio()
+        radio.hear(Block(registration="\0" * 7, label="SQ", block_id="\0", text="TEST STATION"),
+                   Block(label="_\x7f", block_id="X", acknowledgement="1"))
+        self.assertEqual([each["says"] for each in radio.messages],
+                         ["No aircraft, from the ground, Ground station: TEST STATION",
+                          "QQ-TST, from the ground, General response"])
+        self.assertEqual(list(radio.entities), ["QQ-TST"])
+
+    def test_a_label_that_no_public_source_names_shows_as_it_is(self):
+        radio = Radio()
+        radio.hear(down("M01A", label="5Z"), down("M02A", block_id="2", text="#ZZBTEST"))
+        self.assertEqual([each["kind"] for each in radio.messages], ["Label 5Z", "Aircraft systems"])
+
+    def test_a_text_too_short_for_a_number_and_a_flight_stays_whole(self):
+        radio = Radio()
+        radio.hear(Block(text="M01AXX", block_id="1"), Block(text="0123456789TEST", block_id="2"))
+        self.assertEqual(radio.texts(), ["M01AXX", "0123456789TEST"])
+        self.assertNotIn("flight", radio.messages[0])
+
+    def test_a_retransmission_is_counted_and_not_shown_again(self):
+        radio = Radio()
+        radio.hear(down("M01A"))
+        radio.wait(20)
+        radio.hear(down("M01A"), frequency_hz=131_525_000)      # tried again on another channel
+        radio.hear(down("M02A", block_id="2"))
+        self.assertEqual(len(radio.messages), 2)
+        entity = radio.entities["QQ-TST"]
+        self.assertEqual((entity["messages"], entity["retransmissions"]), (2, 1))
+        radio.wait(acars.REPEATED_S + 1)
+        radio.hear(down("M01A"))        # the number came round again
+        self.assertEqual(radio.entities["QQ-TST"]["messages"], 3)
+
+    def test_an_answer_without_a_text_comes_round_again_sooner(self):
+        radio = Radio()
+        answer = Block(label="_\x7f", block_id="X", acknowledgement="1")
+        radio.hear(answer, answer)
+        radio.wait(acars.ANSWERED_S + 1)
+        radio.hear(answer)
+        self.assertEqual(len(radio.messages), 2)
+
+
+class JoinTest(unittest.TestCase):
+    def test_an_aircraft_s_blocks_are_joined_by_their_letters_in_any_order(self):
+        for places in ((0, 1, 2), (2, 0, 1)):
+            blocks = [down("D07A", "ONE ", True, "4"), down("D07B", "TWO ", True, "5"), down("D07C", "END", False, "6")]
+            radio = Radio()
+            radio.hear(*(blocks[place] for place in places))
+            with self.subTest(places=places):
+                self.assertEqual([(each["text"], each["complete"]) for each in radio.messages],
+                                 [("ONE TWO END", True)])
+                self.assertEqual(json.loads(radio.frames[0])["blocks"], 3)
+                self.assertEqual(radio.entities["QQ-TST"]["messages"], 1)
+
+    def test_an_aircraft_s_message_that_lacks_a_block_shows_incomplete_once_waited_for(self):
+        first, second, last = (down("D07A", "ONE ", True, "4"), down("D07B", "TWO ", True, "5"),
+                               down("D07C", "END", False, "6"))
+        for heard, text in (((first, last), f"ONE {MISSING}END"), ((last,), f"{MISSING}END"),
+                            ((first,), f"ONE {MISSING}"), ((second,), f"{MISSING}TWO {MISSING}")):
+            radio = Radio()
+            radio.hear(*heard)
+            with self.subTest(text=text):
+                radio.wait(600)
+                self.assertEqual(radio.messages, [])
+                radio.wait(100)
+                self.assertEqual([(each["text"], each["complete"]) for each in radio.messages], [(text, False)])
+                self.assertIn(", incomplete: ", radio.messages[0]["says"])
+
+    def test_two_aircraft_s_blocks_do_not_mix(self):
+        radio = Radio()
+        radio.hear(down("D07A", "ONE ", True), down("D07A", "UNE ", True, registration=".QQ-ABC"),
+                   down("D07B", "END", registration=".QQ-ABC"), down("D07B", "FIN"))
+        self.assertEqual([(each["registration"], each["text"]) for each in radio.messages],
+                         [("QQ-ABC", "UNE END"), ("QQ-TST", "ONE FIN")])
+
+    def test_the_ground_s_blocks_are_joined_by_identifiers_that_follow_each_other(self):
+        radio = Radio()
+        radio.hear(up("V", "ONE ", True), up("W", "TWO ", True), up("A", "END"))
+        self.assertEqual(radio.texts(), ["ONE TWO END"])
+
+    def test_the_ground_s_blocks_are_never_joined_over_a_gap(self):
+        radio = Radio()
+        radio.hear(up("C", "ONE ", True), up("E", "OTHER"))
+        self.assertEqual([(each["text"], each["complete"]) for each in radio.messages],
+                         [(f"ONE {MISSING}", False), ("OTHER", True)])
+        radio.hear(up("F", "LAST ", True))
+        radio.wait(acars.JOINED_S["ground"] + 1)
+        self.assertEqual(radio.texts()[2:], [f"LAST {MISSING}"])
+
+    def test_a_recording_s_end_ends_the_message_under_way_and_new_settings_do_not(self):
+        for recorded, texts in ((True, [f"ONE {MISSING}"]), (False, [])):
+            radio = Radio(recorded=recorded)
+            radio.hear(down("D07A", "ONE ", True))
+            radio.note(radio.decoder.finish())
+            with self.subTest(recorded=recorded):
+                self.assertEqual(radio.texts(), texts)
+        radio.set(f131525=False)
+        radio.hear(down("D07B", "END"))
+        self.assertEqual(radio.texts(), ["ONE END"])
+
+
+class SamplesTest(unittest.TestCase):
+    def test_a_loss_drops_the_block_under_way_alone(self):
+        sent = Transmission(down("M01A", "TEST " * 20), 600, 25.0)
+        count = math.ceil((sent.end(RATE_HZ) + 2_400) / BLOCK) * BLOCK
+        samples = Scene(RATE_HZ, [sent], 5, count).block(0, count)
+        radio = Radio()
+        radio.give(samples[:2 * BLOCK])
+        radio.time_s += 0.1
+        radio.lost_s = 0.1
+        radio.give(samples[3 * BLOCK:])
+        self.assertEqual(radio.messages, [])
+        radio.hear(down("M02A"))
+        self.assertEqual(radio.texts(), ["TEST"])
+        # Timed by the clock, the samples lost included.
+        self.assertAlmostEqual(radio.messages[0]["received_s"], radio.time_s - 0.5, delta=0.3)
+
+    def test_a_recording_s_hole_ends_the_block_and_its_times_date_the_messages(self):
+        radio = Radio(recorded=True)
+        radio.hear(down("M01A"))
+        radio.time_s += 3600
+        radio.hear(down("M02A"))
+        self.assertAlmostEqual(radio.messages[1]["received_s"] - radio.messages[0]["received_s"], 3600.5, delta=1.0)
+
+    def test_the_channels_of_the_fake_sky_give_its_messages_once(self):
+        traffic, radio = acars_modulator.Traffic(), Radio()
+        count = round(2 * acars_modulator.TRAFFIC_S * RATE_HZ)
+        noise = np.random.default_rng(1).normal(0, math.sqrt(0.5), (3, 2, count))
+        for place, offset_hz in enumerate((-200_000, 0, 100_000)):
+            # Each channel's own part of the sky: the others lie beyond the rate.
+            only = acars_modulator.Traffic()
+            only.sent = [each for each in traffic.sent if abs(each[1].offset_hz - offset_hz) < 1_000]
+            for _, each in only.sent:
+                each.offset_hz -= offset_hz
+            samples = only.samples(0.0, RATE_HZ, count, 1.0) + noise[place, 0] + 1j * noise[place, 1]
+            radio.time_s, radio.lost_s = START_S, 0.0
+            radio.give(samples.astype(np.complex64), CHANNEL_HZ + offset_hz)
+        self.assertEqual(sorted(radio.texts()), sorted([
+            "", "", "TEST WEATHER REQUEST", "#DFBTEST REPORT PART ONE\nTEST REPORT PART TWO",
+            "TEST WIND 270/45\nGATE 12", "TEST STATION"]))
+
+
+class OnlyTest(unittest.TestCase):
+    def test_the_others_are_dropped_as_they_are_decoded(self):
+        radio = Radio(only="QQTST")
+        radio.hear(down("M01A"), down("M02A", registration=".QQ-ABC"),
+                   Block(registration="\0" * 7, label="SQ", block_id="\0", text="TEST STATION"))
+        self.assertEqual((len(radio.messages), list(radio.entities), len(radio.journal), len(radio.frames)),
+                         (1, ["QQ-TST"], 1, 1))
+
+    def test_new_settings_drop_the_messages_under_way_and_the_counts(self):
+        radio = Radio()
+        radio.hear(down("D07A", "ONE ", True, registration=".QQ-ABC"), down("M01A"))
+        radio.set(only="QQ-TST")
+        radio.wait(700)
+        self.assertEqual(radio.texts(), ["TEST"])
+        radio.hear(down("M02A"))
+        self.assertEqual(radio.entities["QQ-TST"]["messages"], 2)
+
+    def test_the_setting_is_written_alike_and_refuses_the_rest(self):
+        only = next(each for each in PLUGIN.settings if each.key == "only")
+        self.assertEqual(only.checked(" .qq-tst, QQABC,,QQ-TST "), "QQ-TST, QQABC")
+        self.assertEqual(only.checked(" "), "")
+        for text in ("QQ-TSTXYZ", "QQ TST", "---", "QQ_TST"):
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, "is not a registration"):
+                only.checked(text)
+
+    def test_what_new_settings_still_show(self):
+        shown = {"registration": "QQ-TST", "text": "TEST"}
+        for only, expected in (("", shown), ("QQTST", shown), ("QQ-ABC", None)):
+            self.assertEqual(acars.still_shown(shown, {"only": only}), expected)
+        self.assertIsNone(acars.still_shown({"text": "TEST"}, {"only": "QQ-ABC"}))
+
+
+class OutputsTest(unittest.TestCase):
+    def test_the_saved_journal_and_the_json_output(self):
+        radio = Radio()
+        radio.hear(down("M01A", "TEST\r\nONE", label="5U"),
+                   Block(registration="\0" * 7, label="SQ", block_id="\0", text="TEST STATION"))
+        time_s, line = radio.journal[0]
+        self.assertEqual(line, "131.725 MHz, QQ-TST, XX0123, from the aircraft, Weather request: TEST<CR><LF>ONE")
+        self.assertTrue(journal_line(time_s, line).endswith(line + "\n") or line in journal_line(time_s, line))
+        frame, broadcast = (json.loads(each) for each in radio.frames)
+        self.assertRegex(frame.pop("time"), r"^2027-01-15T08:00:00\.\d{3}Z$")
+        frame.pop("level_db")
+        self.assertEqual(frame, {
+            "frequency_hz": CHANNEL_HZ, "sender": "aircraft", "registration": "QQ-TST", "flight": "XX0123",
+            "number": "M01A", "label": "5U", "sublabel": None, "type": "Weather request", "acknowledgement": None,
+            "blocks": 1, "complete": True, "text": "TEST\r\nONE"})
+        self.assertEqual((broadcast["registration"], broadcast["flight"], broadcast["number"]), (None, None, None))
+        self.assertEqual(acars.json_lines(["{}", "[]"]), b"{}\n[]\n")
+
+
+class ChannelsTest(unittest.TestCase):
+    def test_every_plan_s_channels_have_a_box(self):
+        boxes = {hz for hz, _ in acars.BOXES}
+        named = set()
+        for plan in PLANS:
+            planned = load_plan(plan).decoder_frequencies("acars")
+            with self.subTest(plan=plan):
+                channels = PLUGIN.channels_for(PLUGIN.defaults(), planned)
+                self.assertEqual([each.frequency_hz for each in channels], [hz for hz, _ in planned])
+                self.assertGreaterEqual(len(channels), 3)
+                named |= {hz for hz, _ in planned}
+        self.assertEqual(named, boxes)
+
+    def test_its_settings_choose_its_channels(self):
+        for changes, expected in (({}, [131_525_000, 131_725_000, 131_825_000]),
+                                  ({"f131525": False}, [131_725_000, 131_825_000]),
+                                  ({"free_hz": 131_125_000}, [131_525_000, 131_725_000, 131_825_000, 131_125_000]),
+                                  ({"free_hz": 131_525_000}, [131_525_000, 131_725_000, 131_825_000])):
+            with self.subTest(changes=changes):
+                channels = PLUGIN.channels_for({**PLUGIN.defaults(), **changes}, EUROPE)
+                self.assertEqual([each.frequency_hz for each in channels], expected)
+        self.assertEqual([each.label for each in PLUGIN.channels_for({**PLUGIN.defaults(), "free_hz": 130_025_000},
+                                                                     ())], ["130.025 MHz"])
+
+    def test_a_reserved_receiver_holds_the_most_channels(self):
+        asia = tuple((hz, "ACARS") for hz in (128_800_000, 131_450_000, 131_550_000, 131_725_000, 131_850_000))
+        for changes, planned, centre_hz, held in (
+                ({}, EUROPE, 131_875_000, (131_525_000, 131_725_000, 131_825_000)),
+                ({}, asia, 131_900_000, (131_450_000, 131_550_000, 131_725_000, 131_850_000)),
+                ({"free_hz": 131_475_000}, EUROPE, 131_875_000, (131_475_000, 131_525_000, 131_725_000, 131_825_000)),
+                ({"free_hz": 129_125_000}, (), 129_175_000, (129_125_000,))):
+            with self.subTest(changes=changes, planned=planned):
+                reservation = PLUGIN.reservation({**PLUGIN.defaults(), **changes}, planned)
+                self.assertEqual((reservation.centre_hz, reservation.channels_hz), (centre_hz, held))
+                for each in held:
+                    self.assertTrue(5_000 < centre_hz - each <= 0.45 * reservation.rates_hz[0] - 5_000)
+        self.assertEqual(PLUGIN.reservation(PLUGIN.defaults(), EUROPE).label, "131.525, 131.725 and 131.825 MHz")
+        with self.assertRaisesRegex(ValueError, "ACARS cannot reserve the receiver: no channel to decode"):
+            PLUGIN.reservation(PLUGIN.defaults(), ())
+
+
+class DeclarationTest(unittest.TestCase):
+    def test_it_is_private_never_suggested_nor_transmitted(self):
+        self.assertEqual((PLUGIN.family, PLUGIN.suggested, PLUGIN.transmit), ("private", {}, ()))
+        self.assertEqual((PLUGIN.views, PLUGIN.journal_name), (("journal", "table"), "Messages"))
+
+    def test_another_rate_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "rather than 12000 Hz"):
+            PLUGIN.make(24_000.0, PLUGIN.defaults())
+
+
+if __name__ == "__main__":
+    unittest.main()

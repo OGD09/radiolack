@@ -339,14 +339,15 @@ class LoadTest(unittest.TestCase):
             with self.subTest(names=names), self.assertRaisesRegex(ValueError, message):
                 load_plugins(names)
 
-    def test_the_package_ships_ads_b_aprs_the_satellites_sstv_ism_ais_the_pagers_meteor_m_ft8_lora_navtex_and_the_fax(self) -> None:
-        from radiolack.plugins import (PLUGINS, adsb, ais, aprs, faxplugin, ft8plugin, ism, lora, meteor, navtexplugin,
+    def test_the_package_ships_ads_b_aprs_the_satellites_sstv_ism_ais_the_pagers_meteor_m_ft8_lora_navtex_the_fax_and_acars(self) -> None:
+        from radiolack.plugins import (PLUGINS, acars, adsb, ais, aprs, faxplugin, ft8plugin, ism, lora, meteor, navtexplugin,
                                        pagers, satellites, sstvplugin)
         self.assertEqual(load_plugins(PLUGINS), {"adsb": adsb.PLUGIN, "aprs": aprs.PLUGIN,
                                                  "satellites": satellites.PLUGIN, "sstv": sstvplugin.PLUGIN,
                                                  "ism": ism.PLUGIN, "ais": ais.PLUGIN, "pagers": pagers.PLUGIN,
                                                  "meteor": meteor.PLUGIN, "ft8": ft8plugin.PLUGIN, "lora": lora.PLUGIN,
-                                                 "navtex": navtexplugin.PLUGIN, "fax": faxplugin.PLUGIN})
+                                                 "navtex": navtexplugin.PLUGIN, "fax": faxplugin.PLUGIN,
+                                                 "acars": acars.PLUGIN})
 
 
 class ImagesTest(unittest.TestCase):

@@ -83,6 +83,9 @@ port given. The device decides what it does:
 - "fax": serves noise and, at FAX_HZ, two short weather charts of a
   weather that never was (tests/fax_modulator.py's ``Charts``), one after
   another, round and round, until SIGTERM.
+- "acars": serves noise and, around 131.725 MHz, three channels of
+  fictitious aircraft's messages (tests/acars_modulator.py's
+  ``Traffic``), round and round, until SIGTERM.
 - any other value: serves until SIGTERM.
 
 Like rtl_tcp, it opens the receiver for a moment before it listens. Each run
@@ -100,8 +103,9 @@ import sys
 import time
 
 from radiolack import r82xx
-from tests import (afsk_modulator, ais_modulator, fax_modulator, flex_modulator, ft8_modulator, ism_modulator,
-                   lora_modulator, lrpt_modulator, navtex_modulator, pocsag_modulator, satellite_sky, sstv_modulator)
+from tests import (acars_modulator, afsk_modulator, ais_modulator, fax_modulator, flex_modulator, ft8_modulator,
+                   ism_modulator, lora_modulator, lrpt_modulator, navtex_modulator, pocsag_modulator, satellite_sky,
+                   sstv_modulator)
 from tests.fakes import FakeRtlTcp, Turns, reference_carriers
 from tests.mode_s_modulator import Flight, Traffic
 
@@ -212,6 +216,8 @@ async def serve(port: int, device: str) -> None:
         scene = {"carriers": {}, "sky": (navtex_modulator.NAVTEX_HZ, navtex_modulator.Broadcasts())}
     elif device == "fax":
         scene = {"carriers": {}, "sky": (FAX_HZ, fax_modulator.Charts())}
+    elif device == "acars":
+        scene = {"carriers": {}, "sky": (acars_modulator.ACARS_HZ, acars_modulator.Traffic())}
     async with FakeRtlTcp(port=port, chunk_bytes=8000, **scene) as fake:
         fake.on_command = lambda command, value: log(f"command {command} {value}")
         await asyncio.Event().wait()

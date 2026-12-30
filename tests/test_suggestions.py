@@ -201,7 +201,8 @@ class SuggestionsTest(unittest.TestCase):
                                                             144_500_000)]
         weak = [["ft8", f, f, f, "amateur-digital"] for f in WEAK_DIALS]
         ships = [["navtex", f, f, f, "maritime"] for f in (490_000, 518_000, 4_209_500)]
-        self.assertEqual(self.out["entries"], sorted(image + weak + ships, key=lambda entry: entry[1]) + [
+        aircraft = [["acars", f, f, f, "aeronautical"] for f in (131_525_000, 131_725_000, 131_825_000)]
+        self.assertEqual(self.out["entries"], sorted(image + weak + ships + aircraft, key=lambda entry: entry[1]) + [
             ["aprs", 144_800_000, 144_800_000, 144_800_000, "amateur-digital"],
             ["aprs", 432_500_000, 432_500_000, 432_500_000, "amateur-digital"],
             ["lora", 433_775_000, 433_775_000, 433_775_000, "amateur-digital"],

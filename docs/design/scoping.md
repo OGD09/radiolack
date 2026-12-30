@@ -787,7 +787,8 @@ receivers hear into data.
    ([`plugins.md`](plugins.md), Where the fax stands); then ACARS,
    designed on 2026-12-28 (see Decisions), its spike's four rules passed
    the same day ([`plugins.md`](plugins.md), ACARS's spike's result), its
-   engine next. The map's online tiles, brought forward, are done (0.33.0, and the satellite background in 0.37.1).
+   engine built too, no aircraft received yet ([`plugins.md`](plugins.md),
+   Where ACARS stands), its tab next. The map's online tiles, brought forward, are done (0.33.0, and the satellite background in 0.37.1).
 
 Done when, for ADS-B's step: started with `--decode adsb` next to the
 receivers, Radiolack shows the aircraft within reach in a table and on

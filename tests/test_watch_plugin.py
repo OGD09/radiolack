@@ -20,8 +20,8 @@ import aiohttp
 
 from radiolack.rtltcp import RtlTcpSource
 from radiolack.server import LocalServer
-from tests import (ais_modulator, fax_modulator, flex_modulator, ft8_modulator, ism_modulator, lora_modulator,
-                   lrpt_modulator, navtex_modulator, pocsag_modulator, satellite_sky, sstv_modulator)
+from tests import (acars_modulator, ais_modulator, fax_modulator, flex_modulator, ft8_modulator, ism_modulator,
+                   lora_modulator, lrpt_modulator, navtex_modulator, pocsag_modulator, satellite_sky, sstv_modulator)
 from tests.fake_rtl_tcp import (ADSB_HZ, AIS_HZ, APRS_HZ, FAX_HZ, FLIGHTS, ISM_HZ, LORA_HZ, METEOR_HZ, PAGERS_HZ,
                                 SSTV_HZ, aprs_beacons)
 from tests.fakes import LOOPBACK, FakeRtlTcp, Turns
@@ -117,7 +117,7 @@ class RunTest(unittest.IsolatedAsyncioTestCase):
         code, out, err = await self.run_tool("nothing", "--seconds", "5")
         self.assertEqual((code, out), (1, ""))
         self.assertEqual(err, "watch_plugin.py: this Radiolack offers no plugin 'nothing' "
-                              "(it offers: adsb, aprs, satellites, sstv, ism, ais, pagers, meteor, ft8, lora, navtex, fax)\n")
+                              "(it offers: adsb, aprs, satellites, sstv, ism, ais, pagers, meteor, ft8, lora, navtex, fax, acars)\n")
 
 
 class AprsTest(unittest.IsolatedAsyncioTestCase):
@@ -252,6 +252,27 @@ class NavtexTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("NAVTEX: running", out.getvalue())
         # One line per message, its text's lines included.
         self.assertRegex(out.getvalue(), r"(?m)^490 TB03 +.*TB03 .*TEST GALE SEA ROUGH\.")
+
+
+class AcarsTest(unittest.IsolatedAsyncioTestCase):
+    async def test_prints_the_aircraft_heard(self):
+        fake = FakeRtlTcp(carriers={}, chunk_bytes=16_384, interval_s=0.004,
+                          sky=(acars_modulator.ACARS_HZ, acars_modulator.Traffic()))
+        await fake.__aenter__()
+        self.addAsyncCleanup(fake.__aexit__, None, None, None)
+        source = RtlTcpSource(LOOPBACK, fake.port, centre_hz=131_875_000, sample_rate_hz=1_024_000, settle_s=0.1)
+        server = LocalServer(source=source)
+        server.start()
+        self.addCleanup(server.stop)
+        origin = f"http://{LOOPBACK}:{server.port}"
+        async with aiohttp.ClientSession() as session, \
+                session.ws_connect(f"{origin}/stream", origin=origin) as operator:
+            await operator.send_json({"type": "plugin", "id": "acars", "run": True})
+            out, err = io.StringIO(), io.StringIO()
+            code = await tool.run([str(server.port), "acars", "--seconds", "8", "--no-clear"], out, err)
+        self.assertEqual((code, err.getvalue()), (0, ""))
+        self.assertIn("ACARS: running", out.getvalue())
+        self.assertRegex(out.getvalue(), r"(?m)^QQ-ABC +.*XX0456")
 
 
 class FaxTest(unittest.IsolatedAsyncioTestCase):
