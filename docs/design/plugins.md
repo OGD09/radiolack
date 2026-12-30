@@ -9594,7 +9594,30 @@ one wrong bit put right at most:
 wrong, only not seen to be on those trials. Fading, reflections, two
 aircraft at once and a receiver's own faults are not in the measure.
 
-### Where ACARS stands (2026-12-28)
+### ACARS's tab
+
+Chosen by the owner on a mock-up kept outside the repository, approved as
+it was on 2026-12-30, before any code of the interface:
+
+- **The line under the head** says which channels it decodes and which lie
+  outside the span: "131.525, 131.725 and 131.825 MHz decoded".
+- **Messages | Aircraft**, the messages first.
+- **Messages**, the latest sent first: its time, the aircraft, by the name
+  that the user gave it, "To" before it for the ground's, its flight and
+  its type in words on one line, then its text under it as sent, line for
+  line, in the fixed-width font. `[part missing]` is amber. A message
+  without a text, a link test or a general response, is one dimmed line.
+- **Aircraft**: Aircraft, Flight, Messages, Seen, how long ago its latest
+  message came, and Message, that message on one line, its type first; the
+  latest heard first until a column is chosen.
+- **An aircraft's card**, on a press on its row: its name, which the user
+  may change, its registration and flight, its messages and how many were
+  sent again, then its latest message, with its time, who sent it, its
+  type and label, its channel and its whole text.
+- **On one view**, a phone's: the table keeps Aircraft, Seen and Message;
+  the card is a sheet.
+
+### Where ACARS stands (2026-12-30)
 
 Everything below was tested on synthetic signals of fictitious aircraft:
 no real one has been received with it yet.
@@ -9630,6 +9653,14 @@ no real one has been received with it yet.
   - **The saved journal** has a line per message, and the JSON output,
     on port 8441, an object, its text as received; neither holds the
     names given.
+- **Pull request 4, its tab** (`acarstab.js`), as the approved mock-up
+  shows it.
+  - **A message that lacks a block** is told minutes after those that
+    followed it: Messages puts it back where it was sent, and it leaves a
+    later message as its aircraft's latest one.
+  - **An aircraft known by a message under way alone** has its row, whose
+    card counts what was sent again, without a latest message yet.
+  - **The line under the head** is NAVTEX's, shared (`decodedLine`).
 
 ### ACARS's pull requests
 
@@ -9640,7 +9671,7 @@ no real one has been received with it yet.
 3. The plugin's engine: the channels, the reservation, the band plans,
    `--decode acars`, the saved journal and the JSON output, the fake
    rtl_tcp's device and `tools/watch_plugin.py`.
-4. Its tab, on a mock-up that the owner approves first.
+4. Its tab, on the approved mock-up ([ACARS's tab](#acarss-tab)).
 5. The out, off, on and in times.
 6. The controllers' messages and the position reports, ported from
    libacars, with the map.

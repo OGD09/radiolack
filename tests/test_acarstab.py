@@ -1,0 +1,120 @@
+"""Checks of what ACARS's tab says beyond the other plugins' (acarstab.js),
+a typed module, without a browser: Node.js runs a script that imports it from
+the interface's folder and prints what it gives, as JSON; its constants
+against the engine's. Skipped where Node.js is not installed; GitHub's
+runners and the type check's job have it."""
+
+import json
+import shutil
+import subprocess
+import unittest
+
+from radiolack.plugins import acars
+from radiolack.server import WEB_DIR
+
+NODE = shutil.which("node")
+
+SCRIPT = """
+const t = await import(process.argv[1]);
+const channel = (frequencyHz) => ({ label: 'ACARS', frequencyHz, widthHz: 10000, rateHz: 12000, cost: 1 });
+const EUROPE = [131525000, 131725000, 131825000].map(channel);
+const HELD = { centreHz: 131875000, rateHz: 1024000 };
+const state = (fields) => ({ id: 'acars', state: 'running', recording: null, channels: EUROPE, ...fields });
+const NOW = Date.UTC(2026, 11, 30, 10, 40) / 1000;
+const entity = (fields, lastS = NOW) => ({ key: fields.registration, firstS: NOW - 900, lastS, news: 1, fields });
+const said = { registration: 'QQ-TST', name_key: 'QQ-TST', flight: 'XX0123', sender: 'aircraft',
+  kind: 'Weather request', label: '5U', frequency_hz: 131725000, level_db: 20, complete: true,
+  text: 'TEST WIND\\n  270/45', received_s: NOW - 60 };
+const counted = { messages: 3, retransmissions: 0 };
+const heard = [{ ...said, ...counted }, { ...said, ...counted, name: 'The mail', retransmissions: 2 },
+  { ...said, ...counted, sender: 'ground', kind: 'Label 5Z', label: '5Z', text: '', flight: undefined },
+  { registration: 'QQ-ABC', name_key: 'QQ-ABC', messages: 0, retransmissions: 1 }].map((fields) => entity(fields));
+const line = (fields, sequence = 1) => ({ sequence, timeS: NOW, fields: { ...said, ...fields } });
+const ground = { registration: undefined, name_key: undefined, flight: undefined, sender: 'ground' };
+console.log(JSON.stringify({
+  id: t.ACARS_ID,
+  lines: [t.acarsChannelsLine(state({}), HELD),
+    t.acarsChannelsLine(state({ channels: [channel(128800000), ...EUROPE] }), HELD),
+    t.acarsChannelsLine(state({ state: 'waiting' }), { centreHz: 145e6, rateHz: 2.4e6 })],
+  silent: [t.acarsChannelsLine(undefined, HELD), t.acarsChannelsLine(state({ state: 'off' }), HELD),
+    t.acarsChannelsLine(state({ channels: [] }), HELD), t.acarsChannelsLine(state({}), null),
+    t.acarsChannelsLine(state({ recording: { name: 'r' } }), HELD)],
+  columns: [t.acarsColumns(false), t.acarsColumns(true)],
+  rows: heard.map((one) => t.acarsRow(one)).map(({ lastS, fields }) => [lastS - NOW, ...t.acarsColumns(false)
+    .map((key) => fields[key] ?? null)]),
+  details: heard.map((one) => Object.fromEntries(t.acarsDetails(one).map(({ name, value }) => [name, value]))),
+  long: t.acarsDetails(heard[0]).filter(({ long }) => long).map(({ name }) => name),
+  order: t.latestSent([line({ received_s: NOW - 660 }, 3), line({}, 2), line({ received_s: NOW - 90 }, 1)])
+    .map(({ sequence }) => sequence),
+  messages: [line({}), line({ sender: 'ground', flight: undefined, text: '' }),
+    line({ text: 'ONE [part missing]END' }), line({ ...ground, kind: 'Ground station', text: 'TEST STATION' }),
+    line({ ...ground, kind: 'Label 5Z', text: 'A' })].map((one) => t.acarsLine(one, { 'acars:QQ-ABC': 'Another' })),
+  named: t.acarsLine(line({}), { 'acars:QQ-TST': 'The mail' }).who,
+}));
+"""
+
+
+@unittest.skipUnless(NODE, "Node.js runs the interface's modules")
+class AcarsTabTest(unittest.TestCase):
+    """acarstab.js, run in Node.js."""
+
+    @classmethod
+    def setUpClass(cls):
+        done = subprocess.run([NODE, "--input-type=module", "-e", SCRIPT, (WEB_DIR / "acarstab.js").as_uri()],
+                              capture_output=True, text=True, timeout=60, check=True)
+        cls.found = json.loads(done.stdout)
+
+    def test_its_constants_are_the_engine_s(self):
+        text = (WEB_DIR / "acarstab.js").read_text()
+        self.assertEqual(self.found["id"], acars.ID)
+        self.assertIn(f"const MISSING = '{acars.MISSING}'", text)
+        self.assertIn(f"const STATION_KIND = '{acars.KINDS['SQ']}'", text)
+
+    def test_the_line_names_the_channels_decoded_and_those_outside_the_span(self):
+        self.assertEqual(self.found["lines"], [
+            {"text": "131.525, 131.725 and 131.825 MHz decoded", "warn": False},
+            {"text": "131.525, 131.725 and 131.825 MHz decoded · 128.800 MHz outside the span", "warn": False},
+            {"text": "None of its channels within the span: tune near one, such as 131.525 MHz.", "warn": True}])
+
+    def test_no_line_while_stopped_without_a_channel_or_a_receiver_or_on_a_recording(self):
+        self.assertEqual(self.found["silent"], [None] * 5)
+
+    def test_a_row_per_aircraft_its_latest_message_on_one_line(self):
+        self.assertEqual(self.found["columns"], [["aircraft", "flight", "messages", "message"],
+                                                 ["aircraft", "message"]])
+        self.assertEqual(self.found["rows"], [
+            [-60, "QQ-TST", "XX0123", 3, "Weather request: TEST WIND 270/45"],
+            [-60, "The mail", "XX0123", 3, "Weather request: TEST WIND 270/45"],
+            [-60, "QQ-TST", None, 3, "Label 5Z"],
+            # Known by the blocks of a message still under way alone.
+            [0, "QQ-ABC", None, 0, ""]])
+
+    def test_an_aircraft_s_card(self):
+        plain, named, ground, under_way = self.found["details"]
+        self.assertEqual(plain, {"Registration": "QQ-TST", "Flight": "XX0123", "Messages": "3",
+                                 "Latest": "10:39:00 UTC", "Sent by": "The aircraft", "Type": "Weather request (5U)",
+                                 "Received on": "131.725 MHz", "Text": "TEST WIND\n  270/45"})
+        self.assertEqual((named["Registration"], named["Messages"]), ("QQ-TST", "3, 2 sent again"))
+        self.assertEqual((ground["Flight"], ground["Sent by"], ground["Type"], ground["Text"]),
+                         ("—", "The ground", "Label 5Z", "Without a text"))
+        self.assertEqual(under_way, {"Registration": "QQ-ABC", "Flight": "—", "Messages": "0, 1 sent again"})
+        self.assertEqual(self.found["long"], ["Text"])
+
+    def test_the_messages_come_in_the_order_that_they_were_sent(self):
+        self.assertEqual(self.found["order"], [2, 1, 3])
+
+    def test_a_message_s_line(self):
+        whole, bare, part, station, other = self.found["messages"]
+        self.assertEqual((whole["who"], whole["to"], whole["flight"], whole["kind"]),
+                         ("QQ-TST", False, "XX0123", "Weather request"))
+        self.assertEqual(whole["parts"], [{"text": "TEST WIND\n  270/45", "missing": False}])
+        self.assertEqual((bare["to"], bare["flight"], bare["parts"]), (True, "", []))
+        self.assertEqual([(each["text"], each["missing"]) for each in part["parts"]],
+                         [("ONE ", False), (acars.MISSING, True), ("END", False)])
+        self.assertEqual((station["who"], station["to"], station["kind"]), ("Ground station", False, ""))
+        self.assertEqual((other["who"], other["kind"]), ("Ground station", "Label 5Z"))
+        self.assertEqual(self.found["named"], "The mail")
+
+
+if __name__ == "__main__":
+    unittest.main()

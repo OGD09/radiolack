@@ -5610,6 +5610,64 @@ class BrowserTest(unittest.TestCase):
                 self.assertTrue(body.evaluate("node => node.scrollWidth <= node.clientWidth"))
 
     @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
+    def test_acars_s_tab_shows_its_messages_then_its_aircraft_which_take_names(self):
+        # ACARS (plugins.md, ACARS's tab), started from Decode, as nothing suggests it: the channels decoded under its
+        # head; its messages, the aircraft and the type over the text line for line, one without a text dimmed; its
+        # aircraft, the latest message on one line, a press opening a card with it whole and a name, which the messages
+        # show too; then a phone's columns.
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
+        for browser in BROWSERS:
+            store = Store(self.enterContext(tempfile.TemporaryDirectory()))
+            source = RtlSdrSource("acars", program=FAKE_RTL_TCP, centre_hz=131_900_000, sample_rate_hz=1_024_000)
+            url = self.serve(source, store=store)
+            with self.subTest(browser=browser), self.interfaces(browser, url, 1) as [page]:
+                page.keyboard.press("5")
+                entry = page.locator('#decode-list li[data-plugin="acars"]')
+                entry.get_by_role("switch", name="Run ACARS").click()
+                entry.locator('button[data-action="start"][data-how="run"]').click()
+                line, body, card = page.locator("#pane-slots"), page.locator("#pane-body"), page.locator("#plugin-card")
+                expect(line).to_have_text("131.525, 131.725 and 131.825 MHz decoded")
+                expect(body.locator(".map-switch button")).to_have_text(["Messages", "Aircraft"])
+                messages = body.locator("ol.journal li.acars")
+                wind = messages.filter(has_text="GATE 12").first
+                expect(wind.locator("p")).to_have_text("To QQ-ABC Cabin printer", timeout=CALLSIGN_WAIT_MS)
+                expect(wind.locator("pre")).to_have_text("TEST WIND 270/45\nGATE 12", use_inner_text=True)
+                expect(messages.filter(has_text="Weather request").first.locator("p")).to_have_text(
+                    "QQ-TST XX0123 Weather request", timeout=CALLSIGN_WAIT_MS)
+                bare = messages.filter(has_text="Link test").first
+                expect(bare).to_have_class("acars bare", timeout=CALLSIGN_WAIT_MS)
+                expect(bare.locator("pre")).to_have_count(0)
+                station = messages.filter(has_text="TEST STATION").first
+                expect(station.locator("p")).to_have_text("Ground station", timeout=CALLSIGN_WAIT_MS)
+                body.get_by_role("button", name="Aircraft", exact=True).first.click()
+                expect(body.locator("thead th")).to_have_text(["Aircraft", "Flight", "Messages", "Seen", "Message"])
+                expect(body.locator("tbody tr")).to_have_count(2)
+                expect(body.locator("tr.group")).to_have_count(0)
+                abc = body.locator('tr[data-key="QQ-ABC"]')
+                expect(abc).to_contain_text("QQ-ABCXX0456")
+                pick = abc.locator(".pick")
+                expect(pick).to_have_attribute("aria-label", "QQ-ABC: its details and name")
+                pick.click()
+                expect(card.locator("h3")).to_have_text("QQ-ABC")
+                expect(abc).to_have_class("picked")
+                expect(card).to_contain_text("FlightXX0456")
+                expect(card.locator(".long dd")).to_contain_text("TEST")
+                name = card.get_by_label("Name", exact=True)
+                expect(name).to_be_focused()
+                name.fill("The mail")
+                card.get_by_role("button", name="Save").click()
+                expect(card).to_be_hidden()
+                expect(pick).to_have_text("The mail")
+                expect(body.locator("tr.picked")).to_have_count(0)
+                self.assert_card_fits_a_short_window(page, pick)
+                body.get_by_role("button", name="Messages", exact=True).first.click()
+                expect(messages.filter(has_text="GATE 12").first.locator(".who")).to_have_text("The mail")
+                page.set_viewport_size({"width": 390, "height": 700})
+                body.get_by_role("button", name="Aircraft", exact=True).first.click()
+                expect(body.locator("thead th")).to_have_text(["Aircraft", "Seen", "Message"])
+                self.assertTrue(body.evaluate("node => node.scrollWidth <= node.clientWidth"))
+
+    @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
     def test_meshtastic_shows_encrypted_until_its_default_channel_is_ticked(self):
         # LoRa's second format (plugins.md, Where LoRa stands, pull request 7a): unticked at first under the line on
         # private correspondence, then its nodes by their number, encrypted; its default channel's box brings the
