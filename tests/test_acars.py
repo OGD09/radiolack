@@ -11,10 +11,11 @@ from radiolack.bandplan import PLANS, load_plan
 from radiolack.plugins import acars, acars_link
 from radiolack.plugins.acars import MISSING, PLUGIN
 from radiolack.plugins.core import Block as Samples
-from radiolack.plugins.core import ChannelInput, Output
+from radiolack.plugins.core import ChannelInput, Output, check_geometry
 from radiolack.recordings import journal_line
 from tests import acars_modulator
-from tests.acars_modulator import Block, Scene, Transmission
+from tests.acars_modulator import (Block, Scene, Transmission, position_group, position_report, route_group,
+                                   vector_group)
 
 RATE_HZ = acars.RATE_HZ
 BLOCK = 1_200
@@ -273,6 +274,77 @@ class SamplesTest(unittest.TestCase):
             "TEST WIND 270/45\nGATE 12", "TEST STATION", "ZZAAZZBB12140268"]))
 
 
+class PositionsTest(unittest.TestCase):
+    """The position reports to air traffic control (tests/test_acars_adsc.py
+    reads their layout)."""
+
+    def position(self, radio, number, groups, label="B6", before="", registration="QQ-TST", **fields):
+        radio.hear(down(f"L{number:02}A", before + position_report(registration, groups), label=label,
+                        block_id=str(number % 10), **fields))
+        return radio.messages[-1]
+
+    def test_a_position_report_places_its_aircraft_and_its_way(self):
+        radio = Radio()
+        past_hour_s = (radio.time_s - 60) % 3600
+        said = {"latitude": 45.62, "longitude": -34.35, "altitude_ft": 37_000, "track_deg": 287.0, "speed_kt": 468.0,
+                "next_latitude": 46.5, "next_longitude": -40.0}
+        message = self.position(radio, 1, [
+            position_group(45.62, -34.35, 37_000, past_hour_s), vector_group(287, 468),
+            route_group((46.5, -40.0, 37_000), 1740, (47.0, -50.0, 38_000))])
+        entity, sent = radio.entities["QQ-TST"], json.loads(radio.frames[-1])["position"]
+        for fields in (message, entity):
+            for name, value in said.items():
+                self.assertAlmostEqual(fields[name], value, delta=0.05 if name == "track_deg" else 1e-4)
+            self.assertAlmostEqual(fields["next_s"] - fields["position_s"], 1740, delta=0.01)
+            self.assertAlmostEqual(fields["position_s"], message["received_s"] - 60, delta=2)
+            self.assertNotIn("emergency", fields)
+        [line] = entity["geometry"]
+        check_geometry(entity["geometry"])
+        self.assertEqual((line["kind"], line["points"][0], len(line["points"])),
+                         ("line", [entity["latitude"], entity["longitude"]], 3))
+        self.assertEqual((message["kind"], entity["shape"]), ("Position report", "large"))
+        self.assertNotIn("geometry", message)
+        self.assertEqual((sent["latitude"], sent["altitude_ft"], sent["emergency"], len(sent["route"])),
+                         (entity["latitude"], 37_000, False, 2))
+        self.assertTrue(sent["time"].endswith("Z") and sent["next_time"].endswith("Z"))
+        self.assertIn("ADS.QQ-TST", message["text"])            # as received
+
+    def test_the_next_report_replaces_the_whole_of_the_one_before(self):
+        radio = Radio()
+        self.position(radio, 1, [position_group(45, -30, 37_000, 0), vector_group(287, 468),
+                                 route_group((46.5, -40.0, 37_000), 1740, (47.0, -50.0, 38_000))])
+        self.position(radio, 2, [position_group(46, -31, 38_000, 60, number=9)])
+        entity = radio.entities["QQ-TST"]
+        self.assertAlmostEqual(entity["latitude"], 46, places=3)
+        self.assertEqual((entity["altitude_ft"], entity["emergency"]), (38_000, True))
+        for name in ("track_deg", "speed_kt", "next_latitude", "next_longitude", "next_s", "geometry"):
+            self.assertNotIn(name, entity)
+        # Another message leaves the aircraft where it was, and so do new settings.
+        radio.set(only="QQ-TST")
+        radio.hear(down("M03A", "TEST", block_id="3"))
+        self.assertAlmostEqual(radio.entities["QQ-TST"]["latitude"], 46, places=3)
+
+    def test_a_flight_management_computer_s_message_carries_one_too(self):
+        for number, before in enumerate(("#M1B", "#M1B/B6 ", "")):
+            with self.subTest(before=before):
+                here = [position_group(45, -30, 37_000, 0)]
+                message = self.position(Radio(), number, here, label="H1", before=before)
+                self.assertEqual(message["latitude"], 45.0)
+
+    def test_what_is_no_report_of_its_own_aircraft_places_nothing(self):
+        here = [position_group(45, -30, 37_000, 0)]
+        for why, fields in {"another aircraft's": {"registration": "QQ-ABC"}, "another label": {"label": "5U"},
+                            "an address before it": {"before": "#M1B"}}.items():
+            with self.subTest(why=why):
+                radio = Radio()
+                self.assertNotIn("latitude", self.position(radio, 1, here, **fields))
+                self.assertNotIn("latitude", radio.entities["QQ-TST"])
+                self.assertIsNone(json.loads(radio.frames[-1])["position"])
+        radio = Radio()
+        radio.hear(up("K", position_report("QQ-TST", here), label="B6"))        # from the ground
+        self.assertNotIn("latitude", radio.messages[-1])
+
+
 class ReportsTest(unittest.TestCase):
     """The out, off, on and in times."""
 
@@ -398,7 +470,7 @@ class OutputsTest(unittest.TestCase):
             "frequency_hz": CHANNEL_HZ, "sender": "aircraft", "registration": "QQ-TST", "flight": "XX0123",
             "number": "M01A", "label": "5U", "sublabel": None, "type": "Weather request", "acknowledgement": None,
             "blocks": 1, "complete": True, "text": "TEST\r\nONE",
-            "event": None, "event_time": None, "departure": None, "destination": None})
+            "event": None, "event_time": None, "departure": None, "destination": None, "position": None})
         self.assertEqual((broadcast["registration"], broadcast["flight"], broadcast["number"]), (None, None, None))
         self.assertEqual(acars.json_lines(["{}", "[]"]), b"{}\n[]\n")
 

@@ -628,6 +628,16 @@ Comment: FT8's waterfall, candidates, soft bits, belief propagation,
  published with "The FT4 and FT8 Communication Protocols" (QEX, 2020)
  and that ft8_lib distributes.
 
+Files: src/radiolack/plugins/acars_adsc.py
+Copyright: 2018-2026 Tomasz Lemiech
+ 2026 OGD09
+License: GPL-3+ and Expat
+Comment: ADS-C's message layout, groups and units are ported to Python
+ from libacars's arinc.c and adsc.c, at commit
+ 88402846bd0521627503e13c7c69e513f37979a0
+ (https://github.com/szpajder/libacars), under the Expat licence below,
+ whose notice acars_adsc.py keeps.
+
 Files: src/radiolack/plugins/lora_coding.py
  src/radiolack/plugins/lora_phy.py
 Copyright: Joachim Tapparel, Telecommunication Circuits Laboratory, EPFL

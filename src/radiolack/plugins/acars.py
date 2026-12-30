@@ -33,6 +33,10 @@ The other labels said to carry such times stay text. A time is as sent:
 nothing read says that it is UTC. An aircraft's row keeps those of its
 flight (``_Leg``).
 
+An aircraft's position reports to air traffic control, ADS-C's, are read by
+``acars_adsc`` (``Message.position``): its entity takes the latest one's
+place, with its way to its next two waypoints (``_place``).
+
 The second plugin of private correspondence (docs/design/plugins.md, Private
 correspondence, ACARS's privacy): never suggested nor started by itself, its
 results in memory and to Radiolack's own clients alone, never in the log or
@@ -52,14 +56,14 @@ import math
 import re
 from collections import OrderedDict
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from functools import lru_cache
 from typing import Any
 
-from . import acars_link
-from .core import (ENTITIES_MAX, NAME_KEY_FIELD, Block, ChannelInput, LocalOutput, Output, Plugin, Reservation,
-                   Setting, Value, mhz_text)
+from . import acars_adsc, acars_link
+from .core import (ENTITIES_MAX, GEOMETRY_FIELD, NAME_KEY_FIELD, Block, ChannelInput, LocalOutput, Output, Plugin,
+                   Reservation, Setting, Value, mhz_text)
 from .pagers import LAW, PRIVATE, shown
 
 ID = "acars"
@@ -96,6 +100,7 @@ SYSTEMS = {"DF": "flight data unit", "CF": "central fault display", "M1": "fligh
 # the minute (module docstring); what follows, the fuel, stays in the text alone.
 REPORTS = {"QP": "out", "QQ": "off", "QR": "on", "QS": "in"}
 EVENTS = ("out", "off", "on", "in")     # in a flight's order
+POSITION_LABELS = ("B6", "H1")          # those that carry an aircraft's position reports
 _REPORT = re.compile(r"([A-Z]{4})([A-Z]{4})([01][0-9]|2[0-3])([0-5][0-9])")
 
 CHANNELS = "Channels"
@@ -253,6 +258,15 @@ class Message:
         return Report(event, f"{hour}:{minute}", departure, destination)
 
     @property
+    def position(self) -> acars_adsc.Report | None:
+        """The position report that it carries, None for any other message
+        and for one that names another aircraft than its own."""
+        if self.sender != AIRCRAFT or not self.complete or self.label not in POSITION_LABELS:
+            return None
+        found = acars_adsc.read(re.sub(r"^#..B(/.. )?", "", self.text) if self.label == "H1" else self.text)
+        return found if found is not None and found.registration == self.registration else None
+
+    @property
     def shown_text(self) -> str:
         """Its text, its line ends as line feeds, its other control
         characters by their names."""
@@ -284,17 +298,54 @@ def json_line(message: Message) -> str:
     ``blocks`` that came, whether it is ``complete``, its ``text`` as
     received, and what a report says (``Message.report``), null for any other
     message: its ``event``, its ``event_time``, "12:02" as sent, its
-    ``departure`` and its ``destination``."""
-    report = message.report
-    utc = datetime.fromtimestamp(message.time_s, timezone.utc).isoformat(timespec="milliseconds")
+    ``departure`` and its ``destination``, and its ``position``
+    (``Message.position``), null for any other message: the aircraft's
+    ``latitude``, ``longitude``, ``altitude_ft``, ``time`` there, true
+    ``track_deg`` and ``speed_kt`` over the ground, whether it is an
+    ``emergency``'s, its ``next_time`` at its next waypoint, and its
+    ``route``, the one or two waypoints that it gives."""
+    report, position = message.report, message.position
+    placed = None
+    if position is not None:
+        reported_s, next_s = _times(message, position)
+        placed = {**asdict(position.position.rounded), "time": reported_s and _utc(reported_s),
+                  "track_deg": position.track_deg, "speed_kt": position.speed_kt, "emergency": position.emergency,
+                  "next_time": next_s and _utc(next_s), "route": [asdict(point.rounded) for point in position.route]}
     return json.dumps({
-        "time": utc.replace("+00:00", "Z"), "frequency_hz": message.frequency_hz, "level_db": message.level_db,
+        "time": _utc(message.time_s), "frequency_hz": message.frequency_hz, "level_db": message.level_db,
         "sender": message.sender, "registration": message.registration or None, "flight": message.flight or None,
         "number": message.number or None, "label": message.label, "sublabel": message.sublabel or None,
         "type": message.kind, "acknowledgement": message.acknowledgement or None, "blocks": message.blocks,
         "complete": message.complete, "text": message.text, "event": report and report.event,
         "event_time": report and report.time, "departure": report and report.departure,
-        "destination": report and report.destination})
+        "destination": report and report.destination, "position": placed})
+
+
+def _utc(time_s: float) -> str:
+    """A Unix time in UTC, ISO 8601 to the millisecond."""
+    return datetime.fromtimestamp(time_s, timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def _times(message: Message, position: acars_adsc.Report) -> tuple[float | None, float | None]:
+    """When a message's aircraft was at its position, and when it is to reach
+    its next waypoint, Unix times, None for one that it does not tell."""
+    reported_s = position.reported_s(message.time_s)
+    if reported_s is None or position.next_in_s is None:
+        return reported_s, None
+    return reported_s, reported_s + position.next_in_s
+
+
+def position_fields(message: Message, position: acars_adsc.Report) -> dict[str, Any]:
+    """A position report's fields, on its message and its aircraft."""
+    reported_s, next_s = _times(message, position)
+    here, following = position.position.rounded, position.route[0].rounded if position.route else None
+    fields = {
+        "latitude": here.latitude, "longitude": here.longitude, "altitude_ft": here.altitude_ft,
+        "position_s": reported_s, "track_deg": None if position.track_deg is None else round(position.track_deg, 1),
+        "speed_kt": position.speed_kt, "emergency": position.emergency or None,
+        "next_latitude": following and following.latitude, "next_longitude": following and following.longitude,
+        "next_s": next_s}
+    return {name: value for name, value in fields.items() if value is not None}
 
 
 def json_lines(frames: Sequence[str]) -> bytes:
@@ -410,6 +461,8 @@ class AcarsDecoder:
         # the message that its entity shows began.
         self._heard: OrderedDict[str, tuple[int, int, float, float]] = OrderedDict()
         self._legs: dict[str, _Leg] = {}        # the flight that each aircraft's reports tell, among those heard
+        # When each aircraft's latest position report came, and its fields.
+        self._placed: dict[str, tuple[float, dict[str, Any]]] = {}
         self._recorded = False
 
     def carry(self, previous: AcarsDecoder) -> None:
@@ -422,6 +475,7 @@ class AcarsDecoder:
                                     if kept(each.first.registration, self._only))
         self._heard = OrderedDict((key, each) for key, each in previous._heard.items() if kept(key, self._only))
         self._legs = {key: each for key, each in previous._legs.items() if key in self._heard}
+        self._placed = {key: each for key, each in previous._placed.items() if key in self._heard}
 
     def process(self, block: Block) -> Output | None:
         assert block.channel is not None
@@ -462,6 +516,7 @@ class AcarsDecoder:
                                or time_s - next(iter(self._heard.values()))[2] >= AIRCRAFT_S):
             registration, _ = self._heard.popitem(last=False)
             self._legs.pop(registration, None)
+            self._placed.pop(registration, None)
         return output if output.entities or output.messages else None
 
     def _take(self, frequency_hz: int, began_s: float, block: acars_link.Block, time_s: float,
@@ -535,6 +590,10 @@ class AcarsDecoder:
                            "destination": report.destination})
             if message.registration:
                 self._follow(message, report, output)
+        position = message.position
+        if position is not None:
+            fields.update(position_fields(message, position))
+            self._place(message, position, output)
         output.messages.append({"says": message.says(), **fields})
         output.journal.append((message.time_s, journal_line(message)))
         output.frames.append(json_line(message))
@@ -547,12 +606,34 @@ class AcarsDecoder:
             return
         before = leg.fields()
         leg.take(message, report)
-        after = leg.fields()
-        output.entities[message.registration].update(after)
-        cleared = [*output.cleared.pop(message.registration, []), *before]
-        cleared = [name for name in dict.fromkeys(cleared) if name not in after]
+        self._show(message.registration, before, leg.fields(), output)
+
+    def _place(self, message: Message, position: acars_adsc.Report, output: Output) -> None:
+        """A position report on its aircraft's entity, with its way to its
+        next waypoints for the map, the report before cleared."""
+        latest_s, before = self._placed.get(message.registration, (-math.inf, {}))
+        if message.time_s < latest_s:           # told late
+            return
+        after = {**position_fields(message, position), "shape": "large"}
+        if position.route:
+            way = (point.rounded for point in (position.position, *position.route))
+            after[GEOMETRY_FIELD] = [{"kind": "line", "points": [[point.latitude, point.longitude] for point in way]}]
+        self._placed[message.registration] = message.time_s, after
+        self._show(message.registration, before, after, output)
+
+    @staticmethod
+    def _show(registration: str, before: Mapping[str, Any], after: Mapping[str, Any], output: Output) -> None:
+        """``after``'s fields on an aircraft's entity, those of ``before``
+        that it no longer has cleared."""
+        entity = output.entities[registration]
+        gone = [name for name in before if name not in after]
+        for name in gone:                       # told by this same output
+            entity.pop(name, None)
+        entity.update(after)
+        cleared = dict.fromkeys([*output.cleared.pop(registration, []), *gone])
+        cleared = [name for name in cleared if name not in after]
         if cleared:
-            output.cleared[message.registration] = cleared
+            output.cleared[registration] = cleared
 
     def _count(self, registration: str, output: Output, time_s: float, fields: Mapping[str, Any] | None = None,
                repeated: bool = False) -> None:

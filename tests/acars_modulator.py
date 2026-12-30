@@ -254,6 +254,46 @@ ACARS_HZ = 131_725_000          # Traffic's middle channel
 TRAFFIC_S = 6.0                 # its messages come back this often
 # Each block's channel, in hertz from ACARS_HZ, its start and itself: a link test, a message in two blocks, on two
 # channels, one sent again, one from the ground, its answer, a ground station's own broadcast, and a take-off.
+def position_report(registration: str, groups: Sequence[str], ground: str = "ZZZZCAA", kind: str = "ADS") -> str:
+    """The text of an ADS-C message, as ``acars_adsc`` reads it: a ground
+    address that no centre has, then the ``groups``, each written as bits,
+    and their CRC, bit after bit."""
+    named = kind + registration.rjust(7, ".")
+    bits = "".join(groups)
+    register = 0xFFFF
+    for bit in "".join(f"{ord(each):08b}" for each in named) + bits:
+        register ^= int(bit) << 15
+        register = (register << 1 ^ 0x1021) & 0xFFFF if register & 0x8000 else register << 1
+    return f"/{ground}.{named}{int(bits, 2):0{len(bits) // 4}X}{register ^ 0xFFFF:04X}"
+
+
+def _signed(value: float, step: float, bits: int) -> str:
+    return f"{round(value / step) % (1 << bits):0{bits}b}"
+
+
+def _place(latitude: float, longitude: float, altitude_ft: int) -> str:
+    step = 180 / (1 << 20)
+    return _signed(latitude, step, 21) + _signed(longitude, step, 21) + _signed(altitude_ft, 4, 16)
+
+
+def position_group(latitude: float, longitude: float, altitude_ft: int, past_hour_s: float, number: int = 7,
+                   accuracy: int = 6) -> str:
+    """Where the aircraft is, and when."""
+    return (f"{number:08b}" + _place(latitude, longitude, altitude_ft) + f"{round(past_hour_s * 8):015b}"
+            + f"001{accuracy:03b}1")
+
+
+def route_group(first: tuple[float, float, int], next_in_s: int, second: tuple[float, float, int]) -> str:
+    """The next two waypoints, and how long until the first."""
+    return f"{13:08b}" + _place(*first) + f"{next_in_s:014b}" + _place(*second) + "000000"
+
+
+def vector_group(track_deg: float, speed_kt: float, climb_ft_min: int = 0, unknown: bool = False) -> str:
+    """The track and speed over the ground, the track perhaps unknown."""
+    return (f"{14:08b}" + str(int(unknown)) + _signed(track_deg, 180 / 2048, 12) + f"{round(speed_kt * 2):013b}"
+            + _signed(climb_ft_min, 16, 12) + "00")
+
+
 SENT = (
     (0, 0.2, Block(registration=".QQ-TST", label="Q0", block_id="1", text="S01AXX0123")),
     (100_000, 0.4, Block(registration=".QQ-ABC", label="H1", block_id="4", more=True,
