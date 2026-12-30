@@ -87,8 +87,8 @@ export function inputText(entry, state) {
   return 'Its own input';
 }
 
-/** The plugins of several channels whose settings give some too, not the band plan alone: LoRa. */
-const OWN_CHANNELS = ['lora'];
+/** The plugins of several channels whose settings give some too, not the band plan alone: LoRa and ACARS. */
+const OWN_CHANNELS = ['lora', 'acars'];
 
 /**
  * The channels that a plugin of several takes, for a sentence's start.
@@ -308,6 +308,37 @@ export function firstDecoded(within) {
     room -= channel.cost;
   }
   return decoded;
+}
+
+/**
+ * The line under the head of a plugin of several channels while it runs or
+ * waits, NAVTEX's and ACARS's: the frequencies decoded, then those that the
+ * span leaves out, or, in amber, that it holds none; null while it is
+ * stopped, reads a recording or has no frequency at all, which its state
+ * says.
+ * @param {PluginState | undefined} state
+ * @param {Capture | null} capture  the receiver shown's span
+ * @param {(channels: PluginChannel[]) => string} listed  the frequencies as one says them, with their unit
+ * @param {string} none  what it says while none lies within the span
+ * @returns {{text: string, warn: boolean} | null}
+ */
+export function decodedLine(state, capture, listed, none) {
+  if (!state || (state.state !== 'running' && state.state !== 'waiting') || state.recording || !capture) return null;
+  if (!state.channels?.length) return null;
+  const decoded = firstDecoded(channelsWithin(state.channels, capture));
+  if (!decoded.length) return { text: none, warn: true };
+  const left = state.channels.filter((channel) => !decoded.includes(channel));
+  return { text: `${listed(decoded)} decoded${left.length ? ` · ${listed(left)} outside the span` : ''}`, warn: false };
+}
+
+/**
+ * Texts as one says them: "518, 490 and 4209.5".
+ * @param {string[]} texts
+ * @returns {string}
+ */
+export function listText(texts) {
+  const last = texts[texts.length - 1];
+  return texts.length > 1 ? `${texts.slice(0, -1).join(', ')} and ${last}` : last ?? '';
 }
 
 /**
@@ -749,15 +780,15 @@ export function seenAt(keys) {
 
 /**
  * Whether a field is a text that may be long, among an entity's or a
- * table's keys: the pagers' message, sent to an address, or NAVTEX's, from
- * a station. The table shows it on one line, cut to the place that the other
+ * table's keys: the pagers' message, sent to an address, NAVTEX's, from a
+ * station, or ACARS's, an aircraft's. The table shows it on one line, cut to the place that the other
  * columns leave, and the entity's card whole.
  * @param {string} key
  * @param {string[]} keys
  * @returns {boolean}
  */
 export function isLongText(key, keys) {
-  return key === 'message' && (keys.includes('address') || keys.includes('station'));
+  return key === 'message' && ['address', 'station', 'aircraft'].some((whose) => keys.includes(whose));
 }
 /**
  * Fields for the map alone, which the table leaves out: the shape and the
