@@ -181,6 +181,21 @@ class JoinTest(unittest.TestCase):
                 self.assertEqual([(each["text"], each["complete"]) for each in radio.messages], [(text, False)])
                 self.assertIn(", incomplete: ", radio.messages[0]["says"])
 
+    def test_a_message_told_late_leaves_a_later_one_as_its_aircraft_s_latest(self):
+        radio = Radio()
+        radio.hear(down("D07A", "ONE ", True, "4"), down("M08A", "LATER", block_id="5"))
+        radio.wait(700)
+        self.assertEqual(radio.texts(), ["LATER", f"ONE {MISSING}"])
+        aircraft = radio.entities["QQ-TST"]
+        self.assertEqual((aircraft["text"], aircraft["complete"], aircraft["messages"]), ("LATER", True, 2))
+        radio.hear(down("M09A", "LAST", block_id="6"))
+        self.assertEqual(radio.entities["QQ-TST"]["text"], "LAST")
+        # The ground's, whole while the aircraft's was under way: the flight that only the aircraft's names stays.
+        radio = Radio()
+        radio.hear(down("D07A", "ONE ", True, "4"), up("K", "GATE 12"), down("D07B", "TWO", block_id="5"))
+        aircraft = radio.entities["QQ-TST"]
+        self.assertEqual((aircraft["text"], aircraft["sender"], aircraft["flight"]), ("GATE 12", "ground", "XX0123"))
+
     def test_two_aircraft_s_blocks_do_not_mix(self):
         radio = Radio()
         radio.hear(down("D07A", "ONE ", True), down("D07A", "UNE ", True, registration=".QQ-ABC"),
