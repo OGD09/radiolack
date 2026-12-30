@@ -14,7 +14,7 @@ from unittest import mock
 import numpy as np
 
 from radiolack import pngfile
-from radiolack.plugins import PLUGINS, acars, adsb, aprs, core, ism
+from radiolack.plugins import PLUGINS, acars, adsb, aprs, core, ism, pagers
 from radiolack.plugins.core import (ChannelInput, Live, Mesh, Output, Picture, Plugin, PluginRun, Reservation, Results,
                                     Setting, TransmitFunction, _Channel, channel_waits, load_plugins, rate_waits)
 from tests import probe_plugins
@@ -274,6 +274,9 @@ class PluginTest(unittest.TestCase):
         # ACARS's too, its messages first.
         self.assertEqual((acars.PLUGIN.describe()["views"], acars.PLUGIN.describe()["map_once_placed"]),
                          (["journal", "table", "map"], True))
+        # The pagers' messages come first too, without a map.
+        self.assertEqual((pagers.PLUGIN.describe()["views"], pagers.PLUGIN.describe()["map_once_placed"]),
+                         (["journal", "table"], False))
 
     def test_declares_its_transmit_functions_for_the_hello(self) -> None:
         # APRS's five, shown greyed (outputs-and-transmit.md, Inventory and The interface); ADS-B has none.

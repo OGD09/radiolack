@@ -638,6 +638,18 @@ Comment: ADS-C's message layout, groups and units are ported to Python
  (https://github.com/szpajder/libacars), under the Expat licence below,
  whose notice acars_adsc.py keeps.
 
+Files: src/radiolack/plugins/acars_cpdlc.py
+Copyright: 2018-2026 Tomasz Lemiech
+ 2026 OGD09
+License: GPL-3+ and Expat
+Comment: CPDLC's types, ranges and units, and fifteen of its phrases, are
+ ported to Python from libacars's arinc.c, cpdlc.c,
+ asn1-format-cpdlc-text.c and asn1/FANS*.c, at commit
+ 88402846bd0521627503e13c7c69e513f37979a0
+ (https://github.com/szpajder/libacars), under the Expat licence below,
+ whose notice acars_cpdlc.py keeps. The other phrases are those of ICAO's
+ Global Operational Data Link Document. Nothing of asn1c is copied.
+
 Files: src/radiolack/plugins/lora_coding.py
  src/radiolack/plugins/lora_phy.py
 Copyright: Joachim Tapparel, Telecommunication Circuits Laboratory, EPFL

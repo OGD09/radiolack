@@ -37,6 +37,10 @@ An aircraft's position reports to air traffic control, ADS-C's, are read by
 ``acars_adsc`` (``Message.position``): its entity takes the latest one's
 place, with its way to its next two waypoints (``_place``).
 
+The messages that controllers and pilots exchange, CPDLC's, are read by
+``acars_cpdlc`` (``Message.exchange``), and one that answers another names it
+where it came (``AcarsDecoder._exchanged``).
+
 The second plugin of private correspondence (docs/design/plugins.md, Private
 correspondence, ACARS's privacy): never suggested nor started by itself, its
 results in memory and to Radiolack's own clients alone, never in the log or
@@ -61,7 +65,7 @@ from datetime import datetime, timezone
 from functools import lru_cache
 from typing import Any
 
-from . import acars_adsc, acars_link
+from . import acars_adsc, acars_cpdlc, acars_link
 from .core import (ENTITIES_MAX, GEOMETRY_FIELD, NAME_KEY_FIELD, Block, ChannelInput, LocalOutput, Output, Plugin,
                    Reservation, Setting, Value, mhz_text)
 from .pagers import LAW, PRIVATE, shown
@@ -78,6 +82,7 @@ JOINED_S = {"aircraft": 660.0, "ground": 90.0}  # a message's next block waited 
 REPEATED_S = 660.0              # the same block again within this long is a retransmission,
 ANSWERED_S = 90.0               # or within this long without a text, as its identifier soon comes round again
 BLOCKS_KEPT = 5_000             # blocks remembered, and messages waiting, at most
+SAYING = ("phrases", "urgent", "answers")       # a message's fields that say what a controller or a pilot says
 GROUND_IDS = "ABCDEFGHIJKLMNOPQRSTUVW"          # the identifiers that follow each other from the ground, in a ring
 MISSING = "[part missing]"
 
@@ -89,7 +94,7 @@ KINDS = {
     "_\x7f": "General response", "Q0": "Link test", "A9": "Airport information", "B9": "Airport information request",
     "C1": "Cabin printer", "RA": "Command response", "5U": "Weather request", "42": "User defined",
     "H1": "Aircraft systems", "SQ": "Ground station", ":;": "Frequency change",
-    "SA": "Media advisory", "AA": "Controllers' message", "BA": "Controllers' message",
+    "SA": "Media advisory", "AA": "Controllers' message", "BA": "Pilots' message",
     "A6": "Position report request", "B6": "Position report",
     "QP": "Out", "QQ": "Off", "QR": "On", "QS": "In",       # REPORTS
 }
@@ -101,6 +106,7 @@ SYSTEMS = {"DF": "flight data unit", "CF": "central fault display", "M1": "fligh
 REPORTS = {"QP": "out", "QQ": "off", "QR": "on", "QS": "in"}
 EVENTS = ("out", "off", "on", "in")     # in a flight's order
 POSITION_LABELS = ("B6", "H1")          # those that carry an aircraft's position reports
+EXCHANGE_LABELS = ("AA", "BA", "H1")    # those that carry what controllers and pilots say
 _REPORT = re.compile(r"([A-Z]{4})([A-Z]{4})([01][0-9]|2[0-3])([0-5][0-9])")
 
 CHANNELS = "Channels"
@@ -263,8 +269,25 @@ class Message:
         and for one that names another aircraft than its own."""
         if self.sender != AIRCRAFT or not self.complete or self.label not in POSITION_LABELS:
             return None
-        found = acars_adsc.read(re.sub(r"^#..B(/.. )?", "", self.text) if self.label == "H1" else self.text)
+        found = acars_adsc.read(self._application_text)
         return found if found is not None and found.registration == self.registration else None
+
+    @property
+    def exchange(self) -> acars_cpdlc.Message | None:
+        """What a controller or a pilot says in it, None for any other
+        message and for one that names another aircraft than its own."""
+        if not self.complete or self.label not in EXCHANGE_LABELS:
+            return None
+        found = acars_cpdlc.read(self._application_text, uplink=self.sender == GROUND)
+        return found if found is not None and found.registration == self.registration else None
+
+    @property
+    def _application_text(self) -> str:
+        """Its text without what names a system before it, in an H1
+        message."""
+        if self.label != "H1":
+            return self.text
+        return re.sub(r"^#..B(/.. )?" if self.sender == AIRCRAFT else r"^- #..(/.. )?", "", self.text)
 
     @property
     def shown_text(self) -> str:
@@ -275,10 +298,14 @@ class Message:
 
     def says(self) -> str:
         """Its line: its aircraft and flight, or that a ground station sent
-        it to none, its type and its text on one line."""
+        it to none, its type, what a controller or a pilot says in it and its
+        text on one line."""
         whose = ", ".join(filter(None, (self.registration or "No aircraft", self.flight)))
         direction = "from the aircraft" if self.sender == AIRCRAFT else "from the ground"
         head = f"{whose}, {direction}, {self.kind}{'' if self.complete else ', incomplete'}"
+        exchange = self.exchange
+        if exchange is not None:
+            head = f"{head}, {shown(exchange.says)}"
         return f"{head}: {shown(self.text)}" if self.text else head
 
 
@@ -303,8 +330,14 @@ def json_line(message: Message) -> str:
     ``latitude``, ``longitude``, ``altitude_ft``, ``time`` there, true
     ``track_deg`` and ``speed_kt`` over the ground, whether it is an
     ``emergency``'s, its ``next_time`` at its next waypoint, and its
-    ``route``, the one or two waypoints that it gives."""
-    report, position = message.report, message.position
+    ``route``, the one or two waypoints that it gives; and its ``cpdlc``
+    (``Message.exchange``), null for any other message: its ``kind``, as its
+    text names it, "AT1" for a message, "CR1" for a connection's request,
+    "CC1" for its confirmation and "DR1" for its end, its ``number``, the
+    number of the one that it ``answers`` and its ``time``, null for what it
+    does not give, and its ``phrases``, each its ``number``, "uM20" from the
+    ground or "dM0" from the aircraft, and its ``words``."""
+    report, position, exchange = message.report, message.position, message.exchange
     placed = None
     if position is not None:
         reported_s, next_s = _times(message, position)
@@ -318,7 +351,10 @@ def json_line(message: Message) -> str:
         "type": message.kind, "acknowledgement": message.acknowledgement or None, "blocks": message.blocks,
         "complete": message.complete, "text": message.text, "event": report and report.event,
         "event_time": report and report.time, "departure": report and report.departure,
-        "destination": report and report.destination, "position": placed})
+        "destination": report and report.destination, "position": placed,
+        "cpdlc": exchange and {
+            "kind": exchange.kind, "number": exchange.number, "answers": exchange.answers, "time": exchange.time,
+            "phrases": [{"number": number, "words": words} for number, words in exchange.phrases]}})
 
 
 def _utc(time_s: float) -> str:
@@ -463,6 +499,10 @@ class AcarsDecoder:
         self._legs: dict[str, _Leg] = {}        # the flight that each aircraft's reports tell, among those heard
         # When each aircraft's latest position report came, and its fields.
         self._placed: dict[str, tuple[float, dict[str, Any]]] = {}
+        # What controllers and pilots said, by aircraft, then by control centre, sender and number, and each aircraft's
+        # latest message's fields of it.
+        self._said: dict[str, dict[tuple[str, str, int | None], str]] = {}
+        self._saying: dict[str, dict[str, Any]] = {}
         self._recorded = False
 
     def carry(self, previous: AcarsDecoder) -> None:
@@ -476,6 +516,8 @@ class AcarsDecoder:
         self._heard = OrderedDict((key, each) for key, each in previous._heard.items() if kept(key, self._only))
         self._legs = {key: each for key, each in previous._legs.items() if key in self._heard}
         self._placed = {key: each for key, each in previous._placed.items() if key in self._heard}
+        self._said = {key: each for key, each in previous._said.items() if key in self._heard}
+        self._saying = {key: each for key, each in previous._saying.items() if key in self._heard}
 
     def process(self, block: Block) -> Output | None:
         assert block.channel is not None
@@ -515,8 +557,8 @@ class AcarsDecoder:
         while self._heard and (len(self._heard) > ENTITIES_MAX
                                or time_s - next(iter(self._heard.values()))[2] >= AIRCRAFT_S):
             registration, _ = self._heard.popitem(last=False)
-            self._legs.pop(registration, None)
-            self._placed.pop(registration, None)
+            for kept_of_it in (self._legs, self._placed, self._said, self._saying):
+                kept_of_it.pop(registration, None)
         return output if output.entities or output.messages else None
 
     def _take(self, frequency_hz: int, began_s: float, block: acars_link.Block, time_s: float,
@@ -584,6 +626,13 @@ class AcarsDecoder:
         if message.registration:
             fields.update({"registration": message.registration, NAME_KEY_FIELD: message.registration})
             self._count(message.registration, output, time_s, fields)
+        exchange = message.exchange
+        if exchange is not None:
+            fields.update(self._exchanged(message, exchange))
+        if message.registration and fields["received_s"] == self._heard[message.registration][3]:   # its latest
+            saying = {name: fields[name] for name in SAYING if name in fields}
+            self._show(message.registration, self._saying.get(message.registration, {}), saying, output)
+            self._saying[message.registration] = saying
         report = message.report
         if report is not None:
             fields.update({"event": report.event, "event_time": report.time, "departure": report.departure,
@@ -597,6 +646,25 @@ class AcarsDecoder:
         output.messages.append({"says": message.says(), **fields})
         output.journal.append((message.time_s, journal_line(message)))
         output.frames.append(json_line(message))
+
+    def _exchanged(self, message: Message, exchange: acars_cpdlc.Message) -> dict[str, Any]:
+        """What a controller or a pilot says, a message's fields ``SAYING``:
+        its phrases, those by which the pilots call for help, and the words of
+        the message that it answers, where that one came. Each control centre
+        numbers its own, from the connection on."""
+        said = self._said.setdefault(message.registration, {})
+        if exchange.kind != acars_cpdlc.MESSAGE:    # a connection that begins or ends
+            for key in [key for key in said if key[0] == exchange.centre]:
+                del said[key]
+        fields: dict[str, Any] = {"phrases": [shown(words) for _, words in exchange.phrases] or [exchange.says]}
+        if exchange.urgent:
+            fields["urgent"] = exchange.urgent
+        answered = said.get((exchange.centre, GROUND if message.sender == AIRCRAFT else AIRCRAFT, exchange.answers))
+        if answered is not None:
+            fields["answers"] = answered
+        if exchange.number is not None:         # a number comes round again: its latest message is the one answered
+            said[exchange.centre, message.sender, exchange.number] = " / ".join(fields["phrases"])
+        return fields
 
     def _follow(self, message: Message, report: Report, output: Output) -> None:
         """A report's flight on its aircraft's entity: its route and its

@@ -9502,6 +9502,12 @@ band plans ([`band-plan.md`](band-plan.md)) with `decoder: "acars"`:
   documents, ARINC 622 and 745, are sold and were not read: libacars
   (MIT), read and ported from, gives their layout. Each has its own check,
   apart from ACARS's.
+- **The controllers' and pilots' messages** are CPDLC's, in the FANS 1/A
+  form that ACARS carries, under the labels AA and BA, and H1. ICAO's
+  Global Operational Data Link Document (second edition, 26 April 2013),
+  Appendix A, which it publishes, prints the phrases with their numbers.
+  How their bits are laid out is in ARINC 622 and RTCA DO-219, sold and not
+  read: libacars (MIT), read and ported from, gives it.
 - **A retransmission** is the same block, from the same aircraft or to it,
   within the minutes that a sender goes on trying: it is counted.
 - **Several blocks** are joined by the message's number and letter from an
@@ -9656,6 +9662,15 @@ day:
   point, before the latest message; what a report did not tell is left
   out, and an emergency's Report says so.
 
+The controllers' and pilots' messages, on a fourth mock-up approved as it
+was the same day:
+
+- **Messages**: each phrase on a line of its own above the text, then
+  "Answers:" and the words of the message that it answers, dimmed, when
+  that one came; a pilot's MAYDAY or PAN PAN PAN in amber.
+- **Aircraft**: those words in the Message column, rather than the text.
+- **The card**: Says and Answers, across it, before the text.
+
 ### Where ACARS stands (2026-12-30)
 
 Everything below was tested on synthetic signals of fictitious aircraft:
@@ -9728,6 +9743,27 @@ no real one has been received with it yet.
     A plugin whose views begin with its journal may now have a map.
   - **The JSON output** gives the report as `position`, null for any other
     message.
+- **Pull request 7, the controllers' and pilots' messages**
+  (`acars_cpdlc.py`, `Message.exchange`). 6,312 random fictitious messages,
+  every phrase among them, read the same as by libacars itself.
+  - **Where it comes from**: 248 of the 263 phrases are in ICAO's document,
+    compared one by one; it leaves the 15 others undefined, and libacars
+    alone gives them. The types, their ranges and their units are ported
+    from libacars's C code, which asn1c made from definitions that its
+    author does not publish. Nothing of asn1c is copied: the bits are read
+    by Radiolack's own code.
+  - **A message that does not read whole**, to its last bit and its check,
+    or that names another aircraft than its own, stays text, as a clearance
+    read in part misleads. So do the withdrawn uM178 and the numbers past
+    dM80.
+  - **What a message answers** is the latest of that number from the other
+    side, to or from the same control centre since their latest connection
+    received, while its aircraft stays in the list. Nothing is said of one
+    that never came. Numbers run from 0 to 63, then again: a message missed
+    after such a turn would leave the older one named.
+  - **Its values** are never converted: they are what was said.
+  - **The saved journal** gives the words before the text, and the JSON
+    output `cpdlc`, null for any other message.
 
 ### ACARS's pull requests
 
@@ -9743,7 +9779,7 @@ no real one has been received with it yet.
 6. The position reports, ported from libacars, with the map, on a third
    mock-up approved first.
 7. The controllers' messages, ported from libacars, apart as their coding
-   is much larger.
+   is much larger, on a fourth mock-up approved first.
 8. VDL Mode 2's spike, its rules settled with the owner first; dumpvdl2,
    GPL-3.0-or-later, may be ported from.
 9. VDL Mode 2 in the plugin, its channels and its reservation.

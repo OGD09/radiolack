@@ -31,6 +31,10 @@ const PLACED = Date.UTC(2026, 11, 30, 10, 22, 7) / 1000;
 const placed = { latitude: 45.62003, longitude: -34.35, altitude_ft: 37000, position_s: PLACED, track_deg: 287,
   speed_kt: 468, next_latitude: 46.5, next_longitude: -40, next_s: PLACED + 1740 };
 const metric = { ...DEFAULT_UNITS, altitude: 'm', speed: 'km_h' };
+const climb = { kind: "Controllers' message", label: 'AA', sender: 'ground', text: '/ZZZZCAA.AT1.QQ-TST00',
+  phrases: ['CLIMB TO AND MAINTAIN FL370', 'REPORT LEVEL FL370'] };
+const mayday = { kind: "Pilots' message", label: 'BA', text: '/ZZZZCAA.AT1.QQ-TST01', urgent: ['MAYDAY MAYDAY MAYDAY'],
+  phrases: ['MAYDAY MAYDAY MAYDAY', 'DESCENDING TO FL100'] };
 const counted = { messages: 3, retransmissions: 0 };
 const heard = [{ ...said, ...counted }, { ...said, ...counted, name: 'The mail', retransmissions: 2 },
   { ...said, ...counted, sender: 'ground', kind: 'Label 5Z', label: '5Z', text: '', flight: undefined },
@@ -38,6 +42,7 @@ const heard = [{ ...said, ...counted }, { ...said, ...counted, name: 'The mail',
   { ...said, ...counted, departure: 'ZZAA', destination: 'ZZBB', on_time: '13:52', out_time: '12:02' },
   { ...said, ...counted, ...placed, departure: 'ZZAA', destination: 'ZZBB' },
   { ...said, ...counted, latitude: 45, longitude: -30, altitude_ft: 37000, emergency: true },
+  { ...said, ...counted, ...climb, answers: 'REQUEST CLIMB TO FL370' }, { ...said, ...counted, ...mayday },
 ].map((fields) => entity(fields));
 const line = (fields, sequence = 1) => ({ sequence, timeS: NOW, fields: { ...said, ...fields } });
 const ground = { registration: undefined, name_key: undefined, flight: undefined, sender: 'ground' };
@@ -53,6 +58,11 @@ console.log(JSON.stringify({
   rows: heard.map((one) => t.acarsRow(one)).map(({ lastS, fields }) => [lastS - NOW, ...t.acarsColumns(false)
     .map((key) => fields[key] ?? null)]),
   details: heard.map((one) => Object.fromEntries(t.acarsDetails(one).map(({ name, value }) => [name, value]))),
+  exchanges: [line({ ...climb, answers: 'REQUEST CLIMB TO FL370' }), line(mayday), line({})]
+    .map((one) => t.acarsLine(one, {})).map(({ says, phrases, answers, parts }) =>
+      [says, phrases, answers, parts.length]),
+  wide: heard.map((one) => t.acarsDetails(one).filter(({ wide }) => wide)
+    .map(({ name, value }) => [name, value])),
   long: t.acarsDetails(heard[0]).filter(({ long }) => long).map(({ name }) => name),
   order: t.latestSent([line({ received_s: NOW - 660 }, 3), line({}, 2), line({ received_s: NOW - 90 }, 1)])
     .map(({ sequence }) => sequence),
@@ -109,10 +119,13 @@ class AcarsTabTest(unittest.TestCase):
             [-60, "QQ-TST", None, 3, "Label 5Z"],
             # Known by the blocks of a message still under way alone.
             [0, "QQ-ABC", None, 0, ""],
-            *[[-60, "QQ-TST", "XX0123", 3, "Weather request: TEST WIND 270/45"]] * 3])
+            *[[-60, "QQ-TST", "XX0123", 3, "Weather request: TEST WIND 270/45"]] * 3,
+            [-60, "QQ-TST", "XX0123", 3,
+             "Controllers' message: CLIMB TO AND MAINTAIN FL370 / REPORT LEVEL FL370"],
+            [-60, "QQ-TST", "XX0123", 3, "Pilots' message: MAYDAY MAYDAY MAYDAY / DESCENDING TO FL100"]])
 
     def test_an_aircraft_s_card(self):
-        plain, named, ground, under_way, flown, placed, emergency = self.found["details"]
+        plain, named, ground, under_way, flown, placed, emergency, climb, _ = self.found["details"]
         self.assertEqual(plain, {"Registration": "QQ-TST", "Flight": "XX0123", "Messages": "3",
                                  "Latest": "10:39:00 UTC", "Sent by": "The aircraft", "Type": "Weather request (5U)",
                                  "Received on": "131.725 MHz", "Text": "TEST WIND\n  270/45"})
@@ -131,6 +144,20 @@ class AcarsTabTest(unittest.TestCase):
             ("Report", "Emergency"), ("Position", "45.0000, -30.0000"), ("Altitude", "37,000 ft"),
             ("Latest", "10:39:00 UTC")])
         self.assertEqual(self.found["long"], ["Text"])
+        # What a controller or a pilot says, across the card, before the text as received.
+        self.assertEqual(list(climb)[-4:], ["Received on", "Says", "Answers", "Text"])
+        self.assertEqual(self.found["wide"], [
+            *[[]] * 7,
+            [["Says", "CLIMB TO AND MAINTAIN FL370\nREPORT LEVEL FL370"], ["Answers", "REQUEST CLIMB TO FL370"]],
+            [["Says", "MAYDAY MAYDAY MAYDAY\nDESCENDING TO FL100"]]])
+
+    def test_what_controllers_and_pilots_say_a_call_for_help_apart(self):
+        self.assertEqual(self.found["exchanges"], [
+            ["", [{"text": "CLIMB TO AND MAINTAIN FL370", "urgent": False},
+                  {"text": "REPORT LEVEL FL370", "urgent": False}], "REQUEST CLIMB TO FL370", 1],
+            ["", [{"text": "MAYDAY MAYDAY MAYDAY", "urgent": True},
+                  {"text": "DESCENDING TO FL100", "urgent": False}], "", 1],
+            ["", [], "", 1]])
 
     def test_the_map_s_foot_says_where_the_aircraft_selected_is(self):
         unplaced, placed = self.found["foot"]

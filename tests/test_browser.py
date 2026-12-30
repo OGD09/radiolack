@@ -5612,7 +5612,8 @@ class BrowserTest(unittest.TestCase):
     @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
     def test_acars_s_tab_shows_its_messages_then_its_aircraft_which_take_names(self):
         # ACARS (plugins.md, ACARS's tab), started from Decode, as nothing suggests it: the channels decoded under its
-        # head; its messages, the aircraft and the type over the text line for line, one without a text dimmed; its
+        # head; its messages, the aircraft and the type over the text line for line, one without a text dimmed, a
+        # controller's and a pilot's in words over it, with what the answer answers and a call for help in amber; its
         # aircraft, the latest message on one line, a press opening a card with it whole and a name, which the messages
         # show too; its map above them once an aircraft gave its position; then a phone's columns and its map, last.
         FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
@@ -5647,11 +5648,29 @@ class BrowserTest(unittest.TestCase):
                 expect(placed.locator("p.says")).to_have_text(re.compile(
                     r"^45\.6200, -34\.3500 · 37,000 ft at \d\d:22:07 UTC · next 46\.5000, -40\.0000 at \d\d:51 UTC$"),
                     timeout=CALLSIGN_WAIT_MS)
+                # Whichever of the two exchanges is heard whole.
+                answered = messages.filter(has_text="WILCO").filter(has_text="Answers").first
+                expect(answered.locator("p")).to_have_text([
+                    "QQ-XYZ XX0789 Pilots' message", "WILCO",
+                    re.compile(r"^Answers: CLIMB TO AND MAINTAIN FL3[57]0 / REPORT LEVEL FL3[57]0$")],
+                    timeout=CALLSIGN_WAIT_MS)
+                expect(answered.locator("pre")).to_have_text(re.compile(r"^/ZZZZCAA\.AT1\.QQ-XYZ[0-9A-F]+$"))
+                expect(messages.filter(has_text="Controllers' message").first.locator("p.says")).to_have_text([
+                    re.compile("^CLIMB TO AND MAINTAIN FL3"), re.compile("^REPORT LEVEL FL3")])
+                call = messages.filter(has_text="PAN PAN PAN").first
+                expect(call.locator("p.says")).to_have_text(["PAN PAN PAN", "DESCENDING TO FL100"],
+                                                            timeout=CALLSIGN_WAIT_MS)
+                expect(call.locator("mark")).to_have_text(["PAN PAN PAN"])
+                self.assertEqual(call.locator("mark").evaluate("node => getComputedStyle(node).color"),
+                                 page.locator("body").evaluate(
+                                     """node => { const each = document.createElement("i"); node.append(each);
+                                         each.style.color = "var(--warn)"; const { color } = getComputedStyle(each);
+                                         each.remove(); return color; }"""))
                 expect(body.locator("canvas").first).to_be_visible()        # the map, above the messages still shown
                 expect(body.locator(".map-switch button")).to_have_text(["Messages", "Aircraft"])
                 body.get_by_role("button", name="Aircraft", exact=True).first.click()
                 expect(body.locator("thead th")).to_have_text(["Aircraft", "Flight", "Messages", "Seen", "Message"])
-                expect(body.locator("tbody tr")).to_have_count(2)
+                expect(body.locator("tbody tr")).to_have_count(3)
                 expect(body.locator("tr.group")).to_have_count(0)
                 abc = body.locator('tr[data-key="QQ-ABC"]')
                 expect(abc).to_contain_text("QQ-ABCXX0456")
@@ -5673,6 +5692,11 @@ class BrowserTest(unittest.TestCase):
                 expect(abc).to_have_class("picked")         # selected on the map too
                 body.locator('tr[data-key="QQ-TST"] .pick').click()
                 expect(card).to_contain_text("RouteZZAA to ZZBBTook off12:14Latest")
+                page.keyboard.press("Escape")
+                body.locator('tr[data-key="QQ-XYZ"] .pick').click()
+                says = card.locator("div.wide").first       # across the card
+                expect(says).to_contain_text(re.compile("^Says(CLIMB|WILCO|PAN)"))
+                self.assertGreater(says.bounding_box()["width"], 400)
                 page.keyboard.press("Escape")
                 expect(card).to_be_hidden()
                 self.assert_card_fits_a_short_window(page, pick)
