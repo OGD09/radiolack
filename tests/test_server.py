@@ -339,7 +339,8 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
                              {"type": "map_tiles", **offline, "maps": {"adsb": offline, "aprs": offline, "satellites": offline,
                                                                        "ism": offline, "ais": offline,
                                                                        "meteor": offline, "ft8": offline,
-                                                                       "lora": offline, "navtex": offline},
+                                                                       "lora": offline, "navtex": offline,
+                                                                       "acars": offline},
                               "custom_url": None, "custom_attribution": None, "file": None, "file_problem": None})
             self.assertEqual(await ws.receive_json(timeout=5),
                              SCANNER_STATE)
@@ -1020,7 +1021,7 @@ class MapTilesTest(unittest.IsolatedAsyncioTestCase):
         state = await self.choose(plugin="adsb", source="file", file=str(path))
         self.assertEqual({name: shown["source"] for name, shown in state["maps"].items()},
                          {"adsb": "file", "aprs": "custom", "satellites": "none", "ism": "none", "ais": "none",
-                          "meteor": "none", "ft8": "none", "lora": "none", "navtex": "none"})
+                          "meteor": "none", "ft8": "none", "lora": "none", "navtex": "none", "acars": "none"})
         file = state["maps"]["adsb"]["key"]
         self.assertEqual((await self.tile(f"tiles/{file}/3/1/2"))[1]["Content-Type"], "image/jpeg")
         self.assertEqual((await self.tile(f"tiles/{custom}/3/1/2"))[1]["Content-Type"], "image/png")

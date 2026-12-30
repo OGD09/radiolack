@@ -441,7 +441,7 @@ class RemoteAccessTest(unittest.IsolatedAsyncioTestCase):
                  "max_zoom": None}
         self.assertEqual(seen, {"type": "map_tiles", **shown, "maps": {"adsb": shown, "aprs": shown, "satellites": shown, "ism": shown,
                                                     "ais": shown, "meteor": shown, "ft8": shown, "lora": shown,
-                                                    "navtex": shown}})
+                                                    "navtex": shown, "acars": shown}})
 
     async def test_a_paired_device_gets_a_plugin_s_image_until_it_is_forgotten(self):
         part = ImagePart(1024 * 1024, 1.0, bytes(1024))
