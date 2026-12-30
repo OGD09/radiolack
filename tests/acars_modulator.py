@@ -255,16 +255,18 @@ TRAFFIC_S = 6.0                 # its messages come back this often
 # Each block's channel, in hertz from ACARS_HZ, its start and itself: a link test, a message in two blocks, on two
 # channels, one sent again, one from the ground, its answer, a ground station's own broadcast, and a take-off.
 def position_report(registration: str, groups: Sequence[str], ground: str = "ZZZZCAA", kind: str = "ADS") -> str:
-    """The text of an ADS-C message, as ``acars_adsc`` reads it: a ground
-    address that no centre has, then the ``groups``, each written as bits,
-    and their CRC, bit after bit."""
+    """The text of an ADS-C message, as ``acars_adsc`` reads it, or of
+    another ``kind`` in the same envelope: a ground address that no centre
+    has, then the ``groups``, each written as bits, and their CRC, bit after
+    bit."""
     named = kind + registration.rjust(7, ".")
     bits = "".join(groups)
     register = 0xFFFF
     for bit in "".join(f"{ord(each):08b}" for each in named) + bits:
         register ^= int(bit) << 15
         register = (register << 1 ^ 0x1021) & 0xFFFF if register & 0x8000 else register << 1
-    return f"/{ground}.{named}{int(bits, 2):0{len(bits) // 4}X}{register ^ 0xFFFF:04X}"
+    data = f"{int(bits, 2):0{len(bits) // 4}X}" if bits else ""
+    return f"/{ground}.{named}{data}{register ^ 0xFFFF:04X}"
 
 
 def _signed(value: float, step: float, bits: int) -> str:
@@ -292,6 +294,42 @@ def vector_group(track_deg: float, speed_kt: float, climb_ft_min: int = 0, unkno
     """The track and speed over the ground, the track perhaps unknown."""
     return (f"{14:08b}" + str(int(unknown)) + _signed(track_deg, 180 / 2048, 12) + f"{round(speed_kt * 2):013b}"
             + _signed(climb_ft_min, 16, 12) + "00")
+
+
+def cpdlc(registration: str, phrases: Sequence[tuple[int, str]], number: int = 0, answers: int | None = None,
+          time: tuple[int, int, int] | None = None, kind: str = "AT1") -> str:
+    """The text of a controller's or a pilot's message, as ``acars_cpdlc``
+    reads it: its ``phrases``, five at most, each its number and its values
+    as bits, none for an envelope alone."""
+    if not phrases:
+        return position_report(registration, [], kind=kind)
+    bits = f"{len(phrases) > 1:b}{answers is not None:b}{time is not None:b}{number:06b}"
+    if answers is not None:
+        bits += f"{answers:06b}"
+    if time is not None:
+        bits += "{:05b}{:06b}{:06b}".format(*time)
+    first, *others = [f"{each:08b}{values}" for each, values in phrases]
+    bits += first + (f"{len(others) - 1:02b}" if others else "") + "".join(others)
+    return position_report(registration, [bits + "0" * (-len(bits) % 8)], kind=kind)
+
+
+def words(text: str, low: int, high: int) -> str:
+    """Characters of 7 bits, after how many they are, ``low`` to ``high``."""
+    size = f"{len(text) - low:0{(high - low).bit_length()}b}" if high > low else ""
+    return size + "".join(f"{ord(each):07b}" for each in text)
+
+
+def level(flight_level: int) -> str:
+    return f"110{flight_level - 30:010b}"
+
+
+def clock(hour: int, minute: int) -> str:
+    return f"{hour:05b}{minute:06b}"
+
+
+def fix(name: str) -> str:
+    """A position by its name."""
+    return "000" + words(name, 1, 5)
 
 
 # QQ-ABC's, far out at sea, with its way.

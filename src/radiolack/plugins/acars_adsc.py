@@ -5,7 +5,8 @@ that shows them (``acars``).
 A message carries one as text: a ground address of seven or four characters,
 ".ADS", the aircraft's registration on seven characters, then hexadecimal
 digits, groups of bytes that each begin with their number, and a CRC of 16
-bits over all that follows the dot. ``read`` returns a ``Report`` only where
+bits over all that follows the dot. ``enveloped`` opens that envelope, which
+the controllers' messages take too (``acars_cpdlc``). ``read`` returns a ``Report`` only where
 the CRC passes and every group reads whole: a group that it does not know, or
 one cut short, gives nothing, as nothing tells where the next would begin.
 The ground's requests lay their groups out otherwise and are not read.
@@ -49,7 +50,8 @@ from dataclasses import dataclass, replace
 HOUR_S = 3600.0
 AHEAD_S = 300.0             # a report's time this far after the message came is a clock's error, not the hour before
 
-_TEXT = re.compile(r"/?(?:[A-Z0-9]{7}|[A-Z0-9]{4})\.(ADS([A-Z0-9.-]{7}))((?:[0-9A-F]{2})+)")
+POSITION_REPORT = "ADS"
+_TEXT = re.compile(r"/?(?:[A-Z0-9]{7}|[A-Z0-9]{4})\.(([A-Z0-9]{3})([A-Z0-9.-]{7}))((?:[0-9A-F]{2}){2,})")
 _CRC_START, _CRC_GOOD = 0xFFFF, 0x1D0F
 
 # The groups that give a position, by their number: the periodic report's, the emergency's, then the reports that a
@@ -62,6 +64,29 @@ LENGTHS = {3: 1, 6: 0, **dict.fromkeys(POSITIONS, 10), 12: 6, ROUTE: 17, GROUND_
            23: 9}
 REFUSED, NOT_COMPLIED = 4, 5
 _REFUSED_WITH_MORE = (1, 2, 7)          # the reasons that a byte more explains
+
+
+@dataclass(frozen=True)
+class Envelope:
+    """What a message carries: its kind, the three letters that name it, the
+    registration that it names and its bytes, without their CRC."""
+
+    kind: str
+    registration: str
+    data: bytes
+
+
+def enveloped(text: str) -> Envelope | None:
+    """What a message's ``text`` carries, from the ground's address on, or
+    None unless its CRC passes."""
+    found = _TEXT.match(text)
+    if found is None:
+        return None
+    named, kind, registration, digits = found.groups()
+    data = bytes.fromhex(digits)
+    if binascii.crc_hqx(named.encode() + data, _CRC_START) != _CRC_GOOD:
+        return None
+    return Envelope(kind, registration.strip("."), data[:-2])
 
 
 @dataclass(frozen=True)
@@ -162,14 +187,11 @@ def read(text: str) -> Report | None:
     """The position report that an aircraft's message carries, or None: its
     ``text`` from the ground's address on, without what names a system before
     it."""
-    found = _TEXT.match(text)
-    if found is None:
-        return None
-    data = bytes.fromhex(found.group(3))
-    if len(data) < 2 or binascii.crc_hqx(found.group(1).encode() + data, _CRC_START) != _CRC_GOOD:
+    found = enveloped(text)
+    if found is None or found.kind != POSITION_REPORT:
         return None
     report = None
-    groups = _groups(data[:-2]) or []
+    groups = _groups(found.data) or []
     for number, group in groups:
         if number in POSITIONS and report is None:
             bits = _Bits(group)
@@ -177,7 +199,7 @@ def read(text: str) -> Report | None:
             past_hour_s, _, accuracy = bits.take(15) / 8, bits.take(3), bits.take(3)
             if position is None or not accuracy:        # none: the aircraft says that it no longer knows where it is
                 return None
-            report = Report(found.group(2).strip("."), position, past_hour_s if past_hour_s < HOUR_S else None,
+            report = Report(found.registration, position, past_hour_s if past_hour_s < HOUR_S else None,
                             number == EMERGENCY)
     if report is None:
         return None

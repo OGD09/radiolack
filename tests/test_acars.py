@@ -14,8 +14,8 @@ from radiolack.plugins.core import Block as Samples
 from radiolack.plugins.core import ChannelInput, Output, check_geometry
 from radiolack.recordings import journal_line
 from tests import acars_modulator
-from tests.acars_modulator import (Block, Scene, Transmission, position_group, position_report, route_group,
-                                   vector_group)
+from tests.acars_modulator import (Block, Scene, Transmission, cpdlc, level, position_group, position_report,
+                                   route_group, vector_group, words)
 
 RATE_HZ = acars.RATE_HZ
 BLOCK = 1_200
@@ -345,6 +345,93 @@ class PositionsTest(unittest.TestCase):
         self.assertNotIn("latitude", radio.messages[-1])
 
 
+class ExchangesTest(unittest.TestCase):
+    """What controllers and pilots say (tests/test_acars_cpdlc.py reads the
+    phrases)."""
+
+    def ask(self, radio, block_id="K", number=12, registration="QQ-TST", label="AA", before="", **fields):
+        radio.hear(up(block_id, before + cpdlc(registration, [(20, level(350)), (129, level(350))], number, **fields),
+                      label=label))
+        return radio.messages[-1]
+
+    def answer(self, radio, number, phrases, label="BA", before="", **fields):
+        radio.hear(down(f"L{number:02}A", before + cpdlc("QQ-TST", phrases, number, **fields), label=label,
+                        block_id=str(number % 10)))
+        return radio.messages[-1]
+
+    def test_a_clearance_its_answer_and_their_aircraft(self):
+        radio = Radio()
+        asked = self.ask(radio)
+        self.assertEqual((asked["kind"], asked["phrases"]),
+                         ("Controllers' message", ["CLIMB TO AND MAINTAIN FL350", "REPORT LEVEL FL350"]))
+        self.assertIn("AT1.QQ-TST", asked["text"])             # as received
+        self.assertNotIn("answers", asked)
+        answered = self.answer(radio, 3, [(0, "")], answers=12)
+        self.assertEqual((answered["kind"], answered["phrases"], answered["answers"]),
+                         ("Pilots' message", ["WILCO"], "CLIMB TO AND MAINTAIN FL350 / REPORT LEVEL FL350"))
+        entity = radio.entities["QQ-TST"]
+        self.assertEqual((entity["phrases"], entity["answers"]), (answered["phrases"], answered["answers"]))
+        self.assertEqual(json.loads(radio.frames[-1])["cpdlc"], {
+            "kind": "AT1", "number": 3, "answers": 12, "time": None,
+            "phrases": [{"number": "dM0", "words": "WILCO"}]})
+        self.assertIn(", from the aircraft, Pilots' message, WILCO: /", answered["says"])
+        # The next message leaves nothing of it on the aircraft's row.
+        radio.hear(down("M04A", "TEST", block_id="4"))
+        for name in ("phrases", "answers", "urgent"):
+            self.assertNotIn(name, radio.entities["QQ-TST"])
+
+    def test_a_call_for_help(self):
+        radio = Radio()
+        self.assertTrue(self.answer(radio, 1, [(56, ""), (61, level(100))])["urgent"])
+        self.assertTrue(radio.entities["QQ-TST"]["urgent"])
+        self.assertNotIn("urgent", self.answer(radio, 2, [(58, "")]))
+        self.assertNotIn("urgent", radio.entities["QQ-TST"])
+
+    def test_an_answer_whose_question_never_came_names_none(self):
+        radio = Radio()
+        self.ask(radio)
+        self.assertNotIn("answers", self.answer(radio, 3, [(0, "")], answers=13))
+        self.answer(radio, 12, [(6, level(370))])               # the aircraft's own number 12, not the ground's
+        self.assertTrue(self.answer(radio, 4, [(0, "")], answers=12)["answers"].startswith("CLIMB"))
+
+    def test_new_settings_keep_the_questions_and_an_hour_without_a_message_forgets_them(self):
+        radio = Radio()
+        self.ask(radio)
+        radio.set(only="QQ-TST")
+        self.assertIn("answers", self.answer(radio, 3, [(0, "")], answers=12))
+        radio.wait(3700)
+        self.assertNotIn("answers", self.answer(radio, 4, [(0, "")], answers=12))
+
+    def test_a_message_told_late_leaves_the_row_as_it_is(self):
+        radio = Radio()
+        text = cpdlc("QQ-TST", [(56, "")])
+        radio.hear(down("L01A", text[:20], more=True, label="BA"))
+        radio.hear(down("M02A", "TEST", block_id="2"))
+        radio.hear(down("L01B", text[20:], block_id="3", label="BA"))
+        self.assertTrue(radio.messages[-1]["urgent"])
+        self.assertEqual(radio.entities["QQ-TST"]["text"], "TEST")
+        self.assertNotIn("phrases", radio.entities["QQ-TST"])
+
+    def test_a_management_computer_s_message_and_a_connection_s(self):
+        radio = Radio()
+        self.assertIn("phrases", self.ask(radio, label="H1", before="- #M1"))
+        self.assertIn("phrases", self.ask(radio, "M", label="H1", before="- #M1/AA "))
+        self.assertIn("answers", self.answer(radio, 5, [(0, "")], label="H1", before="#M1B/BA ", answers=12))
+        self.assertEqual(self.answer(radio, 6, [], kind="CC1")["phrases"], ["CONNECTION CONFIRMED"])
+
+    def test_what_is_no_message_of_its_own_aircraft_stays_text(self):
+        for why, fields in {"another aircraft's": {"registration": "QQ-ABC"}, "another label": {"label": "C1"}}.items():
+            with self.subTest(why=why):
+                radio = Radio()
+                self.assertNotIn("phrases", self.ask(radio, **fields))
+                self.assertIsNone(json.loads(radio.frames[-1])["cpdlc"])
+
+    def test_control_characters_show_by_their_names(self):
+        radio = Radio()
+        said = self.answer(radio, 1, [(67, words("TEST\r\nONE", 1, 256))])
+        self.assertEqual(said["phrases"], ["TEST<CR><LF>ONE"])
+
+
 class ReportsTest(unittest.TestCase):
     """The out, off, on and in times."""
 
@@ -470,7 +557,8 @@ class OutputsTest(unittest.TestCase):
             "frequency_hz": CHANNEL_HZ, "sender": "aircraft", "registration": "QQ-TST", "flight": "XX0123",
             "number": "M01A", "label": "5U", "sublabel": None, "type": "Weather request", "acknowledgement": None,
             "blocks": 1, "complete": True, "text": "TEST\r\nONE",
-            "event": None, "event_time": None, "departure": None, "destination": None, "position": None})
+            "event": None, "event_time": None, "departure": None, "destination": None, "position": None,
+            "cpdlc": None})
         self.assertEqual((broadcast["registration"], broadcast["flight"], broadcast["number"]), (None, None, None))
         self.assertEqual(acars.json_lines(["{}", "[]"]), b"{}\n[]\n")
 
