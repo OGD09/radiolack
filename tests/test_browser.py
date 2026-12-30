@@ -5614,7 +5614,7 @@ class BrowserTest(unittest.TestCase):
         # ACARS (plugins.md, ACARS's tab), started from Decode, as nothing suggests it: the channels decoded under its
         # head; its messages, the aircraft and the type over the text line for line, one without a text dimmed; its
         # aircraft, the latest message on one line, a press opening a card with it whole and a name, which the messages
-        # show too; then a phone's columns.
+        # show too; its map above them once an aircraft gave its position; then a phone's columns and its map, last.
         FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
         for browser in BROWSERS:
             store = Store(self.enterContext(tempfile.TemporaryDirectory()))
@@ -5628,6 +5628,7 @@ class BrowserTest(unittest.TestCase):
                 line, body, card = page.locator("#pane-slots"), page.locator("#pane-body"), page.locator("#plugin-card")
                 expect(line).to_have_text("131.525, 131.725 and 131.825 MHz decoded")
                 expect(body.locator(".map-switch button")).to_have_text(["Messages", "Aircraft"])
+                expect(body.locator(".map-switch button").first).to_have_attribute("aria-pressed", "true")
                 messages = body.locator("ol.journal li.acars")
                 wind = messages.filter(has_text="GATE 12").first
                 expect(wind.locator("p")).to_have_text("To QQ-ABC Cabin printer", timeout=CALLSIGN_WAIT_MS)
@@ -5642,6 +5643,12 @@ class BrowserTest(unittest.TestCase):
                 expect(off.locator("pre")).to_have_text("ZZAAZZBB12140268")
                 station = messages.filter(has_text="TEST STATION").first
                 expect(station.locator("p")).to_have_text("Ground station", timeout=CALLSIGN_WAIT_MS)
+                placed = messages.filter(has_text="Position report").first
+                expect(placed.locator("p.says")).to_have_text(re.compile(
+                    r"^45\.6200, -34\.3500 · 37,000 ft at \d\d:22:07 UTC · next 46\.5000, -40\.0000 at \d\d:51 UTC$"),
+                    timeout=CALLSIGN_WAIT_MS)
+                expect(body.locator("canvas").first).to_be_visible()        # the map, above the messages still shown
+                expect(body.locator(".map-switch button")).to_have_text(["Messages", "Aircraft"])
                 body.get_by_role("button", name="Aircraft", exact=True).first.click()
                 expect(body.locator("thead th")).to_have_text(["Aircraft", "Flight", "Messages", "Seen", "Message"])
                 expect(body.locator("tbody tr")).to_have_count(2)
@@ -5649,30 +5656,44 @@ class BrowserTest(unittest.TestCase):
                 abc = body.locator('tr[data-key="QQ-ABC"]')
                 expect(abc).to_contain_text("QQ-ABCXX0456")
                 pick = abc.locator(".pick")
-                expect(pick).to_have_attribute("aria-label", "QQ-ABC: its details and name")
+                expect(pick).to_have_attribute("aria-label", "QQ-ABC: select it on the map, its details and name")
                 pick.click()
                 expect(card.locator("h3")).to_have_text("QQ-ABC")
                 expect(abc).to_have_class("picked")
                 expect(card).to_contain_text("FlightXX0456")
-                expect(card.locator(".long dd")).to_contain_text("TEST")
+                expect(card).to_contain_text("Position45.6200, -34.3500Reported at")
+                expect(card).to_contain_text("Altitude37,000 ftSpeed468 ktTrack287°Next point46.5000, -40.0000 at")
+                expect(card.locator(".long dd")).to_contain_text(re.compile("TEST|ADS"))
                 name = card.get_by_label("Name", exact=True)
                 expect(name).to_be_focused()
                 name.fill("The mail")
                 card.get_by_role("button", name="Save").click()
                 expect(card).to_be_hidden()
                 expect(pick).to_have_text("The mail")
-                expect(body.locator("tr.picked")).to_have_count(0)
+                expect(abc).to_have_class("picked")         # selected on the map too
                 body.locator('tr[data-key="QQ-TST"] .pick').click()
                 expect(card).to_contain_text("RouteZZAA to ZZBBTook off12:14Latest")
                 page.keyboard.press("Escape")
                 expect(card).to_be_hidden()
                 self.assert_card_fits_a_short_window(page, pick)
+                page.get_by_role("button", name="The whole window for the decoders").click()    # all at once, no switch
+                expect(body.locator(".map-switch")).to_have_count(0)
+                expect(body.locator("canvas").first).to_be_visible()
+                expect(body.locator("table")).to_be_visible()
+                expect(messages.first).to_be_visible()
+                page.get_by_role("button", name="Share the window with the spectrum").click()
                 body.get_by_role("button", name="Messages", exact=True).first.click()
                 expect(messages.filter(has_text="GATE 12").first.locator(".who")).to_have_text("The mail")
                 page.set_viewport_size({"width": 390, "height": 700})
                 body.get_by_role("button", name="Aircraft", exact=True).first.click()
                 expect(body.locator("thead th")).to_have_text(["Aircraft", "Seen", "Message"])
                 self.assertTrue(body.evaluate("node => node.scrollWidth <= node.clientWidth"))
+                views = body.locator(".map-switch button")
+                expect(views).to_have_text(["Messages", "Aircraft", "Map"])
+                expect(body.locator("canvas").first).to_be_hidden()
+                views.last.click()
+                expect(body.locator("canvas").first).to_be_visible()
+                expect(body.locator("table")).to_be_hidden()
 
     @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
     def test_meshtastic_shows_encrypted_until_its_default_channel_is_ticked(self):

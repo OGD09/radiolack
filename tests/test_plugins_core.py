@@ -14,7 +14,7 @@ from unittest import mock
 import numpy as np
 
 from radiolack import pngfile
-from radiolack.plugins import PLUGINS, adsb, aprs, core, ism
+from radiolack.plugins import PLUGINS, acars, adsb, aprs, core, ism
 from radiolack.plugins.core import (ChannelInput, Live, Mesh, Output, Picture, Plugin, PluginRun, Reservation, Results,
                                     Setting, TransmitFunction, _Channel, channel_waits, load_plugins, rate_waits)
 from tests import probe_plugins
@@ -238,8 +238,7 @@ class PluginTest(unittest.TestCase):
                                ({"journal_name": "Messages", "views": ("table",)}, "its journal's name"),
                                ({"journal_name": " Messages"}, "its journal's name"),
                                ({"journal_name": ""}, "its journal's name"),
-                               ({"journal_name": "M" * 21}, "its journal's name"),
-                               ({"views": ("journal", "map", "table")}, "a journal first goes without a map")):
+                               ({"journal_name": "M" * 21}, "its journal's name")):
             with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, message):
                 Plugin(**{**good, **wrong})
 
@@ -272,6 +271,9 @@ class PluginTest(unittest.TestCase):
         # Their map shows once a sensor gives its position.
         self.assertEqual((ism.PLUGIN.describe()["views"], ism.PLUGIN.describe()["map_once_placed"]),
                          (["map", "table", "journal"], True))
+        # ACARS's too, its messages first.
+        self.assertEqual((acars.PLUGIN.describe()["views"], acars.PLUGIN.describe()["map_once_placed"]),
+                         (["journal", "table", "map"], True))
 
     def test_declares_its_transmit_functions_for_the_hello(self) -> None:
         # APRS's five, shown greyed (outputs-and-transmit.md, Inventory and The interface); ADS-B has none.

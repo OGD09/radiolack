@@ -244,7 +244,7 @@ export class MapView {
   #rasterFit = false;       // the view fits the image laid on it once the map shows
   #layer = document.createElement('canvas');      // where the image is warped before it is laid, at once
   #minZoom = MIN_ZOOM;
-  #far = false;             // coast stations hundreds of miles away, NAVTEX's: the view shows them all
+  #far = false;             // entities hundreds of miles away, NAVTEX's stations or ACARS's aircraft: the view shows all
   /** @type {Map<MapKind, {x: number, y: number, zoom: number, placed: boolean}>} */
   #views = new Map();       // the view that each other kind of map left, which it finds again
   /** @type {Map<string, Path2D>} */
@@ -513,9 +513,10 @@ export class MapView {
    * Which kind of map this is: ``near``, the aircraft's and the stations',
    * which opens on the antenna; ``world``, the satellites', which zooms out
    * to the whole world, opens on it and keeps its zoom when it centres the
-   * antenna; or ``far``, NAVTEX's, which shows its stations and the antenna
-   * together until the user moves it, and keeps its zoom too. Each finds its
-   * view again as it comes back; the satellites' orbit goes with the change.
+   * antenna; or ``far``, NAVTEX's and ACARS's, which shows its stations or
+   * its aircraft and the antenna together until the user moves it, and keeps
+   * its zoom too. Each finds its view again as it comes back; the
+   * satellites' orbit goes with the change.
    * @param {MapKind} kind
    */
   setKind(kind) {

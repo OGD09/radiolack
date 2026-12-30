@@ -3514,6 +3514,15 @@ times. The time is as the aircraft sent it, which nothing says is UTC. Only
 the four types that two open decoders read alike are read, QP, QQ, QR and
 QS: airlines use others, which stay text, so many flights show no times.
 
+Some also report their position to a control centre, mostly over the
+oceans. **Messages** then says where the aircraft is, its altitude, the
+time in UTC and its next waypoint, "Emergency" first if it signals one, and
+the aircraft's card adds its speed and track. A map appears with the first
+position, above the messages, or as **Map** on a phone, with a line to the
+aircraft's next two waypoints. A position is the latest reported, perhaps
+long before: the card's **Reported at** says when. Many aircraft never send
+one by ACARS, so the map may not appear.
+
 **Only these aircraft**, in its settings, keeps the messages of the
 registrations listed, with commas between them, and drops the others as
 they are decoded, the ground stations' own broadcasts too.
@@ -3522,7 +3531,7 @@ they are decoded, the ground stations' own broadcasts too.
 as `2026-12-28_14-30-00Z_acars.txt`, a line each. **JSON**, in its
 settings' Local outputs, off at first, gives them to a program on this
 computer, on 127.0.0.1's port 8441, an object a line (`nc 127.0.0.1
-8441`), a report's event, time and route in it. Nothing is kept unless you save it.
+8441`), a report's event, time and route, or its position, in it. Nothing is kept unless you save it.
 
 Its decoder has been tested on synthetic signals alone: no real aircraft
 has been received with it yet. It decodes classic ACARS, not VDL Mode 2

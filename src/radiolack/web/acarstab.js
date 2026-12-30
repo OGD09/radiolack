@@ -3,18 +3,21 @@
  * What ACARS's tab says beyond the other plugins' (docs/design/plugins.md,
  * ACARS's tab): the line under its head, the channels that it decodes and
  * those outside the span; its messages in the order that they were sent,
- * each with its aircraft, its type, what a report of a flight's times says
- * and its text line for line (`acarsLine`); its table, a row per aircraft
- * (`acarsRow`); and an aircraft's card, with its flight's times
- * (`acarsDetails`). pane.js draws them.
+ * each with its aircraft, its type, what a report of a flight's times or of
+ * its position says and its text line for line (`acarsLine`); its table, a
+ * row per aircraft (`acarsRow`); an aircraft's card, with its flight's
+ * times and its latest position (`acarsDetails`); and what the map's foot
+ * says of the one selected (`acarsFlight`). pane.js draws them.
  */
 
-import { NAME_KEY_FIELD, decodedLine, listText } from './plugins.js';
+import { NAME_KEY_FIELD, cellText, decodedLine, listText } from './plugins.js';
+import { DEFAULT_UNITS } from './units.js';
 
 /** @typedef {import('./stream.js').PluginChannel} PluginChannel */
 /** @typedef {import('./stream.js').PluginEntity} PluginEntity */
 /** @typedef {import('./stream.js').PluginMessage} PluginMessage */
 /** @typedef {import('./stream.js').PluginState} PluginState */
+/** @typedef {import('./units.js').Units} Units */
 
 /** ACARS's plugin's id. */
 export const ACARS_ID = 'acars';
@@ -98,7 +101,7 @@ export function missingParts(text) {
  * @property {string} who  the aircraft, by the name that the user gave it, or a ground station
  * @property {string} flight  "" without one
  * @property {string} kind  its type in words, "" where `who` says it
- * @property {string} says  what a report of a flight's times says, "" for any other message
+ * @property {string} says  what a report of a flight's times or of its position says, "" for any other message
  * @property {{text: string, missing: boolean}[]} parts  its text, none for a message without one
  */
 
@@ -120,11 +123,57 @@ function reportSays(fields) {
 }
 
 /**
+ * A place, to four decimals, about ten metres: "45.6200, -34.3500".
+ * @param {unknown} latitude
+ * @param {unknown} longitude
+ * @returns {string}
+ */
+const placeText = (latitude, longitude) => `${Number(latitude).toFixed(4)}, ${Number(longitude).toFixed(4)}`;
+
+/**
+ * A moment's time in UTC: "11:52:07 UTC", or "11:52 UTC".
+ * @param {number} timeS
+ * @param {boolean} [seconds]
+ * @returns {string}
+ */
+const utcText = (timeS, seconds = true) =>
+  `${new Date(timeS * 1000).toISOString().slice(11, seconds ? 19 : 16)} UTC`;
+
+/**
+ * An aircraft's next waypoint, and when it is to reach it, "" without one:
+ * "46.5000, -40.0000 at 12:21 UTC".
+ * @param {Record<string, unknown>} fields
+ * @returns {string}
+ */
+function nextText(fields) {
+  if (typeof fields.next_latitude !== 'number') return '';
+  const at = typeof fields.next_s === 'number' ? ` at ${utcText(fields.next_s, false)}` : '';
+  return placeText(fields.next_latitude, fields.next_longitude) + at;
+}
+
+/**
+ * What a position report says: "45.6200, -34.3500 · 37,000 ft at 11:52:07
+ * UTC · next 46.5000, -40.0000 at 12:21 UTC", "Emergency" first for an
+ * emergency's.
+ * @param {Record<string, unknown>} fields  a message's
+ * @param {Units} units
+ * @returns {string}
+ */
+function positionSays(fields, units) {
+  if (typeof fields.latitude !== 'number') return '';
+  const at = typeof fields.position_s === 'number' ? ` at ${utcText(fields.position_s)}` : '';
+  const next = nextText(fields);
+  return [fields.emergency === true ? 'Emergency' : '', placeText(fields.latitude, fields.longitude),
+    cellText('altitude_ft', fields.altitude_ft, units) + at, next && `next ${next}`].filter(Boolean).join(' · ');
+}
+
+/**
  * @param {PluginMessage} message
  * @param {Record<string, string>} names  those that the user gave, by plugin and name's key
+ * @param {Units} [units]
  * @returns {AcarsLine}
  */
-export function acarsLine(message, names) {
+export function acarsLine(message, names, units = DEFAULT_UNITS) {
   const { fields } = message;
   const { registration, [NAME_KEY_FIELD]: key } = fields;
   const aircraft = typeof registration === 'string' && registration !== '';
@@ -132,7 +181,7 @@ export function acarsLine(message, names) {
     who: aircraft ? names[`${ACARS_ID}:${key}`] || registration : STATION_KIND,
     flight: typeof fields.flight === 'string' ? fields.flight : '',
     kind: !aircraft && fields.kind === STATION_KIND ? '' : String(fields.kind ?? ''),
-    says: reportSays(fields), parts: missingParts(String(fields.text ?? '')) };
+    says: reportSays(fields) || positionSays(fields, units), parts: missingParts(String(fields.text ?? '')) };
 }
 
 /**
@@ -149,29 +198,62 @@ export function acarsRow(entity) {
 }
 
 /**
- * An aircraft's card: what is counted of it, its flight's route and times
- * that its reports told, and its latest message whole, once one came.
+ * What an aircraft's reports told of its flight, its route and times, then
+ * its latest position.
+ * @param {Record<string, unknown>} fields  an entity's
+ * @param {Units} units
+ * @returns {{name: string, value: string}[]}
+ */
+function told(fields, units) {
+  const details = [];
+  if (fields.departure) details.push({ name: 'Route', value: route(fields) });
+  for (const [event, name] of Object.entries(REPORTS)) {
+    const time = fields[`${event}_time`];
+    if (time) details.push({ name, value: String(time) });
+  }
+  if (typeof fields.latitude !== 'number') return details;
+  if (fields.emergency === true) details.push({ name: 'Report', value: 'Emergency' });
+  details.push({ name: 'Position', value: placeText(fields.latitude, fields.longitude) });
+  if (typeof fields.position_s === 'number') details.push({ name: 'Reported at', value: utcText(fields.position_s) });
+  for (const [key, name] of [['altitude_ft', 'Altitude'], ['speed_kt', 'Speed'], ['track_deg', 'Track']]) {
+    if (typeof fields[key] === 'number') details.push({ name, value: cellText(key, fields[key], units) });
+  }
+  const next = nextText(fields);
+  if (next) details.push({ name: 'Next point', value: next });
+  return details;
+}
+
+/**
+ * What the map's foot says of the aircraft selected, its next point on a
+ * line of its own.
  * @param {PluginEntity} entity
+ * @param {Units} [units]
  * @returns {{name: string, value: string, long?: boolean}[]}
  */
-export function acarsDetails(entity) {
+export const acarsFlight = ({ fields }, units = DEFAULT_UNITS) =>
+  [{ name: 'Flight', value: String(fields.flight || '—') }, ...told(fields, units)]
+    .map((detail) => (detail.name === 'Next point' ? { ...detail, long: true } : detail));
+
+/**
+ * An aircraft's card: what is counted of it, what its reports told of its
+ * flight and its position, and its latest message whole, once one came.
+ * @param {PluginEntity} entity
+ * @param {Units} [units]
+ * @returns {{name: string, value: string, long?: boolean}[]}
+ */
+export function acarsDetails(entity, units = DEFAULT_UNITS) {
   const { fields } = entity;
   const again = Number(fields.retransmissions);
   const details = [
     { name: 'Registration', value: String(fields.registration) },
     { name: 'Flight', value: String(fields.flight || '—') },
     { name: 'Messages', value: `${fields.messages}${again ? `, ${again} sent again` : ''}` },
+    ...told(fields, units),
   ];
-  if (fields.departure) details.push({ name: 'Route', value: route(fields) });
-  for (const [event, name] of Object.entries(REPORTS)) {
-    const time = fields[`${event}_time`];
-    if (time) details.push({ name, value: String(time) });
-  }
   if (fields.kind === undefined) return details;
-  const at = new Date(receivedS(entity, entity.lastS) * 1000).toISOString().slice(11, 19);
   const kind = String(fields.kind), label = `Label ${fields.label}`;
   return [...details,
-    { name: 'Latest', value: `${at} UTC` },
+    { name: 'Latest', value: utcText(receivedS(entity, entity.lastS)) },
     { name: 'Sent by', value: fields.sender === 'ground' ? 'The ground' : 'The aircraft' },
     { name: 'Type', value: kind === label ? kind : `${kind} (${fields.label})` },
     { name: 'Received on', value: `${mhzText(Number(fields.frequency_hz))} MHz` },

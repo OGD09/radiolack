@@ -83,7 +83,7 @@ import {
   navtexRow, navtexSeen, navtexStations, stationKey, stationName,
 } from './navtextab.js';
 import {
-  ACARS_ID, acarsChannelsLine, acarsColumns, acarsDetails, acarsLine, acarsRow, latestSent, missingParts,
+  ACARS_ID, acarsChannelsLine, acarsColumns, acarsDetails, acarsFlight, acarsLine, acarsRow, latestSent, missingParts,
 } from './acarstab.js';
 import { SatelliteSettings } from './satelliteform.js';
 import { PassTimeline, SkyPlot, groundTrack, passId, seenCircle, selectedSatellite, skyScene, timelineRows }
@@ -893,7 +893,7 @@ export class PluginsPane {
    */
   #pluginMap(entry) {
     const map = this.#mapView();
-    map.setKind(entry.id === NAVTEX_ID ? 'far' : 'near');
+    map.setKind(entry.id === NAVTEX_ID || entry.id === ACARS_ID ? 'far' : 'near');
     map.setOrbit([], []);
     map.setNames(entry.entityNames.several);
     const { mapSettings } = this.#host;
@@ -2465,7 +2465,7 @@ export class PluginsPane {
     const navtex = entry.id === NAVTEX_ID;
     const placed = navtex ? navtexStations(entities) : entities;
     const acars = entry.id === ACARS_ID;
-    // The ISM sensors' map comes once a sensor gives its position.
+    // The ISM sensors' map comes once a sensor gives its position, ACARS's once an aircraft reports its own.
     const withMap = showsMap(entry, entities);
     this.#mapShown = withMap;
     const hasTable = withMap || entry.views.includes('table') || !entry.views.includes('journal');
@@ -2475,13 +2475,16 @@ export class PluginsPane {
     // journal; beside a map over the whole window, both; without a map, both one under the other.
     /** @type {View[]} */
     const choices = [];
-    if (withMap && oneView) choices.push('map');
-    if (withMap && (oneView || (hasTable && hasJournal && !this.#full))) {
+    // A plugin whose views name its journal first, the pagers' and ACARS's: its journal or its table, a switch between
+    // them, then ACARS's map on one view.
+    const journalFirst = entry.views[0] === 'journal';
+    if (withMap && oneView && !journalFirst) choices.push('map');
+    if (withMap && !journalFirst && (oneView || (hasTable && hasJournal && !this.#full))) {
       if (hasTable) choices.push('table');
       if (hasJournal) choices.push('journal');
     }
-    // A plugin whose views name its journal first, the pagers': its journal or its table, a switch between them.
-    if (!withMap && hasTable && hasJournal && entry.views[0] === 'journal') choices.push('journal', 'table');
+    if (journalFirst && hasTable && !(withMap && !oneView && this.#full)) choices.push('journal', 'table');
+    if (withMap && oneView && journalFirst) choices.push('map');
     const wanted = this.#shows.get(entry.id);
     const shows = wanted !== undefined && choices.includes(wanted) ? wanted : choices[0] ?? null;
     // The list under the map, hidden while the map shows alone: its table, as ever, unless its journal shows.
@@ -2511,10 +2514,12 @@ export class PluginsPane {
       /** @type {Map<string, string>} */
       const oneHeads = new Map();   // each group's name, by its first row's key
       const listed = inOne ? entities.map(inOne.row) : entities;
-      // NAVTEX's rows that its map's selection or the card open picks out: a station's, or the one whose card it is.
+      // NAVTEX's and ACARS's rows that the map's selection or the card open picks out: a station's, or an aircraft's, or
+      // the one whose card it is.
+      const chosen = this.#carded ?? (withMap ? this.#selected : null);
       const picked = navtex ? new Set(entities.filter((entity) => (this.#carded !== null
         ? entity.key === this.#carded : stationKey(entity) === this.#selected)).map((entity) => entity.key))
-        : acars ? new Set(this.#carded === null ? [] : [this.#carded]) : null;
+        : acars ? new Set(chosen === null ? [] : [chosen]) : null;
       for (const section of tableSections(entry.groups, listed)) {
         // NAVTEX's and ACARS's latest first, until a column is chosen.
         const sorted = (navtex || acars) && this.#sort.column === null ? sortEntities(section.entities, 'seen', false)
@@ -3244,7 +3249,8 @@ export class PluginsPane {
     const navtex = entry.id === NAVTEX_ID;
     const selected = details && this.#selected !== null
       ? entities.find((entity) => entity.key === this.#selected) : undefined;
-    /** @type {{title: string, close: string, choices: string[][], details: {name: string, value: string}[]} | null} */
+    /** @type {{title: string, close: string, choices: string[][],
+     *   details: {name: string, value: string, long?: boolean}[]} | null} */
     let shown = null;
     if (this.#choices.length) {
       shown = { title: `Which ${navtex ? 'station' : entry.entityNames.one}?`, close: 'Close the list', details: [],
@@ -3255,8 +3261,9 @@ export class PluginsPane {
     } else if (selected) {
       const name = entityName(selected);
       shown = { title: name, close: 'Close the details', choices: [],
-        details: entityDetails(selected, navtex ? STATION_KEYS
-          : tableColumns(entry.groups, entities).filter((key) => key !== GROUP_FIELD), now, this.#units) };
+        details: entry.id === ACARS_ID ? acarsFlight(selected, this.#units)
+          : entityDetails(selected, navtex ? STATION_KEYS
+            : tableColumns(entry.groups, entities).filter((key) => key !== GROUP_FIELD), now, this.#units) };
     }
     const text = JSON.stringify(shown);
     if (text === this.#keys.foot) return;
@@ -3298,8 +3305,8 @@ export class PluginsPane {
       }
     } else {
       list = el('dl', 'map-details pinned-scroll');
-      for (const { name, value } of shown.details) {
-        const item = el('div');
+      for (const { name, value, long } of shown.details) {
+        const item = el('div', long ? 'long' : '');
         item.append(el('dt', '', name), el('dd', '', value));
         list.append(item);
       }
@@ -3417,13 +3424,13 @@ export class PluginsPane {
    * @returns {{time: string, acars: import('./acarstab.js').AcarsLine}}
    */
   #acarsLine(message) {
-    const acars = acarsLine(message, this.#entityNames);
+    const acars = acarsLine(message, this.#entityNames, this.#units);
     return { time: journalLine({ ...message, timeS: acars.timeS }).time, acars };
   }
 
   /**
    * An ACARS message's item: who sent it and its type, what a report of a
-   * flight's times says, then its text line for line; one without a text dimmed, on one line.
+   * flight's times or its position says, then its text line for line; one without a text dimmed, on one line.
    * @param {string} time
    * @param {import('./acarstab.js').AcarsLine} line
    * @returns {HTMLElement}
@@ -4399,7 +4406,7 @@ export class PluginsPane {
     const list = this.#card.querySelector('dl');
     const details = entry.id === LORA_ID ? loraDetails(entity, entry.groups, now, this.#units)
       : entry.id === NAVTEX_ID ? navtexDetails(entity, now)
-        : entry.id === ACARS_ID ? acarsDetails(entity) : cardDetails(entity, now, this.#units);
+        : entry.id === ACARS_ID ? acarsDetails(entity, this.#units) : cardDetails(entity, now, this.#units);
     const text = JSON.stringify(details);
     if (list instanceof HTMLElement && list.dataset.shown !== text) {
       list.dataset.shown = text;

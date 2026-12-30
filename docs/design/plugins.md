@@ -9497,6 +9497,11 @@ band plans ([`band-plan.md`](band-plan.md)) with `decoder: "acars"`:
   four letters each, then the hour and the minute. They differ on QA to
   QF, and the numbered labels are airlines' own: those stay text, never
   guessed. Nothing read says that a time is UTC: it shows as sent.
+- **The position reports** are ADS-C's, which an aircraft sends to a
+  control centre over ACARS under the labels B6 and H1. Their public
+  documents, ARINC 622 and 745, are sold and were not read: libacars
+  (MIT), read and ported from, gives their layout. Each has its own check,
+  apart from ACARS's.
 - **A retransmission** is the same block, from the same aircraft or to it,
   within the minutes that a sender goes on trying: it is counted.
 - **Several blocks** are joined by the message's number and letter from an
@@ -9635,6 +9640,22 @@ The times, on a second mock-up approved as it was the same day:
   its event's words, before the latest message.
 - **ACARS's icon** in Decode: a message with an aircraft in it.
 
+The positions and the map, on a third mock-up approved as it was the same
+day:
+
+- **The map** shows once an aircraft reported its position: above
+  **Messages | Aircraft** beside the spectrum; last on one view,
+  **Messages | Aircraft | Map**. Without a position, the tab stays as it
+  was.
+- **On the map**, an aircraft where its latest report put it, and the line
+  to its next two waypoints when it told them.
+- **Messages**: the report in words above its text, "45.6200, -34.3500 ·
+  37,000 ft at 11:52:07 UTC · next 46.5000, -40.0000 at 12:21 UTC",
+  "Emergency" first when the aircraft signals one.
+- **The card**: Position, Reported at, Altitude, Speed, Track and Next
+  point, before the latest message; what a report did not tell is left
+  out, and an emergency's Report says so.
+
 ### Where ACARS stands (2026-12-30)
 
 Everything below was tested on synthetic signals of fictitious aircraft:
@@ -9691,6 +9712,23 @@ no real one has been received with it yet.
     `destination`, null for any other message. The saved journal keeps the
     text as received, the type in words before it.
 
+- **Pull request 6, the position reports and the map**
+  (`acars_adsc.py`, ported from libacars, MIT; `Message.position`). 300
+  random fictitious reports read the same as by libacars itself.
+  - **A report that does not read whole**, whose check fails, whose
+    registration is not its message's or whose accuracy says that the
+    position is lost, stays text. So do the ground's requests.
+  - **Its time** is told in seconds past the hour: its hour is that of its
+    reception, or the one before. Unlike a flight's times, it is UTC.
+  - **An aircraft's latest report** replaces all that the one before told.
+    It stays while the aircraft does, an hour after its latest message:
+    Reported at says how old a position is.
+  - **The map** is NAVTEX's kind, opening on the aircraft and the antenna
+    together rather than on the antenna alone: such reports come from far.
+    A plugin whose views begin with its journal may now have a map.
+  - **The JSON output** gives the report as `position`, null for any other
+    message.
+
 ### ACARS's pull requests
 
 1. This design, with its decisions in [`scoping.md`](scoping.md) (#430).
@@ -9702,11 +9740,13 @@ no real one has been received with it yet.
    rtl_tcp's device and `tools/watch_plugin.py`.
 4. Its tab, on the approved mock-up ([ACARS's tab](#acarss-tab)).
 5. The out, off, on and in times, on a second mock-up approved first.
-6. The controllers' messages and the position reports, ported from
-   libacars, with the map.
-7. VDL Mode 2's spike, its rules settled with the owner first; dumpvdl2,
+6. The position reports, ported from libacars, with the map, on a third
+   mock-up approved first.
+7. The controllers' messages, ported from libacars, apart as their coding
+   is much larger.
+8. VDL Mode 2's spike, its rules settled with the owner first; dumpvdl2,
    GPL-3.0-or-later, may be ported from.
-8. VDL Mode 2 in the plugin, its channels and its reservation.
+9. VDL Mode 2 in the plugin, its channels and its reservation.
 
 `acarsdec` is under GPL-2.0-only as a whole: nothing of it is ported, and
 the classic decoder is written for Radiolack.
