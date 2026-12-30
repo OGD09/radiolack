@@ -3494,10 +3494,18 @@ its type in words and its text as it came. A type that no public document
 names shows as it is, "Label 5Z". Only messages whose check passes show.
 One sent in several blocks is joined. When a block never came, the rest
 shows after a wait, 11 minutes for an aircraft's and a minute and a half
-for the ground's, marked incomplete, with `[part missing]` in its place. A
-message sent again is counted on its aircraft, not shown twice. An
-aircraft leaves the list after an hour without a message. You hear mostly
-the aircraft: a ground station only when one is near.
+for the ground's, in its place among the others by the time that it was
+sent, with `[part missing]` where the block is missing. A message sent
+again is counted on its aircraft, not shown twice. You hear mostly the
+aircraft: a ground station only when one is near.
+
+Its tab says under its name which channels it decodes, then shows
+**Messages**, the latest first, "To" before the aircraft for the ground's,
+one without a text dimmed on one line, or **Aircraft**, a row each with its
+flight, its messages counted and its latest one. A press on a row opens
+the aircraft's card, with that message whole and a **Name** to give it,
+which the messages then show. An aircraft leaves the list after an hour
+without a message.
 
 **Only these aircraft**, in its settings, keeps the messages of the
 registrations listed, with commas between them, and drops the others as

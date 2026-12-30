@@ -39,6 +39,7 @@ message, named by the user. Its saved journal has a line per message
 from __future__ import annotations
 
 import json
+import math
 import re
 from collections import OrderedDict
 from collections.abc import Mapping, Sequence
@@ -332,8 +333,9 @@ class AcarsDecoder:
         self._listening: dict[int, _Listening] = {}                     # by frequency
         self._blocks: OrderedDict[tuple[str, ...], float] = OrderedDict()       # each one's latest time
         self._joining: OrderedDict[tuple[str, ...], _Joining] = OrderedDict()
-        # Each aircraft's messages and retransmissions counted, and when it was last heard, that one at the end.
-        self._heard: OrderedDict[str, tuple[int, int, float]] = OrderedDict()
+        # Each aircraft's messages and retransmissions counted, when it was last heard, that one at the end, and when
+        # the message that its entity shows began.
+        self._heard: OrderedDict[str, tuple[int, int, float, float]] = OrderedDict()
         self._recorded = False
 
     def carry(self, previous: AcarsDecoder) -> None:
@@ -457,11 +459,16 @@ class AcarsDecoder:
 
     def _count(self, registration: str, output: Output, time_s: float, fields: Mapping[str, Any] | None = None,
                repeated: bool = False) -> None:
-        """An aircraft's entity, its messages and retransmissions
-        counted."""
-        messages, repeats, _ = self._heard.pop(registration, (0, 0, 0.0))
+        """An aircraft's entity, its messages and retransmissions counted,
+        and its latest message: one that began before the one there, told
+        late for its blocks, gives its flight alone."""
+        messages, repeats, _, latest_s = self._heard.pop(registration, (0, 0, 0.0, -math.inf))
         messages, repeats = messages + (not repeated), repeats + repeated
-        self._heard[registration] = messages, repeats, time_s
+        if fields is not None and fields["received_s"] < latest_s:
+            fields = {"flight": fields["flight"]} if "flight" in fields else None
+        elif fields is not None:
+            latest_s = fields["received_s"]
+        self._heard[registration] = messages, repeats, time_s, latest_s
         output.entities.setdefault(registration, {}).update({
             "registration": registration, NAME_KEY_FIELD: registration, **(fields or {}),
             "messages": messages, "retransmissions": repeats})

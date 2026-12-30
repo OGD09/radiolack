@@ -1918,6 +1918,13 @@ the history under the tag `v0.1.0`.
   rows; a message's card, its text with the characters lost apart
   (`navtexDetails`, `lostParts`); and each journal line's frequency,
   identity and station (`navtexHead`)),
+  `acarstab.js` (plugins.md, ACARS's tab: the line under the head, the
+  channels decoded and those outside the span (`acarsChannelsLine`,
+  `plugins.js`' `decodedLine`, NAVTEX's too); its messages in the order
+  that they were sent (`latestSent`), each with its aircraft, its type and
+  its text in parts, what never came apart (`acarsLine`); its table, a row
+  per aircraft, the latest first (`acarsRow`); and an aircraft's card
+  (`acarsDetails`)),
   `faxtab.js` (plugins.md, The fax's tab: the line under the head, the
   station and what is heard (`stationLine`); a chart's info line
   (`chartInfo`); a chart drawn as corrected by hand, pixel for pixel as
@@ -1996,7 +2003,7 @@ the history under the tag `v0.1.0`.
   `tests/test_meteortab.py` `meteortab.js`, in UTC, its views' names against the
   engine's, `tests/test_ft8tab.py` `ft8tab.js`, in UTC, its constants against
   the plugin's, `tests/test_loratab.py` `loratab.js`, its constants against
-  the engine's, `tests/test_navtextab.py` `navtextab.js` likewise,
+  the engine's, `tests/test_navtextab.py` `navtextab.js` and `tests/test_acarstab.py` `acarstab.js` likewise,
   `tests/test_faxtab.py` `faxtab.js`, its corrected chart against the engine's, skipped where Node is missing. `tests/test_style.py` computes the contrast of
   style.css's colour tokens on the grounds that they sit on, checks that
   the rules of style.css and pair.css take their colours from the tokens

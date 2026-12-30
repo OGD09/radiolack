@@ -1040,6 +1040,18 @@ ol.journal .format { flex: none; color: var(--muted); }
 ol.journal .who { flex: none; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 html.one-view ol.journal .who { max-width: 110px; }
 html.one-view ol.journal .format { display: none; }
+/* An ACARS message (acarstab.js): its aircraft and type, then its text as sent, line for line, what never came in amber;
+   one without a text dimmed, on one line. */
+ol.journal li.acars { padding: 8px 12px; }
+ol.journal .acars > div { flex: 1; min-width: 0; }
+ol.journal .acars p { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; margin: 0; }
+ol.journal .acars .to { margin-right: -5px; color: var(--muted); }
+ol.journal li.acars .who { flex: 0 1 auto; max-width: 100%; }
+ol.journal .acars .kind { color: var(--muted); }
+ol.journal .acars pre { margin: 4px 0 0; font: 12.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+ol.journal .acars mark { background: none; color: var(--warn); }
+ol.journal li.acars.bare { padding: 4px 12px; }
+ol.journal .acars.bare .who { color: var(--muted); font-weight: 400; }
 /* DRM's tab: a station's Journaline pages (journaline.js); a link whose page has not come yet in brackets. */
 article.journaline { padding: 10px 14px; font-size: 13px; line-height: 1.5; }
 article.journaline h3 { margin: 0 0 8px; font-size: 14px; font-weight: 600; color: var(--text); }
@@ -1266,7 +1278,7 @@ table.results.sat-table tr.sat-over td.num, .sat-over .in { white-space: nowrap;
 #plugin-card[data-kind="suggest"] h3 { color: var(--accent); }
 #plugin-card[data-kind="why"] h3, #plugin-card[data-kind="entity"] h3 { color: var(--text); }
 #plugin-card[data-kind="entity"] .map-details { margin: 4px 0 12px; }
-/* A NAVTEX message's card: its text as sent, line for line, the characters lost in amber. */
+/* A NAVTEX message's card, and an ACARS aircraft's: a text as sent, line for line, what was lost in amber. */
 #plugin-card.message { width: 460px; }
 #plugin-card.message .map-details div.long dd {
   max-height: 22em; padding: 8px 10px; border-radius: 5px; background: var(--well); font: 12px/1.5 var(--mono);

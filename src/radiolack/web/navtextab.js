@@ -9,7 +9,7 @@
  * what comes before each line of its journal. pane.js draws them.
  */
 
-import { GROUP_FIELD, NAME_KEY_FIELD, cellText, channelsWithin, firstDecoded, seenText } from './plugins.js';
+import { GROUP_FIELD, NAME_KEY_FIELD, cellText, decodedLine, listText, seenText } from './plugins.js';
 
 /** @typedef {import('./stream.js').PluginChannel} PluginChannel */
 /** @typedef {import('./stream.js').PluginEntity} PluginEntity */
@@ -50,29 +50,15 @@ export const khzText = (hz) => String(Math.round(hz) / 1000);
  * @param {PluginChannel[]} channels
  * @returns {string}
  */
-function listed(channels) {
-  const texts = channels.map((channel) => khzText(channel.frequencyHz));
-  const last = texts.pop();
-  return `${texts.length ? `${texts.join(', ')} and ` : ''}${last} kHz`;
-}
+const listed = (channels) => `${listText(channels.map((channel) => khzText(channel.frequencyHz)))} kHz`;
 
 /**
- * The line under the head while the plugin runs or waits: the frequencies
- * decoded, then those that the span leaves out, or, in amber, that it holds
- * none; null while it is stopped, reads a recording or has no frequency at
- * all, which its state says.
+ * The line under the head, its frequencies (plugins.js, `decodedLine`).
  * @param {PluginState | undefined} state
  * @param {{centreHz: number, rateHz: number} | null} capture  the receiver shown's span
  * @returns {{text: string, warn: boolean} | null}
  */
-export function frequenciesLine(state, capture) {
-  if (!state || (state.state !== 'running' && state.state !== 'waiting') || state.recording || !capture) return null;
-  if (!state.channels?.length) return null;
-  const decoded = firstDecoded(channelsWithin(state.channels, capture));
-  if (!decoded.length) return { text: NONE_WITHIN, warn: true };
-  const left = state.channels.filter((channel) => !decoded.includes(channel));
-  return { text: `${listed(decoded)} decoded${left.length ? ` · ${listed(left)} outside the span` : ''}`, warn: false };
-}
+export const frequenciesLine = (state, capture) => decodedLine(state, capture, listed, NONE_WITHIN);
 
 /**
  * How a copy of a message came: "Whole", "4 lost", "23 lost, cut short".

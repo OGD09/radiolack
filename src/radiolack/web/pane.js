@@ -82,6 +82,9 @@ import {
   NAVTEX_ID, STATION_KEYS, frequenciesLine, lostParts, nameLabel, navtexCell, navtexColumns, navtexDetails, navtexHead,
   navtexRow, navtexSeen, navtexStations, stationKey, stationName,
 } from './navtextab.js';
+import {
+  ACARS_ID, acarsChannelsLine, acarsColumns, acarsDetails, acarsLine, acarsRow, latestSent, missingParts,
+} from './acarstab.js';
 import { SatelliteSettings } from './satelliteform.js';
 import { PassTimeline, SkyPlot, groundTrack, passId, seenCircle, selectedSatellite, skyScene, timelineRows }
   from './satelliteviews.js';
@@ -1973,9 +1976,10 @@ export class PluginsPane {
           this.#results.get(entry.id)?.entities ?? [], Date.now() / 1000)
           : entry.id === FT8_ID ? headWhere(state, this.#host.capture()) ?? inputText(entry, state)
           : entry.id === FAX_ID && state.input === 'channel' && state.frequencyHz ? `${khz(state.frequencyHz)} kHz`
-            // LoRa's and NAVTEX's line under the head names their channels.
+            // LoRa's, NAVTEX's and ACARS's line under the head names their channels.
             : takenInput(entry, state) === 'receiver' 
               || (entry.id === NAVTEX_ID ? frequenciesLine(state, this.#host.capture())
+                : entry.id === ACARS_ID ? acarsChannelsLine(state, this.#host.capture())
                 : channelsLine(state, this.#host.capture(), holds)) ? null : inputText(entry, state),
       capture ? `${(capture.centreHz / 1e6).toFixed(3)} MHz · ${(capture.rateHz / 1e6).toFixed(1)} MS/s` : null,
       state.lostS > 0 ? `${state.lostS.toFixed(1)} s of input lost` : null,
@@ -2068,7 +2072,7 @@ export class PluginsPane {
    * FT8 and WSPR's line under the head (ft8tab.js): each mode's slot, the
    * clock's offset, or what to do while none of its frequencies lies
    * within the span; or LoRa's channels (loratab.js) or NAVTEX's
-   * frequencies (navtextab.js), in the place of the band hopping, or the
+   * frequencies (navtextab.js) or ACARS's (acarstab.js), in the place of the band hopping, or the
    * pagers' FLEX messages dropped (`droppedLine`), or the weather fax's
    * station (faxtab.js);
    * hidden for the other tabs. Made again only when what it holds
@@ -2083,6 +2087,8 @@ export class PluginsPane {
         hop: channelsLine(state, this.#host.capture(), this.#state?.holder === entry.id) }
         : entry?.id === NAVTEX_ID
           ? { slots: [], clock: null, advice: null, hop: frequenciesLine(state, this.#host.capture()) }
+        : entry?.id === ACARS_ID
+          ? { slots: [], clock: null, advice: null, hop: acarsChannelsLine(state, this.#host.capture()) }
         : entry?.id === FAX_ID && state?.state === 'running'
           ? { slots: [], clock: null, advice: null, hop: stationLine(this.#live.get(entry.id)?.fields ?? {}) }
         : entry?.id === PAGERS_ID
@@ -2458,6 +2464,7 @@ export class PluginsPane {
     // What the map draws and selects: the entities, or, for NAVTEX, the stations of its messages.
     const navtex = entry.id === NAVTEX_ID;
     const placed = navtex ? navtexStations(entities) : entities;
+    const acars = entry.id === ACARS_ID;
     // The ISM sensors' map comes once a sensor gives its position.
     const withMap = showsMap(entry, entities);
     this.#mapShown = withMap;
@@ -2493,11 +2500,12 @@ export class PluginsPane {
     const seen = new Map();   // each row's "Seen", which moves on in place every second
     if (showsTable) {
       // A table per group that the plugin declares, each with its own columns, or one table; LoRa's and NAVTEX's, one
-      // table whose groups share their columns, a heading's row before each.
+      // table whose groups share their columns, a heading's row before each; ACARS's, one without groups.
       const inOne = entry.id === LORA_ID
         ? { keys: loraColumns(this.#full, oneView), cell: loraCell,
           row: (/** @type {import('./stream.js').PluginEntity} */ entity) => loraRow(entity, this.#units) }
-        : navtex ? { keys: navtexColumns(oneView), cell: navtexCell, row: navtexRow } : null;
+        : navtex ? { keys: navtexColumns(oneView), cell: navtexCell, row: navtexRow }
+          : acars ? { keys: acarsColumns(oneView), cell: cellText, row: acarsRow } : null;
       /** @type {string[][]} */
       const oneRows = [];
       /** @type {Map<string, string>} */
@@ -2505,16 +2513,17 @@ export class PluginsPane {
       const listed = inOne ? entities.map(inOne.row) : entities;
       // NAVTEX's rows that its map's selection or the card open picks out: a station's, or the one whose card it is.
       const picked = navtex ? new Set(entities.filter((entity) => (this.#carded !== null
-        ? entity.key === this.#carded : stationKey(entity) === this.#selected)).map((entity) => entity.key)) : null;
+        ? entity.key === this.#carded : stationKey(entity) === this.#selected)).map((entity) => entity.key))
+        : acars ? new Set(this.#carded === null ? [] : [this.#carded]) : null;
       for (const section of tableSections(entry.groups, listed)) {
-        // NAVTEX's latest first, until a column is chosen.
-        const sorted = navtex && this.#sort.column === null ? sortEntities(section.entities, 'seen', false)
+        // NAVTEX's and ACARS's latest first, until a column is chosen.
+        const sorted = (navtex || acars) && this.#sort.column === null ? sortEntities(section.entities, 'seen', false)
           : sortEntities(section.entities, this.#sort.column, this.#sort.ascending);
         const rows = sorted.map((entity) => [entity.key,
           ...section.keys.map((k) => cellText(k, entity.fields[k], this.#units))]);
         for (const entity of sorted) seen.set(entity.key, (navtex ? navtexSeen : seenText)(entity.lastS, now));
         if (inOne) {
-          if (sorted.length) oneHeads.set(sorted[0].key, section.name);
+          if (sorted.length && section.name) oneHeads.set(sorted[0].key, section.name);
           oneRows.push(...sorted.map((entity) => [entity.key,
             ...inOne.keys.map((k) => inOne.cell(k, entity.fields[k]))]));
           continue;
@@ -2530,9 +2539,11 @@ export class PluginsPane {
       keyParts.push(this.#sort);
     }
     if (showsJournal) {
-      const lines = (kept ? kept.messages : []).slice(-JOURNAL_LINES).reverse()
+      const latest = (kept ? kept.messages : []).slice(-JOURNAL_LINES).reverse();
+      const lines = (acars ? latestSent(latest) : latest)
         .map((message) => ({ ...journalLine(message, this.#units),
-          ...(entry.id === LORA_ID ? lineHead(message) : navtex ? navtexHead(message, this.#entityNames) : {}) }));
+          ...(entry.id === LORA_ID ? lineHead(message) : navtex ? navtexHead(message, this.#entityNames)
+            : acars ? this.#acarsLine(message) : {}) }));
       keyParts.push(lines);
       parts.push(() => this.#journal(lines, entry.id));
     }
@@ -3401,9 +3412,44 @@ export class PluginsPane {
   }
 
   /**
-   * @param {(import('./plugins.js').JournalLine & {format?: string, who?: string})[]} lines  the latest first,
-   *   LoRa's with their format, NAVTEX's with their frequency,
-   *   and sender
+   * An ACARS message for the journal, its time when it was sent.
+   * @param {import('./stream.js').PluginMessage} message
+   * @returns {{time: string, acars: import('./acarstab.js').AcarsLine}}
+   */
+  #acarsLine(message) {
+    const acars = acarsLine(message, this.#entityNames);
+    return { time: journalLine({ ...message, timeS: acars.timeS }).time, acars };
+  }
+
+  /**
+   * An ACARS message's item: who sent it and its type, then its text line
+   * for line; one without a text dimmed, on one line.
+   * @param {string} time
+   * @param {import('./acarstab.js').AcarsLine} line
+   * @returns {HTMLElement}
+   */
+  #acarsItem(time, line) {
+    const item = el('li', line.parts.length ? 'acars' : 'acars bare');
+    const body = el('div');
+    const head = el('p');
+    if (line.to) head.append(el('span', 'to', 'To'), ' ');
+    head.append(el('b', 'who', line.who));
+    if (line.flight) head.append(' ', el('span', 'flight', line.flight));
+    if (line.kind) head.append(' ', el('span', 'kind', line.kind));
+    body.append(head);
+    if (line.parts.length) {
+      const text = el('pre');
+      text.append(...line.parts.map((part) => (part.missing ? el('mark', '', part.text) : part.text)));
+      body.append(text);
+    }
+    item.append(el('time', '', time), body);
+    return item;
+  }
+
+  /**
+   * @param {(import('./plugins.js').JournalLine & {format?: string, who?: string,
+   *   acars?: import('./acarstab.js').AcarsLine})[]} lines  the latest first, LoRa's with their format, NAVTEX's with
+   *   their frequency, and sender, ACARS's in parts
    * @param {string} id  the plugin's
    * @returns {HTMLElement}
    */
@@ -3411,6 +3457,10 @@ export class PluginsPane {
     const list = el('ol', 'journal');
     list.setAttribute('aria-label', 'Messages, the latest first');
     for (const line of lines) {
+      if (line.acars) {
+        list.append(this.#acarsItem(line.time, line.acars));
+        continue;
+      }
       const item = el('li');
       const says = el('span', '', line.text);
       // The frame as its standard format writes it, under what it says.
@@ -4151,7 +4201,7 @@ export class PluginsPane {
   #openCard(chip, id, kind, body, x) {
     this.#card.dataset.plugin = id;
     this.#card.dataset.kind = kind;
-    this.#card.classList.toggle('message', kind === 'entity' && id === NAVTEX_ID);
+    this.#card.classList.toggle('message', kind === 'entity' && (id === NAVTEX_ID || id === ACARS_ID));
     const heading = body.querySelector('h3');
     if (heading) heading.id = 'plugin-card-heading';
     this.#card.replaceChildren(body);
@@ -4347,7 +4397,8 @@ export class PluginsPane {
     if (!entity) { this.#closeCard(); return; }
     const list = this.#card.querySelector('dl');
     const details = entry.id === LORA_ID ? loraDetails(entity, entry.groups, now, this.#units)
-      : entry.id === NAVTEX_ID ? navtexDetails(entity, now) : cardDetails(entity, now, this.#units);
+      : entry.id === NAVTEX_ID ? navtexDetails(entity, now)
+        : entry.id === ACARS_ID ? acarsDetails(entity) : cardDetails(entity, now, this.#units);
     const text = JSON.stringify(details);
     if (list instanceof HTMLElement && list.dataset.shown !== text) {
       list.dataset.shown = text;
@@ -4357,6 +4408,9 @@ export class PluginsPane {
         // NAVTEX's characters lost stand out of its text.
         if (entry.id === NAVTEX_ID && 'long' in detail && detail.long) {
           value.append(...lostParts(detail.value).map((part) => (part.lost ? el('mark', '', part.text) : part.text)));
+        } else if (entry.id === ACARS_ID && 'long' in detail && detail.long) {
+          value.append(...missingParts(detail.value)
+            .map((part) => (part.missing ? el('mark', '', part.text) : part.text)));
         } else value.textContent = detail.value;
         item.append(el('dt', '', detail.name), value);
         return item;
