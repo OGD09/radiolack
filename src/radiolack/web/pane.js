@@ -3430,7 +3430,9 @@ export class PluginsPane {
 
   /**
    * An ACARS message's item: who sent it and its type, what a report of a
-   * flight's times or its position says, then its text line for line; one without a text dimmed, on one line.
+   * flight's times or its position says, what a controller or a pilot says,
+   * a phrase a line, and what it answers, then its text line for line; one
+   * without a text dimmed, on one line.
    * @param {string} time
    * @param {import('./acarstab.js').AcarsLine} line
    * @returns {HTMLElement}
@@ -3445,6 +3447,12 @@ export class PluginsPane {
     if (line.kind) head.append(' ', el('span', 'kind', line.kind));
     body.append(head);
     if (line.says) body.append(el('p', 'says', line.says));
+    for (const { text, urgent } of line.phrases) {
+      const says = el('p', 'says');
+      says.append(urgent ? el('mark', '', text) : text);
+      body.append(says);
+    }
+    if (line.answers) body.append(el('p', 'answers', `Answers: ${line.answers}`));
     if (line.parts.length) {
       const text = el('pre');
       text.append(...line.parts.map((part) => (part.missing ? el('mark', '', part.text) : part.text)));
@@ -4411,12 +4419,13 @@ export class PluginsPane {
     if (list instanceof HTMLElement && list.dataset.shown !== text) {
       list.dataset.shown = text;
       list.replaceChildren(...details.map((detail) => {
-        const item = el('div', 'long' in detail && detail.long ? 'long' : '');
+        const long = 'long' in detail && detail.long, wide = 'wide' in detail && detail.wide;
+        const item = el('div', long ? 'long' : wide ? 'wide' : '');
         const value = el('dd');
         // NAVTEX's characters lost stand out of its text.
-        if (entry.id === NAVTEX_ID && 'long' in detail && detail.long) {
+        if (entry.id === NAVTEX_ID && long) {
           value.append(...lostParts(detail.value).map((part) => (part.lost ? el('mark', '', part.text) : part.text)));
-        } else if (entry.id === ACARS_ID && 'long' in detail && detail.long) {
+        } else if (entry.id === ACARS_ID && long) {
           value.append(...missingParts(detail.value)
             .map((part) => (part.missing ? el('mark', '', part.text) : part.text)));
         } else value.textContent = detail.value;

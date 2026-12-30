@@ -1166,7 +1166,8 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
             message["centre_hz"], message["sample_rate_hz"]) == (131_875_000, 1_024_000)))
         radio.configure_plugin({"results": ["acars"]}, subscription)
         sent = {"", "TEST WEATHER REQUEST", "#DFBTEST REPORT PART ONE\nTEST REPORT PART TWO",
-                "TEST WIND 270/45\nGATE 12", "TEST STATION", "ZZAAZZBB12140268", acars_modulator.POSITION}
+                "TEST WIND 270/45\nGATE 12", "TEST STATION", "ZZAAZZBB12140268", acars_modulator.POSITION,
+                *acars_modulator.SAID}
         texts: set[str] = set()
         seen: dict[str, dict] = {}
 
@@ -1177,7 +1178,7 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
             return texts >= sent and seen.get("QQ-TST", {}).get("retransmissions", 0) > 0
         await message_where(subscription, heard, timeout=60)
         self.assertEqual(texts, sent)
-        self.assertEqual(set(seen), {"QQ-TST", "QQ-ABC"})
+        self.assertEqual(set(seen), {"QQ-TST", "QQ-ABC", "QQ-XYZ"})
         self.assertEqual(seen["QQ-ABC"]["altitude_ft"], 37_000)
         radio.configure_plugin({"id": "acars", "run": False}, subscription)
         await message_where(subscription, state("source", lambda message: message["centre_hz"] == 145_000_000))

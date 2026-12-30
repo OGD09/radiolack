@@ -499,9 +499,9 @@ class AcarsDecoder:
         self._legs: dict[str, _Leg] = {}        # the flight that each aircraft's reports tell, among those heard
         # When each aircraft's latest position report came, and its fields.
         self._placed: dict[str, tuple[float, dict[str, Any]]] = {}
-        # What controllers and pilots said, by aircraft, then by sender and number, and each aircraft's latest message's
-        # fields of it.
-        self._said: dict[str, dict[tuple[str, int | None], str]] = {}
+        # What controllers and pilots said, by aircraft, then by control centre, sender and number, and each aircraft's
+        # latest message's fields of it.
+        self._said: dict[str, dict[tuple[str, str, int | None], str]] = {}
         self._saying: dict[str, dict[str, Any]] = {}
         self._recorded = False
 
@@ -649,17 +649,21 @@ class AcarsDecoder:
 
     def _exchanged(self, message: Message, exchange: acars_cpdlc.Message) -> dict[str, Any]:
         """What a controller or a pilot says, a message's fields ``SAYING``:
-        its phrases, whether the pilots call for help, and the words of the
-        message that it answers, where that one came."""
+        its phrases, those by which the pilots call for help, and the words of
+        the message that it answers, where that one came. Each control centre
+        numbers its own, from the connection on."""
         said = self._said.setdefault(message.registration, {})
+        if exchange.kind != acars_cpdlc.MESSAGE:    # a connection that begins or ends
+            for key in [key for key in said if key[0] == exchange.centre]:
+                del said[key]
         fields: dict[str, Any] = {"phrases": [shown(words) for _, words in exchange.phrases] or [exchange.says]}
         if exchange.urgent:
-            fields["urgent"] = True
-        answered = said.get((GROUND if message.sender == AIRCRAFT else AIRCRAFT, exchange.answers))
+            fields["urgent"] = exchange.urgent
+        answered = said.get((exchange.centre, GROUND if message.sender == AIRCRAFT else AIRCRAFT, exchange.answers))
         if answered is not None:
             fields["answers"] = answered
         if exchange.number is not None:         # a number comes round again: its latest message is the one answered
-            said[message.sender, exchange.number] = " / ".join(fields["phrases"])
+            said[exchange.centre, message.sender, exchange.number] = " / ".join(fields["phrases"])
         return fields
 
     def _follow(self, message: Message, report: Report, output: Output) -> None:

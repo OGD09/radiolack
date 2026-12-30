@@ -203,6 +203,7 @@ radio program, only on receiver drivers.
 | 2026-12-30 | ACARS's tab, approved on a mock-up as it was drawn ([`plugins.md`](plugins.md), ACARS's tab): Messages, then Aircraft; each message's text as sent under its aircraft and its type; a message without a text on one dimmed line; a message that lacks a block shown, `[part missing]` where the block never came. |
 | 2026-12-30 | ACARS's out, off, on and in times, approved on a second mock-up as it was drawn ([`plugins.md`](plugins.md), ACARS's tab): said in words above a message's text, and in the aircraft's card with its route. Read under four labels alone, QP, QQ, QR and QS, which two open decoders lay out alike, as no public document gives their layout; the others stay text, and a time shows as sent, without UTC. ACARS's own icon in Decode, a message with an aircraft in it. |
 | 2026-12-30 | ACARS's position reports and map, approved on a third mock-up as it was drawn ([`plugins.md`](plugins.md), ACARS's tab): the reports that aircraft send to control centres (ADS-C), ported from libacars (MIT), said in words above a message's text and in the aircraft's card, "Emergency" first when one signals it. The map shows once a position came, above Messages \| Aircraft, and last on a phone, Messages \| Aircraft \| Map, the messages staying first. The controllers' messages follow in a pull request of their own. Set aside: the map first on a phone. |
+| 2026-12-30 | ACARS's controllers' and pilots' messages (CPDLC), approved on a fourth mock-up as it was drawn ([`plugins.md`](plugins.md), ACARS's tab): in words above a message's text, a phrase a line, with the message that each answers when it came, a pilot's call for help in amber, and in the aircraft's row and card. The phrases are those that ICAO publishes; their coding is ported from libacars (MIT). A message that does not read whole shows as received, never in part. |
 
 ## Scope
 
@@ -792,8 +793,8 @@ receivers hear into data.
    the same day ([`plugins.md`](plugins.md), ACARS's spike's result), its
    engine built too, no aircraft received yet ([`plugins.md`](plugins.md),
    Where ACARS stands), as its tab, on a mock-up approved on 2026-12-30,
-   its flights' times and its position reports with their map;
-   what its messages say, then VDL Mode 2, come next. The map's online tiles, brought forward, are done (0.33.0, and the satellite background in 0.37.1).
+   its flights' times, its position reports with their map and what
+   controllers and pilots say; VDL Mode 2 comes next. The map's online tiles, brought forward, are done (0.33.0, and the satellite background in 0.37.1).
 
 Done when, for ADS-B's step: started with `--decode adsb` next to the
 receivers, Radiolack shows the aircraft within reach in a table and on

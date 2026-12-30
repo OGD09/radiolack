@@ -65,11 +65,14 @@ URGENT = ("dM55", "dM56")       # PAN PAN PAN and MAYDAY MAYDAY MAYDAY
 
 @dataclass(frozen=True)
 class Message:
-    """A message: the registration that it names, what its envelope says
-    that it is (``MESSAGE`` and the others), its number, the number of the one that it answers and its time, "12:02:30"
-    in UTC, None for what it does not give, and its phrases, each its number,
-    "uM20" from the ground or "dM0" from the aircraft, and its words."""
+    """A message: the address of the control centre that it is to or from,
+    the registration that it names, what its envelope says that it is
+    (``MESSAGE`` and the others), its number, the number of the one that it
+    answers and its time, "12:02:30" in UTC, None for what it does not give,
+    and its phrases, each its number, "uM20" from the ground or "dM0" from
+    the aircraft, and its words."""
 
+    centre: str
     registration: str
     kind: str
     number: int | None = None
@@ -83,9 +86,10 @@ class Message:
         return " / ".join(words for _, words in self.phrases) or WITHOUT_PHRASES[self.kind]
 
     @property
-    def urgent(self) -> bool:
-        """Whether the pilots call PAN PAN PAN or MAYDAY."""
-        return any(number in URGENT for number, _ in self.phrases)
+    def urgent(self) -> list[str]:
+        """The phrases by which the pilots call for help, PAN PAN PAN or
+        MAYDAY MAYDAY MAYDAY."""
+        return [words for number, words in self.phrases if number in URGENT]
 
 
 class _Unread(ValueError):
@@ -621,13 +625,13 @@ def _phrase(bits: _Bits, uplink: bool) -> tuple[str, str]:
 
 def read(text: str, uplink: bool) -> Message | None:
     """The message that an ACARS message carries, from the ground
-    (``uplink``) or from an aircraft, or None: its ``text`` from the ground's address on, without what names a
-    system before it."""
+    (``uplink``) or from an aircraft, or None: its ``text`` from the ground's
+    address on, without what names a system before it."""
     found = acars_adsc.enveloped(text)
     if found is None or found.kind not in (MESSAGE, *WITHOUT_PHRASES):
         return None
     if not found.data:
-        return Message(found.registration, found.kind) if found.kind in WITHOUT_PHRASES else None
+        return Message(found.centre, found.registration, found.kind) if found.kind in WITHOUT_PHRASES else None
     bits = _Bits(found.data)
     try:
         more, = bits.given(1)
@@ -642,4 +646,4 @@ def read(text: str, uplink: bool) -> Message | None:
         return None
     if bits.left >= 8:
         return None
-    return Message(found.registration, found.kind, number, answers, time, tuple(phrases))
+    return Message(found.centre, found.registration, found.kind, number, answers, time, tuple(phrases))

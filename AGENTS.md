@@ -1584,7 +1584,9 @@ the history under the tag `v0.1.0`.
   (`REPORTS`, `Message.report`), an aircraft's row keeping its flight's
   (`_Leg`); the position reports by `acars_adsc` (`Message.position`),
   whose latest one places its aircraft on the map with the line to its next
-  waypoints (`position_fields`, `_place`);
+  waypoints (`position_fields`, `_place`); what controllers and pilots say
+  by `acars_cpdlc` (`Message.exchange`), with the message that one answers
+  (`AcarsDecoder._exchanged`, `SAYING`);
   the same block within `REPEATED_S` a retransmission, counted; the types
   in words that a public source names alone (`KINDS`, `SYSTEMS`); Only
   these aircraft (`registrations`, `still_shown`); an entity per
@@ -1596,7 +1598,13 @@ the history under the tag `v0.1.0`.
   from libacars, MIT, at the commit that its docstring names, with the
   notice that it and `packaging/copyright` keep (`read`, `Report`,
   `Point`), one that does not read whole, its check included, left to its
-  text;
+  text, and the envelope that CPDLC shares (`enveloped`);
+  `acars_cpdlc`, the messages that controllers and pilots exchange, CPDLC's
+  in FANS 1/A's form (`read`, `Message`): ICAO's published phrases, by
+  number (`UPLINKS`, `DOWNLINKS`), and their values' types, ported from
+  libacars likewise, a reader each by the name that the phrase gives it
+  (`READERS`), one that does not read whole, to its last bit, never shown in
+  part;
   `faxplugin`, the weather fax's plugin (plugins.md, Where the fax
   stands), of the open family: a station's channel, chosen among
   `web/fax-stations.json`'s (`stations`, `Station`, its signal's middle,
@@ -1933,7 +1941,8 @@ the history under the tag `v0.1.0`.
   channels decoded and those outside the span (`acarsChannelsLine`,
   `plugins.js`' `decodedLine`, NAVTEX's too); its messages in the order
   that they were sent (`latestSent`), each with its aircraft, its type and
-  what a report of a flight's times or of its position says, its text in
+  what a report of a flight's times or of its position says, or a
+  controller or a pilot, a phrase each, its text in
   parts, what never came apart (`acarsLine`); its table, a row per
   aircraft, the latest first (`acarsRow`); an aircraft's card, its
   flight's route and times and its position among it (`acarsDetails`); and
@@ -2433,7 +2442,9 @@ the history under the tag `v0.1.0`.
   (`Transmission`, `Scene`), and the measure's scenes (`alone`, `busy`,
   `quiet`); `tests/test_acars_link.py` tests the blocks against it. It
   writes ADS-C's reports too, positions far out at sea
-  (`position_report`), which `tests/test_acars_adsc.py` reads. It
+  (`position_report`), which `tests/test_acars_adsc.py` reads, and CPDLC's
+  messages, their bits laid out (`cpdlc`), which
+  `tests/test_acars_cpdlc.py` reads. It
   also sends a few fictitious aircraft's messages on three channels round
   and round (`Traffic`), which the fake rtl_tcp program's `acars` device
   serves around 131.725 MHz, and `tests/test_acars.py` tests the plugin

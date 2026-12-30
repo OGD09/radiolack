@@ -271,7 +271,14 @@ class SamplesTest(unittest.TestCase):
             radio.give(samples.astype(np.complex64), CHANNEL_HZ + offset_hz)
         self.assertEqual(sorted(radio.texts()), sorted([
             "", "", "TEST WEATHER REQUEST", "#DFBTEST REPORT PART ONE\nTEST REPORT PART TWO",
-            "TEST WIND 270/45\nGATE 12", "TEST STATION", "ZZAAZZBB12140268", acars_modulator.POSITION]))
+            "TEST WIND 270/45\nGATE 12", "TEST STATION", "ZZAAZZBB12140268", acars_modulator.POSITION,
+            *acars_modulator.SAID]))
+        self.assertEqual([(each["phrases"], each.get("answers")) for each in radio.messages if "phrases" in each], [
+            (["CLIMB TO AND MAINTAIN FL350", "REPORT LEVEL FL350"], None),
+            (["WILCO"], "CLIMB TO AND MAINTAIN FL350 / REPORT LEVEL FL350"),
+            (["PAN PAN PAN", "DESCENDING TO FL100"], None),
+            (["CLIMB TO AND MAINTAIN FL370", "REPORT LEVEL FL370"], None),
+            (["WILCO"], "CLIMB TO AND MAINTAIN FL370 / REPORT LEVEL FL370")])
 
 
 class PositionsTest(unittest.TestCase):
@@ -382,8 +389,8 @@ class ExchangesTest(unittest.TestCase):
 
     def test_a_call_for_help(self):
         radio = Radio()
-        self.assertTrue(self.answer(radio, 1, [(56, ""), (61, level(100))])["urgent"])
-        self.assertTrue(radio.entities["QQ-TST"]["urgent"])
+        self.assertEqual(self.answer(radio, 1, [(56, ""), (61, level(100))])["urgent"], ["MAYDAY MAYDAY MAYDAY"])
+        self.assertEqual(radio.entities["QQ-TST"]["urgent"], ["MAYDAY MAYDAY MAYDAY"])
         self.assertNotIn("urgent", self.answer(radio, 2, [(58, "")]))
         self.assertNotIn("urgent", radio.entities["QQ-TST"])
 
@@ -393,6 +400,16 @@ class ExchangesTest(unittest.TestCase):
         self.assertNotIn("answers", self.answer(radio, 3, [(0, "")], answers=13))
         self.answer(radio, 12, [(6, level(370))])               # the aircraft's own number 12, not the ground's
         self.assertTrue(self.answer(radio, 4, [(0, "")], answers=12)["answers"].startswith("CLIMB"))
+
+    def test_each_centre_numbers_its_own_from_the_connection_on(self):
+        radio = Radio()
+        self.ask(radio)
+        self.assertNotIn("answers", self.answer(radio, 3, [(0, "")], answers=12, ground="ZZYYCAA"))
+        self.assertIn("answers", self.answer(radio, 4, [(0, "")], answers=12))
+        self.answer(radio, 5, [], kind="CC1", ground="ZZYYCAA")
+        self.assertIn("answers", self.answer(radio, 6, [(0, "")], answers=12))
+        self.answer(radio, 7, [], kind="CC1")           # connected again: its numbers begin again
+        self.assertNotIn("answers", self.answer(radio, 8, [(0, "")], answers=12))
 
     def test_new_settings_keep_the_questions_and_an_hour_without_a_message_forgets_them(self):
         radio = Radio()

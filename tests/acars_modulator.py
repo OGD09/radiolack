@@ -253,7 +253,8 @@ def quiet(rate_hz: float, seconds: float, seed: int) -> Scene:
 ACARS_HZ = 131_725_000          # Traffic's middle channel
 TRAFFIC_S = 6.0                 # its messages come back this often
 # Each block's channel, in hertz from ACARS_HZ, its start and itself: a link test, a message in two blocks, on two
-# channels, one sent again, one from the ground, its answer, a ground station's own broadcast, and a take-off.
+# channels, one sent again, one from the ground, its answer, a ground station's own broadcast, a take-off, and a pilot's
+# call for help.
 def position_report(registration: str, groups: Sequence[str], ground: str = "ZZZZCAA", kind: str = "ADS") -> str:
     """The text of an ADS-C message, as ``acars_adsc`` reads it, or of
     another ``kind`` in the same envelope: a ground address that no centre
@@ -297,12 +298,12 @@ def vector_group(track_deg: float, speed_kt: float, climb_ft_min: int = 0, unkno
 
 
 def cpdlc(registration: str, phrases: Sequence[tuple[int, str]], number: int = 0, answers: int | None = None,
-          time: tuple[int, int, int] | None = None, kind: str = "AT1") -> str:
+          time: tuple[int, int, int] | None = None, kind: str = "AT1", ground: str = "ZZZZCAA") -> str:
     """The text of a controller's or a pilot's message, as ``acars_cpdlc``
     reads it: its ``phrases``, five at most, each its number and its values
     as bits, none for an envelope alone."""
     if not phrases:
-        return position_report(registration, [], kind=kind)
+        return position_report(registration, [], ground, kind)
     bits = f"{len(phrases) > 1:b}{answers is not None:b}{time is not None:b}{number:06b}"
     if answers is not None:
         bits += f"{answers:06b}"
@@ -310,7 +311,7 @@ def cpdlc(registration: str, phrases: Sequence[tuple[int, str]], number: int = 0
         bits += "{:05b}{:06b}{:06b}".format(*time)
     first, *others = [f"{each:08b}{values}" for each, values in phrases]
     bits += first + (f"{len(others) - 1:02b}" if others else "") + "".join(others)
-    return position_report(registration, [bits + "0" * (-len(bits) % 8)], kind=kind)
+    return position_report(registration, [bits + "0" * (-len(bits) % 8)], ground, kind)
 
 
 def words(text: str, low: int, high: int) -> str:
@@ -349,27 +350,45 @@ SENT = (
     (-200_000, 3.4, Block(registration="\0" * 7, label="SQ", block_id="\0", text="TEST STATION")),
     (0, 4.2, Block(registration=".QQ-TST", acknowledgement="2", label="_\x7f", block_id="X")),
     (-200_000, 4.8, Block(registration=".QQ-TST", label="QQ", block_id="3", text="M03AXX0123ZZAAZZBB12140268")),
+    (100_000, 5.0, Block(registration=".QQ-XYZ", label="BA", block_id="9", text="L09AXX0789" + cpdlc(
+        "QQ-XYZ", [(55, ""), (61, level(100))], 9))),
 )
 
 
+def _exchange(turn: int) -> tuple[tuple[int, float, Block], ...]:
+    """What a controller asks QQ-XYZ and its pilots' answer, as ``SENT``
+    gives its blocks, others at each turn of two: whoever begins to listen
+    between the two still hears the next ones whole."""
+    asked = cpdlc("QQ-XYZ", [(20, level(350 + 20 * turn)), (129, level(350 + 20 * turn))], 12 + turn)
+    answered = cpdlc("QQ-XYZ", [(0, "")], 3 + turn, answers=12 + turn)
+    return ((100_000, 3.0, Block(registration=".QQ-XYZ", label="AA", block_id="PQ"[turn], text=asked)),
+            (100_000, 4.0, Block(registration=".QQ-XYZ", label="BA", block_id=str(3 + turn),
+                                 text=f"L{3 + turn:02}AXX0789{answered}")))
+
+
+# The texts of what its controllers and pilots say, without what comes before them in a message from an aircraft.
+SAID = tuple(each.text[each.text.index("/"):] for each in (SENT[-1][2], *(block for turn in range(2)
+                                                                         for _, _, block in _exchange(turn))))
+
+
 class Traffic:
-    """``SENT``'s blocks, every ``TRAFFIC_S``, their carriers at ``level_db``
-    in 25 kHz, as the fake rtl_tcp's ``sky`` takes them (tests/fakes.py):
+    """``SENT``'s blocks, every ``TRAFFIC_S``, and ``_exchange``'s, one turn
+    then the other, their carriers at ``level_db`` in 25 kHz, as the fake rtl_tcp's ``sky`` takes them (tests/fakes.py):
     their ``samples`` alone for a span of time, at a rate and an offset, over
     a noise whose RMS the caller gives."""
 
     def __init__(self, level_db: float = 20.0) -> None:
-        self.sent = [(start_s, Transmission(each, 0, level_db, float(offset_hz) + 300.0, 20.0))
-                     for offset_hz, start_s, each in SENT]
-        assert all(start_s + each.length_s < TRAFFIC_S for start_s, each in self.sent)
+        self.sent = [(turn * TRAFFIC_S + start_s, Transmission(each, 0, level_db, float(offset_hz) + 300.0, 20.0))
+                     for turn in range(2) for offset_hz, start_s, each in SENT + _exchange(turn)]
+        assert all(start_s % TRAFFIC_S + each.length_s < TRAFFIC_S for start_s, each in self.sent)
 
     def samples(self, start_s: float, rate_hz: float, count: int, noise_rms: float,
                 offset_hz: float = 0.0) -> np.ndarray:
         out = np.zeros(count, np.complex64)
-        times = start_s % TRAFFIC_S + np.arange(count) / rate_hz
+        times = start_s % (2 * TRAFFIC_S) + np.arange(count) / rate_hz
         for begins_s, each in self.sent:
-            for turn in range(math.floor(times[-1] / TRAFFIC_S) + 1):
-                elapsed = times - turn * TRAFFIC_S - begins_s
+            for again in range(math.floor(times[-1] / (2 * TRAFFIC_S)) + 1):
+                elapsed = times - again * 2 * TRAFFIC_S - begins_s
                 if elapsed[-1] >= 0 and elapsed[0] < each.length_s:
                     out += each.at(elapsed)
         out *= noise_rms / math.sqrt(NOISE_DENSITY * rate_hz)

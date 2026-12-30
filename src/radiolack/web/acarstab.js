@@ -4,9 +4,10 @@
  * ACARS's tab): the line under its head, the channels that it decodes and
  * those outside the span; its messages in the order that they were sent,
  * each with its aircraft, its type, what a report of a flight's times or of
- * its position says and its text line for line (`acarsLine`); its table, a
- * row per aircraft (`acarsRow`); an aircraft's card, with its flight's
- * times and its latest position (`acarsDetails`); and what the map's foot
+ * its position says, what a controller or a pilot says and its text line for
+ * line (`acarsLine`); its table, a row per aircraft (`acarsRow`); an
+ * aircraft's card, with its flight's times and its latest position
+ * (`acarsDetails`); and what the map's foot
  * says of the one selected (`acarsFlight`). pane.js draws them.
  */
 
@@ -102,6 +103,9 @@ export function missingParts(text) {
  * @property {string} flight  "" without one
  * @property {string} kind  its type in words, "" where `who` says it
  * @property {string} says  what a report of a flight's times or of its position says, "" for any other message
+ * @property {{text: string, urgent: boolean}[]} phrases  what a controller or a pilot says, none for any other message;
+ *   a call for help urgent
+ * @property {string} answers  the words of the message that it answers, "" where none is known
  * @property {{text: string, missing: boolean}[]} parts  its text, none for a message without one
  */
 
@@ -168,6 +172,14 @@ function positionSays(fields, units) {
 }
 
 /**
+ * What a controller or a pilot says in a message, or in an aircraft's
+ * latest one, phrase by phrase (acars.SAYING).
+ * @param {Record<string, unknown>} fields
+ * @returns {string[]}
+ */
+const phrasesOf = ({ phrases }) => (Array.isArray(phrases) ? phrases.map(String) : []);
+
+/**
  * @param {PluginMessage} message
  * @param {Record<string, string>} names  those that the user gave, by plugin and name's key
  * @param {Units} [units]
@@ -177,22 +189,26 @@ export function acarsLine(message, names, units = DEFAULT_UNITS) {
   const { fields } = message;
   const { registration, [NAME_KEY_FIELD]: key } = fields;
   const aircraft = typeof registration === 'string' && registration !== '';
+  const urgent = Array.isArray(fields.urgent) ? fields.urgent : [];
   return { timeS: receivedS(message, message.timeS), to: aircraft && fields.sender === 'ground',
     who: aircraft ? names[`${ACARS_ID}:${key}`] || registration : STATION_KIND,
     flight: typeof fields.flight === 'string' ? fields.flight : '',
     kind: !aircraft && fields.kind === STATION_KIND ? '' : String(fields.kind ?? ''),
-    says: reportSays(fields) || positionSays(fields, units), parts: missingParts(String(fields.text ?? '')) };
+    says: reportSays(fields) || positionSays(fields, units),
+    phrases: phrasesOf(fields).map((text) => ({ text, urgent: urgent.includes(text) })),
+    answers: String(fields.answers ?? ''), parts: missingParts(String(fields.text ?? '')) };
 }
 
 /**
  * An aircraft as the table shows it: its name, or its registration, and its
- * latest message on one line, its type first.
+ * latest message on one line, its type first, then what a controller or a
+ * pilot says in it, or its text.
  * @param {PluginEntity} entity
  * @returns {PluginEntity}
  */
 export function acarsRow(entity) {
   const { fields } = entity;
-  const text = String(fields.text ?? '').split(/\s+/).join(' ').trim();
+  const text = (phrasesOf(fields).join(' / ') || String(fields.text ?? '')).split(/\s+/).join(' ').trim();
   return { ...entity, lastS: receivedS(entity, entity.lastS), fields: { aircraft: fields.name || fields.registration,
     flight: fields.flight, messages: fields.messages, message: [fields.kind, text].filter(Boolean).join(': ') } };
 }
@@ -236,10 +252,11 @@ export const acarsFlight = ({ fields }, units = DEFAULT_UNITS) =>
 
 /**
  * An aircraft's card: what is counted of it, what its reports told of its
- * flight and its position, and its latest message whole, once one came.
+ * flight and its position, and its latest message whole, once one came,
+ * what a controller or a pilot says in it across the card.
  * @param {PluginEntity} entity
  * @param {Units} [units]
- * @returns {{name: string, value: string, long?: boolean}[]}
+ * @returns {{name: string, value: string, long?: boolean, wide?: boolean}[]}
  */
 export function acarsDetails(entity, units = DEFAULT_UNITS) {
   const { fields } = entity;
@@ -251,12 +268,15 @@ export function acarsDetails(entity, units = DEFAULT_UNITS) {
     ...told(fields, units),
   ];
   if (fields.kind === undefined) return details;
+  const says = phrasesOf(fields).join('\n'), answers = String(fields.answers ?? '');
   const kind = String(fields.kind), label = `Label ${fields.label}`;
   return [...details,
     { name: 'Latest', value: utcText(receivedS(entity, entity.lastS)) },
     { name: 'Sent by', value: fields.sender === 'ground' ? 'The ground' : 'The aircraft' },
     { name: 'Type', value: kind === label ? kind : `${kind} (${fields.label})` },
     { name: 'Received on', value: `${mhzText(Number(fields.frequency_hz))} MHz` },
+    ...(says ? [{ name: 'Says', value: says, wide: true }] : []),
+    ...(answers ? [{ name: 'Answers', value: answers, wide: true }] : []),
     { name: 'Text', value: String(fields.text || 'Without a text'), long: true },
   ];
 }

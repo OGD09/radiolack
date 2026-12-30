@@ -3523,6 +3523,14 @@ aircraft's next two waypoints. A position is the latest reported, perhaps
 long before: the card's **Reported at** says when. Many aircraft never send
 one by ACARS, so the map may not appear.
 
+Far from the coasts, controllers and pilots also write to each other
+(CPDLC). **Messages** then says it in words above the text, a phrase a line,
+"CLIMB TO AND MAINTAIN FL370", with the message that it **Answers** when
+that one was received too, and a pilot's MAYDAY or PAN PAN PAN in amber. The
+aircraft's card says it too. Its altitudes and speeds stay in the units
+sent, whatever units you chose. A message that does not read whole shows
+only its text as received, never a part of it in words.
+
 **Only these aircraft**, in its settings, keeps the messages of the
 registrations listed, with commas between them, and drops the others as
 they are decoded, the ground stations' own broadcasts too.
@@ -3531,7 +3539,8 @@ they are decoded, the ground stations' own broadcasts too.
 as `2026-12-28_14-30-00Z_acars.txt`, a line each. **JSON**, in its
 settings' Local outputs, off at first, gives them to a program on this
 computer, on 127.0.0.1's port 8441, an object a line (`nc 127.0.0.1
-8441`), a report's event, time and route, or its position, in it. Nothing is kept unless you save it.
+8441`), a report's event, time and route, its position, or what a
+controller or a pilot says, in it. Nothing is kept unless you save it.
 
 Its decoder has been tested on synthetic signals alone: no real aircraft
 has been received with it yet. It decodes classic ACARS, not VDL Mode 2

@@ -51,7 +51,7 @@ HOUR_S = 3600.0
 AHEAD_S = 300.0             # a report's time this far after the message came is a clock's error, not the hour before
 
 POSITION_REPORT = "ADS"
-_TEXT = re.compile(r"/?(?:[A-Z0-9]{7}|[A-Z0-9]{4})\.(([A-Z0-9]{3})([A-Z0-9.-]{7}))((?:[0-9A-F]{2}){2,})")
+_TEXT = re.compile(r"/?([A-Z0-9]{7}|[A-Z0-9]{4})\.(([A-Z0-9]{3})([A-Z0-9.-]{7}))((?:[0-9A-F]{2}){2,})")
 _CRC_START, _CRC_GOOD = 0xFFFF, 0x1D0F
 
 # The groups that give a position, by their number: the periodic report's, the emergency's, then the reports that a
@@ -68,9 +68,11 @@ _REFUSED_WITH_MORE = (1, 2, 7)          # the reasons that a byte more explains
 
 @dataclass(frozen=True)
 class Envelope:
-    """What a message carries: its kind, the three letters that name it, the
-    registration that it names and its bytes, without their CRC."""
+    """What a message carries: the address of the control centre that it is
+    to or from, its kind, the three letters that name it, the registration
+    that it names and its bytes, without their CRC."""
 
+    centre: str
     kind: str
     registration: str
     data: bytes
@@ -82,11 +84,11 @@ def enveloped(text: str) -> Envelope | None:
     found = _TEXT.match(text)
     if found is None:
         return None
-    named, kind, registration, digits = found.groups()
+    centre, named, kind, registration, digits = found.groups()
     data = bytes.fromhex(digits)
     if binascii.crc_hqx(named.encode() + data, _CRC_START) != _CRC_GOOD:
         return None
-    return Envelope(kind, registration.strip("."), data[:-2])
+    return Envelope(centre, kind, registration.strip("."), data[:-2])
 
 
 @dataclass(frozen=True)

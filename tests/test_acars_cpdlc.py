@@ -23,11 +23,11 @@ class MessageTest(unittest.TestCase):
         clearance = acars_cpdlc.read(cpdlc("QQ-TST", [(20, level(350)), (129, level(350))], number=12,
                                            time=(11, 52, 7)), uplink=True)
         self.assertEqual(clearance, acars_cpdlc.Message(
-            "QQ-TST", "AT1", 12, None, "11:52:07",
+            "ZZZZCAA", "QQ-TST", "AT1", 12, None, "11:52:07",
             (("uM20", "CLIMB TO AND MAINTAIN FL350"), ("uM129", "REPORT LEVEL FL350"))))
         self.assertEqual(clearance.says, "CLIMB TO AND MAINTAIN FL350 / REPORT LEVEL FL350")
         answer = acars_cpdlc.read(cpdlc("QQ-TST", [(0, "")], number=3, answers=12), uplink=False)
-        self.assertEqual(answer, acars_cpdlc.Message("QQ-TST", "AT1", 3, 12, None, (("dM0", "WILCO"),)))
+        self.assertEqual(answer, acars_cpdlc.Message("ZZZZCAA", "QQ-TST", "AT1", 3, 12, None, (("dM0", "WILCO"),)))
         self.assertFalse(answer.urgent)
 
     def test_a_call_for_help(self) -> None:
