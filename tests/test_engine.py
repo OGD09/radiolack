@@ -28,7 +28,7 @@ from radiolack.converter import Conversion
 from radiolack.demod import AUDIO_HEADER, AUDIO_VERSION, FRAME_KIND_AUDIO, MODES, Demodulator
 from radiolack import __version__, bandplan, drmlib, r82xx, recordings, report
 from radiolack.engine import MAX_RADIOS, Engine, Source, Subscription
-from radiolack.plugins import ft8plugin, ism
+from radiolack.plugins import acars, ft8plugin, ism
 from radiolack.recordings import meta_name, wav_header
 from radiolack.remote import REMOTE_FILE, RemoteAccess
 from radiolack.rtltcp import RtlTcpSource
@@ -86,6 +86,19 @@ FAX = {"id": "fax", "state": "off", "why": None,
                     "save_all": False},
        "lost_s": 0.0, "frequency_hz": None, "input": "channel", "channel": None, "channels": None, "from_plan": [],
        "journal": None, "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None}
+# ACARS's at first, on the European plan's three channels.
+ACARS = {"id": "acars", "state": "off", "why": None,
+         "settings": {**{setting.key: True for _, setting in acars.BOXES}, "free_hz": 0, "only": ""},
+         "lost_s": 0.0, "frequency_hz": None, "input": "channels", "channel": None,
+         "channels": [{"frequency_hz": frequency_hz, "width_hz": 10_000.0, "rate_hz": 12_000.0, "label": label,
+                       "cost": 1.0}
+                      for frequency_hz, label in ((131_525_000.0, "131.525 MHz"), (131_725_000.0, "131.725 MHz"),
+                                                  (131_825_000.0, "131.825 MHz"))],
+         "from_plan": [], "journal": None, "journal_stopped": None, "outputs": [
+             {"name": "json", "on": False, "port": 8441, "listening": None, "clients": 0, "why": None}], "refused": 0,
+         "image_problem": None,
+         "reservation": {"label": "131.525, 131.725 and 131.825 MHz",
+                         "frequencies_hz": [131_525_000.0, 131_725_000.0, 131_825_000.0], "why": None, "offered": {}}}
 # NAVTEX's state at first: its three frequencies, which every plan names, 518 and 490 kHz held by a reserved receiver.
 NAVTEX = {"id": "navtex", "state": "off", "why": None,
           "settings": {"f518": True, "f490": True, "f4209": True, "free_hz": 0},
@@ -338,7 +351,7 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
              "lost_s": 0.0, "frequency_hz": None, "input": "channels", "channel": None, "channels": LORA_CHANNELS,
              "from_plan": [], "journal": None, "journal_stopped": None, "outputs": LORA_OUTPUTS, "refused": 0,
              "image_problem": None, **RECORDINGS_OFF, "reservation": LORA_RESERVATION},
-            {**RECORDINGS_OFF, **NAVTEX}, {**RECORDINGS_OFF, **FAX}],
+            {**RECORDINGS_OFF, **NAVTEX}, {**RECORDINGS_OFF, **FAX}, {**RECORDINGS_OFF, **ACARS}],
             "holder": None})
         # No satellite followed, none ever.
         self.assertEqual(subscription.get_nowait(), {"type": "follow", "number": None, "ended": None})

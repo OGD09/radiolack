@@ -18,7 +18,9 @@ bits, its phase computed at each sample's time, not summed. The carrier
 stands alone a moment before the block and after it, at an offset, with the
 sender's clock off by ``clock_ppm``, at a modulation ``depth`` and at a C/N
 of the carrier alone in the channel's 25 kHz. ``Scene`` lays transmissions
-one after another over white noise, block after block."""
+one after another over white noise, block after block. ``Traffic`` sends a
+few fictitious aircraft's messages on three channels round and round, as the
+fake rtl_tcp's ``sky`` takes them."""
 
 from __future__ import annotations
 
@@ -246,3 +248,48 @@ def busy(rate_hz: float, seconds: float, seed: int, level_db: float = 12.0,
 def quiet(rate_hz: float, seconds: float, seed: int) -> Scene:
     """Noise alone."""
     return Scene(rate_hz, [], seed, round(seconds * rate_hz))
+
+
+ACARS_HZ = 131_725_000          # Traffic's middle channel
+TRAFFIC_S = 6.0                 # its messages come back this often
+# Each block's channel, in hertz from ACARS_HZ, its start and itself: a link test, a message in two blocks, on two
+# channels, one sent again, one from the ground, its answer, and a ground station's own broadcast.
+SENT = (
+    (0, 0.2, Block(registration=".QQ-TST", label="Q0", block_id="1", text="S01AXX0123")),
+    (100_000, 0.4, Block(registration=".QQ-ABC", label="H1", block_id="4", more=True,
+                         text="D07AXX0456#DFBTEST REPORT PART ONE\r\n")),
+    (-200_000, 0.6, Block(registration=".QQ-ABC", acknowledgement="7", label="C1", block_id="K",
+                          text="TEST WIND 270/45\r\nGATE 12")),
+    (0, 1.6, Block(registration=".QQ-TST", label="5U", block_id="2", text="M02AXX0123TEST WEATHER REQUEST")),
+    (100_000, 2.2, Block(registration=".QQ-ABC", label="H1", block_id="5", text="D07BXX0456TEST REPORT PART TWO")),
+    (0, 3.0, Block(registration=".QQ-TST", label="5U", block_id="2", text="M02AXX0123TEST WEATHER REQUEST")),
+    (-200_000, 3.4, Block(registration="\0" * 7, label="SQ", block_id="\0", text="TEST STATION")),
+    (0, 4.2, Block(registration=".QQ-TST", acknowledgement="2", label="_\x7f", block_id="X")),
+)
+
+
+class Traffic:
+    """``SENT``'s blocks, every ``TRAFFIC_S``, their carriers at ``level_db``
+    in 25 kHz, as the fake rtl_tcp's ``sky`` takes them (tests/fakes.py):
+    their ``samples`` alone for a span of time, at a rate and an offset, over
+    a noise whose RMS the caller gives."""
+
+    def __init__(self, level_db: float = 20.0) -> None:
+        self.sent = [(start_s, Transmission(each, 0, level_db, float(offset_hz) + 300.0, 20.0))
+                     for offset_hz, start_s, each in SENT]
+        assert all(start_s + each.length_s < TRAFFIC_S for start_s, each in self.sent)
+
+    def samples(self, start_s: float, rate_hz: float, count: int, noise_rms: float,
+                offset_hz: float = 0.0) -> np.ndarray:
+        out = np.zeros(count, np.complex64)
+        times = start_s % TRAFFIC_S + np.arange(count) / rate_hz
+        for begins_s, each in self.sent:
+            for turn in range(math.floor(times[-1] / TRAFFIC_S) + 1):
+                elapsed = times - turn * TRAFFIC_S - begins_s
+                if elapsed[-1] >= 0 and elapsed[0] < each.length_s:
+                    out += each.at(elapsed)
+        out *= noise_rms / math.sqrt(NOISE_DENSITY * rate_hz)
+        if offset_hz:
+            turns = (offset_hz * start_s) % 1.0 + offset_hz / rate_hz * np.arange(count)
+            out *= np.exp(2j * np.pi * (turns % 1.0)).astype(np.complex64)
+        return out
