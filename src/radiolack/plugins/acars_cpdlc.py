@@ -9,16 +9,22 @@ one to five phrases, each by its number among the ground's (``UPLINKS``) or
 the aircraft's (``DOWNLINKS``) and followed by its values, in the order in
 which its words name them. ``read`` returns a ``Message`` only where the CRC
 passes and every bit reads: a phrase that no list names, a value outside its
-range or bits left over give nothing.
+range or bits left over give nothing, as a clearance read in part misleads.
 
 Its words are those of the phrases, its values written as they were sent, in
 their own units: a clearance is never converted.
 
-ARINC 622 and RTCA DO-219, which define all this, are paid documents, not
-read. The phrases, the types, their ranges and their units are ported to
-Python from libacars's arinc.c, cpdlc.c, asn1-format-cpdlc-text.c and
-asn1/FANS*.c, at commit 88402846bd0521627503e13c7c69e513f37979a0
-(https://github.com/szpajder/libacars), under this licence:
+The phrases and their numbers are those of ICAO's Global Operational Data Link
+Document, second edition, 26 April 2013, Appendix A, which ICAO publishes, but
+for fifteen that it leaves undefined, which libacars alone gives: uM13 to
+uM18, uM33, uM40 to uM45, uM175 and dM72. The packing is ITU-T X.691's.
+ARINC 622 and RTCA DO-219, which define the types, are paid documents, not
+read. The types, their ranges and their units are ported to Python from
+libacars's arinc.c, cpdlc.c, asn1-format-cpdlc-text.c and asn1/FANS*.c, at
+commit 88402846bd0521627503e13c7c69e513f37979a0
+(https://github.com/szpajder/libacars): its author publishes this C code, but
+not the definitions that it was made from. Nothing comes from asn1c, the
+compiler that made it. libacars is under this licence:
 
     Copyright (c) 2018-2026 Tomasz Lemiech <szpajder@gmail.com>
 
