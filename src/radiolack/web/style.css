@@ -1048,6 +1048,7 @@ ol.journal .acars p { display: flex; flex-wrap: wrap; align-items: baseline; gap
 ol.journal .acars .to { margin-right: -5px; color: var(--muted); }
 ol.journal li.acars .who { flex: 0 1 auto; max-width: 100%; }
 ol.journal .acars .kind { color: var(--muted); }
+ol.journal .acars p.says { margin-top: 3px; }
 ol.journal .acars pre { margin: 4px 0 0; font: 12.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 ol.journal .acars mark { background: none; color: var(--warn); }
 ol.journal li.acars.bare { padding: 4px 12px; }

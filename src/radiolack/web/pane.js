@@ -3422,8 +3422,8 @@ export class PluginsPane {
   }
 
   /**
-   * An ACARS message's item: who sent it and its type, then its text line
-   * for line; one without a text dimmed, on one line.
+   * An ACARS message's item: who sent it and its type, what a report of a
+   * flight's times says, then its text line for line; one without a text dimmed, on one line.
    * @param {string} time
    * @param {import('./acarstab.js').AcarsLine} line
    * @returns {HTMLElement}
@@ -3437,6 +3437,7 @@ export class PluginsPane {
     if (line.flight) head.append(' ', el('span', 'flight', line.flight));
     if (line.kind) head.append(' ', el('span', 'kind', line.kind));
     body.append(head);
+    if (line.says) body.append(el('p', 'says', line.says));
     if (line.parts.length) {
       const text = el('pre');
       text.append(...line.parts.map((part) => (part.missing ? el('mark', '', part.text) : part.text)));

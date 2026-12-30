@@ -5637,6 +5637,9 @@ class BrowserTest(unittest.TestCase):
                 bare = messages.filter(has_text="Link test").first
                 expect(bare).to_have_class("acars bare", timeout=CALLSIGN_WAIT_MS)
                 expect(bare.locator("pre")).to_have_count(0)
+                off = messages.filter(has_text="Took off").first
+                expect(off.locator("p.says")).to_have_text("Took off at 12:14 · ZZAA to ZZBB", timeout=CALLSIGN_WAIT_MS)
+                expect(off.locator("pre")).to_have_text("ZZAAZZBB12140268")
                 station = messages.filter(has_text="TEST STATION").first
                 expect(station.locator("p")).to_have_text("Ground station", timeout=CALLSIGN_WAIT_MS)
                 body.get_by_role("button", name="Aircraft", exact=True).first.click()
@@ -5659,6 +5662,10 @@ class BrowserTest(unittest.TestCase):
                 expect(card).to_be_hidden()
                 expect(pick).to_have_text("The mail")
                 expect(body.locator("tr.picked")).to_have_count(0)
+                body.locator('tr[data-key="QQ-TST"] .pick').click()
+                expect(card).to_contain_text("RouteZZAA to ZZBBTook off12:14Latest")
+                page.keyboard.press("Escape")
+                expect(card).to_be_hidden()
                 self.assert_card_fits_a_short_window(page, pick)
                 body.get_by_role("button", name="Messages", exact=True).first.click()
                 expect(messages.filter(has_text="GATE 12").first.locator(".who")).to_have_text("The mail")

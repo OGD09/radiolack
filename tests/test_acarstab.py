@@ -5,6 +5,7 @@ against the engine's. Skipped where Node.js is not installed; GitHub's
 runners and the type check's job have it."""
 
 import json
+import re
 import shutil
 import subprocess
 import unittest
@@ -28,7 +29,9 @@ const said = { registration: 'QQ-TST', name_key: 'QQ-TST', flight: 'XX0123', sen
 const counted = { messages: 3, retransmissions: 0 };
 const heard = [{ ...said, ...counted }, { ...said, ...counted, name: 'The mail', retransmissions: 2 },
   { ...said, ...counted, sender: 'ground', kind: 'Label 5Z', label: '5Z', text: '', flight: undefined },
-  { registration: 'QQ-ABC', name_key: 'QQ-ABC', messages: 0, retransmissions: 1 }].map((fields) => entity(fields));
+  { registration: 'QQ-ABC', name_key: 'QQ-ABC', messages: 0, retransmissions: 1 },
+  { ...said, ...counted, departure: 'ZZAA', destination: 'ZZBB', on_time: '13:52', out_time: '12:02' },
+].map((fields) => entity(fields));
 const line = (fields, sequence = 1) => ({ sequence, timeS: NOW, fields: { ...said, ...fields } });
 const ground = { registration: undefined, name_key: undefined, flight: undefined, sender: 'ground' };
 console.log(JSON.stringify({
@@ -49,6 +52,8 @@ console.log(JSON.stringify({
   messages: [line({}), line({ sender: 'ground', flight: undefined, text: '' }),
     line({ text: 'ONE [part missing]END' }), line({ ...ground, kind: 'Ground station', text: 'TEST STATION' }),
     line({ ...ground, kind: 'Label 5Z', text: 'A' })].map((one) => t.acarsLine(one, { 'acars:QQ-ABC': 'Another' })),
+  reports: ['out', 'off', 'on', 'in', 'constructor'].map((event) => t.acarsLine(line({ event, event_time: '12:14',
+    departure: 'ZZAA', destination: 'ZZBB' }), {}).says),
   named: t.acarsLine(line({}), { 'acars:QQ-TST': 'The mail' }).who,
 }));
 """
@@ -69,6 +74,8 @@ class AcarsTabTest(unittest.TestCase):
         self.assertEqual(self.found["id"], acars.ID)
         self.assertIn(f"const MISSING = '{acars.MISSING}'", text)
         self.assertIn(f"const STATION_KIND = '{acars.KINDS['SQ']}'", text)
+        reports = re.search(r"const REPORTS = \{(.*)\}", text).group(1)
+        self.assertEqual(tuple(re.findall(r"(\w+): '", reports)), acars.EVENTS)
 
     def test_the_line_names_the_channels_decoded_and_those_outside_the_span(self):
         self.assertEqual(self.found["lines"], [
@@ -87,10 +94,11 @@ class AcarsTabTest(unittest.TestCase):
             [-60, "The mail", "XX0123", 3, "Weather request: TEST WIND 270/45"],
             [-60, "QQ-TST", None, 3, "Label 5Z"],
             # Known by the blocks of a message still under way alone.
-            [0, "QQ-ABC", None, 0, ""]])
+            [0, "QQ-ABC", None, 0, ""],
+            [-60, "QQ-TST", "XX0123", 3, "Weather request: TEST WIND 270/45"]])
 
     def test_an_aircraft_s_card(self):
-        plain, named, ground, under_way = self.found["details"]
+        plain, named, ground, under_way, flown = self.found["details"]
         self.assertEqual(plain, {"Registration": "QQ-TST", "Flight": "XX0123", "Messages": "3",
                                  "Latest": "10:39:00 UTC", "Sent by": "The aircraft", "Type": "Weather request (5U)",
                                  "Received on": "131.725 MHz", "Text": "TEST WIND\n  270/45"})
@@ -98,6 +106,9 @@ class AcarsTabTest(unittest.TestCase):
         self.assertEqual((ground["Flight"], ground["Sent by"], ground["Type"], ground["Text"]),
                          ("—", "The ground", "Label 5Z", "Without a text"))
         self.assertEqual(under_way, {"Registration": "QQ-ABC", "Flight": "—", "Messages": "0, 1 sent again"})
+        self.assertEqual(list(flown.items())[2:7], [
+            ("Messages", "3"), ("Route", "ZZAA to ZZBB"), ("Left the gate", "12:02"), ("Landed", "13:52"),
+            ("Latest", "10:39:00 UTC")])
         self.assertEqual(self.found["long"], ["Text"])
 
     def test_the_messages_come_in_the_order_that_they_were_sent(self):
@@ -113,7 +124,13 @@ class AcarsTabTest(unittest.TestCase):
                          [("ONE ", False), (acars.MISSING, True), ("END", False)])
         self.assertEqual((station["who"], station["to"], station["kind"]), ("Ground station", False, ""))
         self.assertEqual((other["who"], other["kind"]), ("Ground station", "Label 5Z"))
+        self.assertEqual(whole["says"], "")
         self.assertEqual(self.found["named"], "The mail")
+
+    def test_a_report_says_its_event_its_time_and_its_route(self):
+        self.assertEqual(self.found["reports"], [
+            f"{says} at 12:14 · ZZAA to ZZBB" for says in ("Left the gate", "Took off", "Landed", "Reached the gate")]
+            + [""])
 
 
 if __name__ == "__main__":

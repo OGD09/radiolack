@@ -48,6 +48,9 @@ class Radio:
     def note(self, output):
         for key, fields in (output or Output()).entities.items():
             self.entities.setdefault(key, {}).update(fields)
+        for key, names in (output or Output()).cleared.items():
+            for name in names:
+                self.entities[key].pop(name, None)
         for name in ("messages", "journal", "frames"):
             getattr(self, name).extend(getattr(output or Output(), name))
 
@@ -267,7 +270,85 @@ class SamplesTest(unittest.TestCase):
             radio.give(samples.astype(np.complex64), CHANNEL_HZ + offset_hz)
         self.assertEqual(sorted(radio.texts()), sorted([
             "", "", "TEST WEATHER REQUEST", "#DFBTEST REPORT PART ONE\nTEST REPORT PART TWO",
-            "TEST WIND 270/45\nGATE 12", "TEST STATION"]))
+            "TEST WIND 270/45\nGATE 12", "TEST STATION", "ZZAAZZBB12140268"]))
+
+
+class ReportsTest(unittest.TestCase):
+    """The out, off, on and in times."""
+
+    def report(self, radio, number, label, text, **fields):
+        """A report heard, then its aircraft's flight as it stands."""
+        radio.hear(down(f"M{number:02}A", text, label=label, block_id=str(number % 10), **fields))
+        entity = radio.entities["QQ-TST"]
+        return {name: entity[name] for name in ("departure", "destination", *(f"{each}_time" for each in acars.EVENTS))
+                if name in entity}
+
+    def test_a_report_says_its_event_its_time_and_its_route_and_keeps_its_text(self):
+        radio = Radio()
+        for number, (label, event, kind) in enumerate(
+                (("QP", "out", "Out"), ("QQ", "off", "Off"), ("QR", "on", "On"), ("QS", "in", "In"))):
+            self.report(radio, number, label, f"ZZAAZZBB12{number}2 0276")
+            message, sent = radio.messages[-1], json.loads(radio.frames[-1])
+            told = {"event": event, "event_time": f"12:{number}2", "departure": "ZZAA", "destination": "ZZBB"}
+            with self.subTest(label=label):
+                self.assertEqual({name: message[name] for name in told}, told)
+                self.assertEqual({name: sent[name] for name in told}, told)
+                self.assertEqual((message["kind"], message["text"]), (kind, f"ZZAAZZBB12{number}2 0276"))
+        entity = radio.entities["QQ-TST"]
+        self.assertEqual([entity[f"{each}_time"] for each in acars.EVENTS], ["12:02", "12:12", "12:22", "12:32"])
+        self.assertEqual((entity["departure"], entity["destination"]), ("ZZAA", "ZZBB"))
+        self.assertNotIn("event", entity)
+
+    def test_what_is_not_laid_out_as_a_report_stays_text(self):
+        radio = Radio()
+        for number, (label, text) in enumerate((
+                ("QQ", "ZZAAZZBB    0276"), ("QQ", "ZZAAZZBB2460"), ("QQ", "ZZAAZZBB1260"), ("QQ", "ZZAA1214"),
+                ("QQ", "zzaaZZBB1214"), ("QQ", ""), ("QA", "ZZAA1214"), ("QF", "ZZAAZZBB1214"),
+                ("5Z", "ZZAAZZBB1214"))):
+            with self.subTest(label=label, text=text):
+                self.assertEqual(self.report(radio, number, label, text), {})
+                self.assertNotIn("event", radio.messages[-1])
+                self.assertIsNone(json.loads(radio.frames[-1])["event"])
+        radio.hear(up("K", "ZZAAZZBB1214", label="QQ"))         # from the ground
+        self.assertNotIn("event", radio.messages[-1])
+
+    def test_a_flight_s_times_leave_with_the_next_one(self):
+        radio = Radio()
+        route = {"departure": "ZZAA", "destination": "ZZBB"}
+        self.report(radio, 1, "QP", "ZZAAZZBB1202")
+        self.assertEqual(self.report(radio, 2, "QQ", "ZZAAZZBB1214"),
+                         {**route, "out_time": "12:02", "off_time": "12:14"})
+        # The gate's time corrected: what followed it is no longer known.
+        self.assertEqual(self.report(radio, 3, "QP", "ZZAAZZBB1230"), {**route, "out_time": "12:30"})
+        self.report(radio, 4, "QR", "ZZAAZZBB1352")
+        # One known sent once more changes nothing.
+        self.assertEqual(self.report(radio, 5, "QP", "ZZAAZZBB1230"),
+                         {**route, "out_time": "12:30", "on_time": "13:52"})
+        # The way back, whose gate report was missed.
+        self.assertEqual(self.report(radio, 6, "QQ", "ZZBBZZAA1500"),
+                         {"departure": "ZZBB", "destination": "ZZAA", "off_time": "15:00"})
+        self.report(radio, 7, "QS", "ZZBBZZAA1630")
+        # The same route again: an arrival known, a departure begins another flight.
+        self.assertEqual(self.report(radio, 8, "QQ", "ZZBBZZAA1900"),
+                         {"departure": "ZZBB", "destination": "ZZAA", "off_time": "19:00"})
+
+    def test_new_settings_keep_a_flight_and_an_hour_without_a_message_forgets_it(self):
+        radio = Radio()
+        self.report(radio, 1, "QP", "ZZAAZZBB1202")
+        radio.set(only="QQ-TST")
+        self.assertIn("out_time", self.report(radio, 2, "QQ", "ZZAAZZBB1214"))
+        radio.wait(acars.AIRCRAFT_S)
+        radio.entities.clear()                                  # as the core does
+        self.assertNotIn("out_time", self.report(radio, 3, "QR", "ZZAAZZBB1352"))
+
+    def test_a_report_told_late_changes_nothing(self):
+        leg = acars._Leg(("XX0123", "ZZAA", "ZZBB"), {"off": "12:14"}, START_S)
+        decoder, output = Radio().decoder, Output(entities={"QQ-TST": {}})
+        decoder._legs["QQ-TST"] = leg
+        late = acars.Message(START_S - 60, CHANNEL_HZ, 0.0, "aircraft", "QQ-TST", "XX0123", "M01A", "QP", "",
+                             "ZZAAZZBB1202")
+        decoder._follow(late, late.report, output)
+        self.assertEqual((leg.times, output.entities, output.cleared), ({"off": "12:14"}, {"QQ-TST": {}}, {}))
 
 
 class OnlyTest(unittest.TestCase):
@@ -316,7 +397,8 @@ class OutputsTest(unittest.TestCase):
         self.assertEqual(frame, {
             "frequency_hz": CHANNEL_HZ, "sender": "aircraft", "registration": "QQ-TST", "flight": "XX0123",
             "number": "M01A", "label": "5U", "sublabel": None, "type": "Weather request", "acknowledgement": None,
-            "blocks": 1, "complete": True, "text": "TEST\r\nONE"})
+            "blocks": 1, "complete": True, "text": "TEST\r\nONE",
+            "event": None, "event_time": None, "departure": None, "destination": None})
         self.assertEqual((broadcast["registration"], broadcast["flight"], broadcast["number"]), (None, None, None))
         self.assertEqual(acars.json_lines(["{}", "[]"]), b"{}\n[]\n")
 

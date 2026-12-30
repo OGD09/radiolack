@@ -3507,6 +3507,13 @@ the aircraft's card, with that message whole and a **Name** to give it,
 which the messages then show. An aircraft leaves the list after an hour
 without a message.
 
+Some aircraft report when they left the gate, took off, landed and reached
+the gate. **Messages** says it in words above the text, "Took off at 12:14
+· ZZAA to ZZBB", and the aircraft's card shows its flight's route and
+times. The time is as the aircraft sent it, which nothing says is UTC. Only
+the four types that two open decoders read alike are read, QP, QQ, QR and
+QS: airlines use others, which stay text, so many flights show no times.
+
 **Only these aircraft**, in its settings, keeps the messages of the
 registrations listed, with commas between them, and drops the others as
 they are decoded, the ground stations' own broadcasts too.
@@ -3515,7 +3522,7 @@ they are decoded, the ground stations' own broadcasts too.
 as `2026-12-28_14-30-00Z_acars.txt`, a line each. **JSON**, in its
 settings' Local outputs, off at first, gives them to a program on this
 computer, on 127.0.0.1's port 8441, an object a line (`nc 127.0.0.1
-8441`). Nothing is kept unless you save it.
+8441`), a report's event, time and route in it. Nothing is kept unless you save it.
 
 Its decoder has been tested on synthetic signals alone: no real aircraft
 has been received with it yet. It decodes classic ACARS, not VDL Mode 2

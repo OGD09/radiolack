@@ -9380,7 +9380,7 @@ Designed with the owner on 2026-12-28, one question at a time, after the
 weather fax: the messages that aircraft and their airlines exchange by
 radio, received only, the second plugin of private correspondence
 ([Private correspondence](#private-correspondence)). Its engine is built
-([Where ACARS stands](#where-acars-stands-2026-12-28)). The order is
+([Where ACARS stands](#where-acars-stands-2026-12-30)). The order is
 NAVTEX's: a spike, the engine, a mock-up of the tab, then its code.
 
 ### ACARS's decisions (2026-12-28)
@@ -9488,6 +9488,15 @@ band plans ([`band-plan.md`](band-plan.md)) with `decoder: "acars"`:
   response, the link test, the airport information, the weather requests,
   the messages of the aircraft's own systems with the system that sends
   them.
+- **The out, off, on and in times**: no public document found gives the
+  layout of an aircraft's report. OAG's public note gives that of the
+  messages between ground stations alone. Two open decoders were read as
+  facts, `acarsdec` (GPL-2.0-only, nothing copied) and
+  `acars-decoder-typescript` (MIT): they agree on four labels, QP, out,
+  QQ, off, QR, on, and QS, in, each the departure and the destination,
+  four letters each, then the hour and the minute. They differ on QA to
+  QF, and the numbered labels are airlines' own: those stay text, never
+  guessed. Nothing read says that a time is UTC: it shows as sent.
 - **A retransmission** is the same block, from the same aircraft or to it,
   within the minutes that a sender goes on trying: it is counted.
 - **Several blocks** are joined by the message's number and letter from an
@@ -9617,6 +9626,15 @@ it was on 2026-12-30, before any code of the interface:
 - **On one view**, a phone's: the table keeps Aircraft, Seen and Message;
   the card is a sheet.
 
+The times, on a second mock-up approved as it was the same day:
+
+- **Messages**: a report's line above its text, "Took off at 12:14 · ZZAA
+  to ZZBB", or "Left the gate", "Landed" and "Reached the gate"; its text
+  stays under it.
+- **The card**: the flight's Route, and the times told so far, each under
+  its event's words, before the latest message.
+- **ACARS's icon** in Decode: a message with an aircraft in it.
+
 ### Where ACARS stands (2026-12-30)
 
 Everything below was tested on synthetic signals of fictitious aircraft:
@@ -9646,7 +9664,7 @@ no real one has been received with it yet.
     not change.
   - **The types in words** are those that Eurocontrol's report, WAVECOM's
     help and libacars's sources name, sixteen labels, with three systems
-    of the aircraft's own.
+    of the aircraft's own; pull request 5 adds its reports' four.
   - **Only these aircraft** ignores hyphens, which some aircraft leave
     out, and drops the ground stations' own broadcasts too, as they name
     no aircraft.
@@ -9661,6 +9679,17 @@ no real one has been received with it yet.
   - **An aircraft known by a message under way alone** has its row, whose
     card counts what was sent again, without a latest message yet.
   - **The line under the head** is NAVTEX's, shared (`decodedLine`).
+- **Pull request 5, the out, off, on and in times** (`Message.report`),
+  under the four labels alone.
+  - **A report that is not laid out so**, without its time for instance,
+    stays text; so does one that lacks a block or that the ground sent.
+  - **A flight's times** stay on its aircraft until another flight's
+    report: another number or route, or a departure after an arrival. A
+    gate's time corrected drops those that followed it, and a report told
+    late changes nothing.
+  - **The JSON output** gives `event`, `event_time`, `departure` and
+    `destination`, null for any other message. The saved journal keeps the
+    text as received, the type in words before it.
 
 ### ACARS's pull requests
 
@@ -9672,7 +9701,7 @@ no real one has been received with it yet.
    `--decode acars`, the saved journal and the JSON output, the fake
    rtl_tcp's device and `tools/watch_plugin.py`.
 4. Its tab, on the approved mock-up ([ACARS's tab](#acarss-tab)).
-5. The out, off, on and in times.
+5. The out, off, on and in times, on a second mock-up approved first.
 6. The controllers' messages and the position reports, ported from
    libacars, with the map.
 7. VDL Mode 2's spike, its rules settled with the owner first; dumpvdl2,

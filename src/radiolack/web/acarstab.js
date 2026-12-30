@@ -3,9 +3,10 @@
  * What ACARS's tab says beyond the other plugins' (docs/design/plugins.md,
  * ACARS's tab): the line under its head, the channels that it decodes and
  * those outside the span; its messages in the order that they were sent,
- * each with its aircraft, its type and its text line for line
- * (`acarsLine`); its table, a row per aircraft (`acarsRow`); and an
- * aircraft's card (`acarsDetails`). pane.js draws them.
+ * each with its aircraft, its type, what a report of a flight's times says
+ * and its text line for line (`acarsLine`); its table, a row per aircraft
+ * (`acarsRow`); and an aircraft's card, with its flight's times
+ * (`acarsDetails`). pane.js draws them.
  */
 
 import { NAME_KEY_FIELD, decodedLine, listText } from './plugins.js';
@@ -21,6 +22,9 @@ export const ACARS_ID = 'acars';
 const MISSING = '[part missing]';
 /** The type of a ground station's own broadcast (acars.KINDS), which its sender's name says already. */
 const STATION_KIND = 'Ground station';
+
+/** What each report of a flight's times says, in a flight's order (acars.EVENTS). */
+const REPORTS = { out: 'Left the gate', off: 'Took off', on: 'Landed', in: 'Reached the gate' };
 
 /** The table's columns, and those that one view keeps, Seen before the message in both. */
 const COLUMNS = ['aircraft', 'flight', 'messages', 'message'];
@@ -55,7 +59,8 @@ const listed = (channels) => `${listText(channels.map((channel) => mhzText(chann
  */
 export function acarsChannelsLine(state, capture) {
   const first = mhzText(state?.channels?.[0]?.frequencyHz ?? 0);
-  return decodedLine(state, capture, listed, `None of its channels within the span: tune near one, such as ${first} MHz.`);
+  return decodedLine(state, capture, listed,
+    `None of its channels within the span: tune near one, such as ${first} MHz.`);
 }
 
 /**
@@ -93,8 +98,26 @@ export function missingParts(text) {
  * @property {string} who  the aircraft, by the name that the user gave it, or a ground station
  * @property {string} flight  "" without one
  * @property {string} kind  its type in words, "" where `who` says it
+ * @property {string} says  what a report of a flight's times says, "" for any other message
  * @property {{text: string, missing: boolean}[]} parts  its text, none for a message without one
  */
+
+/**
+ * A flight's route: "ZZAA to ZZBB".
+ * @param {Record<string, unknown>} fields
+ * @returns {string}
+ */
+const route = (fields) => `${fields.departure} to ${fields.destination}`;
+
+/**
+ * What a report of a flight's times says: "Took off at 12:14 · ZZAA to ZZBB".
+ * @param {Record<string, unknown>} fields  a message's
+ * @returns {string}
+ */
+function reportSays(fields) {
+  const event = Object.entries(REPORTS).find(([name]) => name === fields.event);
+  return event ? `${event[1]} at ${fields.event_time} · ${route(fields)}` : '';
+}
 
 /**
  * @param {PluginMessage} message
@@ -109,7 +132,7 @@ export function acarsLine(message, names) {
     who: aircraft ? names[`${ACARS_ID}:${key}`] || registration : STATION_KIND,
     flight: typeof fields.flight === 'string' ? fields.flight : '',
     kind: !aircraft && fields.kind === STATION_KIND ? '' : String(fields.kind ?? ''),
-    parts: missingParts(String(fields.text ?? '')) };
+    says: reportSays(fields), parts: missingParts(String(fields.text ?? '')) };
 }
 
 /**
@@ -126,8 +149,8 @@ export function acarsRow(entity) {
 }
 
 /**
- * An aircraft's card: what is counted of it, and its latest message whole,
- * once one came.
+ * An aircraft's card: what is counted of it, its flight's route and times
+ * that its reports told, and its latest message whole, once one came.
  * @param {PluginEntity} entity
  * @returns {{name: string, value: string, long?: boolean}[]}
  */
@@ -139,6 +162,11 @@ export function acarsDetails(entity) {
     { name: 'Flight', value: String(fields.flight || '—') },
     { name: 'Messages', value: `${fields.messages}${again ? `, ${again} sent again` : ''}` },
   ];
+  if (fields.departure) details.push({ name: 'Route', value: route(fields) });
+  for (const [event, name] of Object.entries(REPORTS)) {
+    const time = fields[`${event}_time`];
+    if (time) details.push({ name, value: String(time) });
+  }
   if (fields.kind === undefined) return details;
   const at = new Date(receivedS(entity, entity.lastS) * 1000).toISOString().slice(11, 19);
   const kind = String(fields.kind), label = `Label ${fields.label}`;
