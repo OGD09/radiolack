@@ -9446,7 +9446,23 @@ read as facts:
 - **VDL Mode 2** (ICAO Annex 10, Volume III, Part I, chapter 6): 31,500
   bits a second, D8PSK, on channels of 25 kHz, 136.975 MHz being the
   common signalling channel of the whole world. It carries the same
-  blocks. Its layers are read again for its own spike.
+  blocks. Read whole for its own spike, on the 2007 consolidation:
+  - **The signal** (6.4.2): 10,500 symbols a second, each a change of phase
+    by eighths of a turn that says three bits, through a raised cosine of
+    0.6, all of it at the transmitter. A carrier within 5 ppm for an
+    aircraft and 2 ppm for the ground, the symbols within 50 ppm.
+  - **A burst** (6.4.3.1): five symbols of ramp-up, a unique word of
+    sixteen, then, scrambled, a reserved symbol, the length on 17 bits with
+    five of parity, and the octets, in rows of 249 with six check octets of
+    a Reed-Solomon code, interleaved; a short last row is sent with four
+    check octets, two or none.
+  - **The frames** in it, HDLC's between flags, are in ICAO's Doc 9776,
+    which was not read. Facts from dumpvdl2's source (GPL-3.0-or-later)
+    take its place, nothing of it copied: two addresses of 28 bits, three
+    of them the type and 24 the address, an aircraft's being its ICAO
+    address, a control octet and a check; an information frame that begins
+    with `FF FF 01` carries an ACARS block, whose end is as on the classic
+    carrier (libacars, MIT).
 
 ### ACARS's channels
 
@@ -9671,6 +9687,75 @@ was the same day:
 - **Aircraft**: those words in the Message column, rather than the text.
 - **The card**: Says and Answers, across it, before the text.
 
+### VDL Mode 2's spike
+
+On the test modulator's fictitious messages, needing no receiver
+(`tools/measure_plugins.py --plugin vdl2`), a burst each, their texts of
+none to 220 characters, their carriers within 1 kHz of the channel's
+centre and their clocks within 50 parts per million. Its rules, set with
+the owner on 2026-12-30 before the measure, each C/N that of the burst in
+25 kHz; if one fails, the blocks are reworked, twice at most, then the
+owner decides:
+
+| Question | Passes when |
+| --- | --- |
+| What does it cost? | From 2.4 MS/s, back to back, the channels' filters included, six busy channels at once, as many as Radiolack decodes together, take under 25% of one core. |
+| Does it find the messages? | At 16 dB, 95% of them. |
+| Does it invent? | No message returned that was not sent, over the whole measure and an hour of noise alone. |
+
+VDL Mode 2 needs a stronger signal than classic ACARS: three bits a symbol
+lie closer together than one. On white noise, a perfect decoder that
+compares each symbol with the one before finds 95% of the messages of
+150 octets near 14 dB.
+
+`tests/test_measure_plugins.py` runs the measure briefly, never reading
+its figures.
+
+### VDL Mode 2's spike's result (2026-12-30)
+
+Measured on the owner's laptop, roamer, an Intel Core i7-7500U, with
+`tools/measure_plugins.py --plugin vdl2` at its defaults, in about twelve
+minutes, at a load of 1.7 to 2.7: three runs, each 300 messages at each of
+ten C/N, and 20 s of six busy channels from 2.4 MS/s; then an hour of noise
+alone. The decoder is `vdl2_link`, written for Radiolack from Annex 10; the
+test transmitter, `tests/vdl2_modulator.py`, is written apart from it. The
+three rules pass, after one rework:
+
+- **Processor time**: six busy channels take 21.7% of one core at the
+  median, 22.4% at most, within the rule's 25%, their filters a third of
+  it.
+- **Messages found**: all 900 at 16 dB, for the rule's 95%, and 98.4% at
+  13 dB. It does better than a decoder that compares each symbol with the
+  one before, as it takes the carrier's phase from many symbols.
+- **Nothing invented**: no message returned that was not sent, over the
+  measure nor the hour of noise.
+- **The rework**: a first short run, 20 messages at each C/N, had failed
+  two rules, 25.8% of one core and 80% of the messages at 16 dB. The
+  receiver let real bursts go when it was handed a whole second at once;
+  it now takes its samples in short pieces, and its search and its
+  carrier's phase cost less.
+
+| C/N in 25 kHz | Messages found |
+| --- | --- |
+| 10 dB | 19.0% |
+| 11 dB | 60.2% |
+| 12 dB | 91.7% |
+| 13 dB | 98.4% |
+| 14 dB | 99.8% |
+| 15 dB | 99.9% |
+| 16 dB and above | 100% |
+
+The decoder also reads the model signal published with dumpvdl2: one burst
+of two frames, their checks right, neither of them ACARS.
+
+**What it does not tell**: the frames' layout and the way ACARS stands in
+them come from other decoders' sources, not from ICAO's manual, for the
+decoder and the test transmitter alike: a mistake there would show only on
+real aircraft. Fading, reflections, two bursts at once and a receiver's own
+faults are not in the measure. More than six VDL Mode 2 channels exist in
+Europe, and Radiolack decodes six at once: which ones is for the plugin's
+pull request.
+
 ### Where ACARS stands (2026-12-30)
 
 Everything below was tested on synthetic signals of fictitious aircraft:
@@ -9780,8 +9865,10 @@ no real one has been received with it yet.
    mock-up approved first.
 7. The controllers' messages, ported from libacars, apart as their coding
    is much larger, on a fourth mock-up approved first.
-8. VDL Mode 2's spike, its rules settled with the owner first; dumpvdl2,
-   GPL-3.0-or-later, may be ported from.
+8. VDL Mode 2's spike, its rules settled with the owner first: the
+   decoding blocks, `tests/vdl2_modulator.py` and the measure
+   ([VDL Mode 2's spike's result](#vdl-mode-2s-spikes-result-2026-12-30)).
+   Nothing of dumpvdl2 needed porting.
 9. VDL Mode 2 in the plugin, its channels and its reservation.
 
 `acarsdec` is under GPL-2.0-only as a whole: nothing of it is ported, and

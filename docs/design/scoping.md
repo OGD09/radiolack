@@ -794,7 +794,9 @@ receivers hear into data.
    engine built too, no aircraft received yet ([`plugins.md`](plugins.md),
    Where ACARS stands), as its tab, on a mock-up approved on 2026-12-30,
    its flights' times, its position reports with their map and what
-   controllers and pilots say; VDL Mode 2 comes next. The map's online tiles, brought forward, are done (0.33.0, and the satellite background in 0.37.1).
+   controllers and pilots say; VDL Mode 2's spike's three rules passed on
+   2026-12-30 too ([`plugins.md`](plugins.md), VDL Mode 2's spike's
+   result), and its place in the plugin comes next. The map's online tiles, brought forward, are done (0.33.0, and the satellite background in 0.37.1).
 
 Done when, for ADS-B's step: started with `--decode adsb` next to the
 receivers, Radiolack shows the aircraft within reach in a table and on

@@ -4,8 +4,8 @@ Tests, and spike 11 of scoping.md. ADS-B's decoding core
 (radiolack/plugins/mode_s.py) is the first, measured by default; each
 plugin's spike adds its own measure, which ``--plugin`` chooses: APRS's,
 SSTV's, the ISM sensors', AIS's, the pagers', FLEX's, Meteor-M's, FT8 and
-WSPR's, FT4's, LoRa's, NAVTEX's, the weather fax's and ACARS's follow ADS-B's
-below.
+WSPR's, FT4's, LoRa's, NAVTEX's, the weather fax's, ACARS's and VDL Mode 2's
+follow ADS-B's below.
 
 The scene is the test modulator's (tests/mode_s_modulator.py, loaded from
 its file): a busy sky of ``--frames-per-s`` frames a second on average,
@@ -346,6 +346,22 @@ on 2026-12-28, before the measure:
 4. Nothing invented: no block returned that was not sent, over the whole
    measure and ``--noise-s`` of noise alone.
 
+``--plugin vdl2`` measures VDL Mode 2's decoding, ACARS's second carrier
+(radiolack/plugins/vdl2_link.py; docs/design/plugins.md, VDL Mode 2's
+spike) on the bursts of its test modulator (tests/vdl2_modulator.py, loaded
+from its file): fictitious aircraft's ACARS messages, their texts of none to
+220 characters, their carriers within 1 kHz of the channel's centre and
+their clocks within 50 ppm, at C/N of the burst in 25 kHz from 10 to 20 dB
+over white noise, against the rules set with the owner on 2026-12-30, before
+the measure:
+
+1. Processor time: from 2.4 MS/s, back to back, the channels' filters
+   included, six channels next to each other, each busy, under 25% of one
+   core. The six share one transform (dsp.FilterBank).
+2. Messages found: at least 95% at 16 dB.
+3. Nothing invented: no message returned that was not sent, over the whole
+   measure and ``--noise-s`` of noise alone.
+
 It needs no receiver and no network, and runs from a checkout of the
 repository; the Debian package does not install it.
 """
@@ -380,7 +396,7 @@ from radiolack.demod import (AUDIO_HIGH_PASS_HZ, CHANNEL_RATE_HZ, MODE_BANDWIDTH
 from radiolack.dsp import FftFilter, FilterBank, shaped  # noqa: E402
 from radiolack.plugins import (acars_link, afsk, ais_link, ax25, ccsds, fax, flex, ft4, ft8, gmsk, ism,  # noqa: E402
                                 ism_meters, ism_remotes, ism_rtl433_nexus, ism_rtl433_tpms_renault, ism_weather,
-                                lora_phy, lrpt, lrpt_demod, msumr, navtex, pocsag, pulses, sstv, wspr)
+                                lora_phy, lrpt, lrpt_demod, msumr, navtex, pocsag, pulses, sstv, vdl2_link, wspr)
 from radiolack.plugins.core import ChannelInput, _Channel  # noqa: E402
 from radiolack.plugins.mode_s import Activity, Frame, FrameFinder  # noqa: E402
 from radiolack.radio import FRAME_RATE  # noqa: E402
@@ -399,6 +415,7 @@ LORA_MODULATOR = REPOSITORY / "tests" / "lora_modulator.py"
 NAVTEX_MODULATOR = REPOSITORY / "tests" / "navtex_modulator.py"
 FAX_MODULATOR = REPOSITORY / "tests" / "fax_modulator.py"
 ACARS_MODULATOR = REPOSITORY / "tests" / "acars_modulator.py"
+VDL2_MODULATOR = REPOSITORY / "tests" / "vdl2_modulator.py"
 RATES_HZ = (2_000_000.0, 2_400_000.0, 3_200_000.0)
 RULE_RATE_HZ = 2_400_000.0
 LIMIT_PCT = 20.0            # rule 1: of one core, back to back at 2.4 MS/s
@@ -437,6 +454,7 @@ lora_modulator = load_modulator(LORA_MODULATOR, "lora_modulator")
 navtex_modulator = load_modulator(NAVTEX_MODULATOR, "navtex_modulator")
 fax_modulator = load_modulator(FAX_MODULATOR, "fax_modulator")
 acars_modulator = load_modulator(ACARS_MODULATOR, "acars_modulator")
+vdl2_modulator = load_modulator(VDL2_MODULATOR, "vdl2_modulator")
 
 
 def block_size(rate_hz: float) -> int:
@@ -4640,6 +4658,182 @@ def main_acars(options: argparse.Namespace, out: TextIO, err: TextIO, started: d
     return write_tables("\n".join(acars_report(result, options, started, first_load)) + "\n", options, out, err)
 
 
+# ---------------------------------------------------------------- VDL Mode 2
+
+VDL2_RUNS = 3
+VDL2_MESSAGES = 300                         # at each C/N, in each run
+VDL2_SECONDS = 20.0                         # of the six busy channels, timed in each run
+VDL2_CENTRES_HZ = (50_000.0, 75_000.0, 100_000.0, 125_000.0, 150_000.0, 175_000.0)
+VDL2_LIMIT_PCT = 25.0                       # rule 1: the six channels, of one core
+VDL2_RULE_DB = 16.0                         # rule 2: at this C/N in 25 kHz,
+VDL2_FOUND_PCT = 95.0                       # of the messages
+VDL2_MATCH_S = 0.002                        # a frame returned is the one sent when its burst began this close
+
+
+@dataclass
+class Vdl2Measure:
+    """Rule 1's figures by run; the messages sent and found by C/N; the
+    frames returned that were not sent, and how many came over the noise
+    alone."""
+
+    percent: list[float] = field(default_factory=list)
+    filter_percent: list[float] = field(default_factory=list)
+    loads: list[str] = field(default_factory=list)
+    sent: Counter[float] = field(default_factory=Counter)
+    found: Counter[float] = field(default_factory=Counter)
+    invented: list[str] = field(default_factory=list)
+    noise_frames: int = 0
+    noise_s: float = 0.0
+
+
+def vdl2_found(result: Vdl2Measure, scene: Any, frames: Sequence[vdl2_link.Frame]) -> None:
+    """Find each frame returned among those sent, by when its burst began,
+    all its fields and its ACARS block's; one returned again was not sent
+    twice."""
+    modulator = vdl2_modulator
+    starts = [each.start / scene.rate_hz + each.word_s for each in scene.transmissions]
+    left = [[each.data for each in sent.frames] for sent in scene.transmissions]
+    for frame in frames:
+        place = bisect.bisect_left(starts, frame.time_s - VDL2_MATCH_S)
+        fields = modulator.Frame((frame.source.kind, frame.source.address),
+                                 (frame.destination.kind, frame.destination.address), frame.control, frame.data,
+                                 frame.on_ground, frame.response)
+        block = frame.acars
+        if place < len(starts) and starts[place] < frame.time_s + VDL2_MATCH_S \
+                and fields in scene.transmissions[place].frames and frame.data in left[place] \
+                and block is not None and frame.data == modulator.Block(
+                    block.mode, block.registration, block.acknowledgement, block.label, block.block_id, block.text,
+                    block.more).data():
+            left[place].remove(frame.data)
+            result.found[scene.transmissions[place].level_db] += 1
+        else:
+            result.invented.append(f"at {frame.time_s:.2f} s, {frame.corrected} octets put right: control"
+                                   f" {frame.control:#04x}, {frame.data[:24].hex()}")
+
+
+def decode_vdl2(scene: Any, progress: Callable[[str], None] | None = None) -> list[vdl2_link.Frame]:
+    """A scene at the channel's rate through the core's channel filter: its
+    frames."""
+    filtering = _Channel(ChannelInput(0.0, vdl2_link.CHANNEL_WIDTH_HZ, vdl2_link.CHANNEL_RATE_HZ), 0.0,
+                         scene.rate_hz, 1.0)
+    receiver = vdl2_link.Receiver()
+    frames: list[vdl2_link.Frame] = []
+    step = round(scene.rate_hz)
+    for number, start in enumerate(range(0, scene.end + step, step), 1):
+        frames += receiver.process(filtering.filter.process(scene.block(start, step)))
+        if progress is not None and number % 600 == 0:
+            progress(f"  {number // 60} min of noise")
+    return frames
+
+
+def time_vdl2(seconds: float, seed: int) -> tuple[float, float]:
+    """Six busy channels from the receiver's rate: percent of one core, and
+    the filters' part."""
+    size = block_size(RECEIVER_RATE_HZ)
+    scene = vdl2_modulator.busy(RECEIVER_RATE_HZ, seconds, seed, centres_hz=VDL2_CENTRES_HZ)
+    bank = FilterBank([_Channel(ChannelInput(centre_hz, vdl2_link.CHANNEL_WIDTH_HZ, vdl2_link.CHANNEL_RATE_HZ), 0.0,
+                                RECEIVER_RATE_HZ, 1.0).filter for centre_hz in VDL2_CENTRES_HZ])
+    receivers = [vdl2_link.Receiver() for _ in VDL2_CENTRES_HZ]
+    filtered = decoded = 0
+    blocks = max(1, round(seconds * RECEIVER_RATE_HZ / size))
+    for index in range(blocks):
+        samples = scene.block(index * size, size)
+        began = time.thread_time_ns()
+        parts = bank.process(samples)
+        filtered += time.thread_time_ns() - began
+        began = time.thread_time_ns()
+        for receiver, part in zip(receivers, parts):
+            receiver.process(part)
+        decoded += time.thread_time_ns() - began
+    period = blocks * size / RECEIVER_RATE_HZ
+    return (filtered + decoded) / 1e9 / period * 100, filtered / 1e9 / period * 100
+
+
+def measure_vdl2(options: argparse.Namespace, progress: Callable[[str], None]) -> Vdl2Measure:
+    result = Vdl2Measure()
+    for number in range(options.runs):
+        seed = options.seed + number
+        progress(f"Run {number + 1} of {options.runs}")
+        progress("  processor time")
+        percent, filter_percent = time_vdl2(options.seconds, seed)
+        result.percent.append(percent)
+        result.filter_percent.append(filter_percent)
+        result.loads.append(load())
+        progress("  messages at each C/N")
+        scene = vdl2_modulator.alone(vdl2_link.CHANNEL_RATE_HZ, options.messages, seed)
+        result.sent.update(each.level_db for each in scene.transmissions)
+        vdl2_found(result, scene, decode_vdl2(scene))
+    result.noise_s = options.noise_s
+    progress(f"Noise alone, {options.noise_s:g} s")
+    quiet = vdl2_modulator.quiet(vdl2_link.CHANNEL_RATE_HZ, options.noise_s, options.seed + options.runs)
+    frames = decode_vdl2(quiet, progress)
+    result.noise_frames = len(frames)
+    vdl2_found(result, quiet, frames)
+    return result
+
+
+def vdl2_verdicts(result: Vdl2Measure) -> list[str]:
+    cost = statistics.median(result.percent)
+    level = VDL2_RULE_DB
+    found = 100 * result.found[level] / result.sent[level] if result.sent[level] else 0.0
+    return [
+        f"1. Processor time, the filters included, median of the runs: {len(VDL2_CENTRES_HZ)} channels {cost:.1f}% of"
+        f" one core (rule {VDL2_LIMIT_PCT:g}%): {'passes' if cost < VDL2_LIMIT_PCT else 'fails'}.",
+        f"2. At {level:g} dB in 25 kHz: {found:.1f}% of the messages (rule {VDL2_FOUND_PCT:g}%):"
+        f" {'passes' if found >= VDL2_FOUND_PCT else 'fails'}.",
+        f"3. Messages returned, not sent, over every C/N and {result.noise_s:g} s of noise alone:"
+        f" {len(result.invented)}, {result.noise_frames} of them over the noise alone (rule 0):"
+        f" {'fails' if result.invented else 'passes'}.",
+    ]
+
+
+def vdl2_report(result: Vdl2Measure, options: argparse.Namespace, started: datetime, first_load: str) -> list[str]:
+    modulator = vdl2_modulator
+    lines = [
+        "# VDL Mode 2's decoding: processor time and messages found (VDL Mode 2's spike)",
+        "",
+        f"- Measured on {started:%Y-%m-%d %H:%M} UTC, {options.runs} runs; seeds {options.seed} to"
+        f" {options.seed + options.runs - 1}; then {result.noise_s:g} s of noise alone.",
+        f"- Processor: {processor()}, {os.cpu_count()} logical processors; load average {first_load} at start,"
+        f" {', '.join(result.loads)} after each run's processor time.",
+        f"- Python {platform.python_version()}, NumPy {np.__version__}.",
+        f"- Each run, {options.messages} ACARS messages at each C/N, a burst each, their texts of none to"
+        f" {modulator.TEXT_MAX} characters, each carrier within {modulator.OFFSET_HZ:g} Hz and each clock within"
+        f" {modulator.CLOCK_PPM:g} ppm, over white noise, the C/N the burst's in 25 kHz; and"
+        f" {len(VDL2_CENTRES_HZ)} busy channels at 20 dB from {megas(RECEIVER_RATE_HZ)} MS/s, {options.seconds:g} s.",
+        "",
+        "## Verdicts",
+        "",
+        *vdl2_verdicts(result),
+        "",
+        "## Messages found",
+        "",
+        "| C/N (dB) | Sent | Found |",
+        "| --- | --- | --- |",
+    ]
+    lines += [f"| {level:g} | {result.sent[level]} | {share(result.found[level], result.sent[level])} |"
+              for level in modulator.LEVELS_DB]
+    lines += ["", "## Processor time", "", "Percent of one core, each run:",
+              f"- With the filters: {', '.join(f'{percent:.1f}' for percent in result.percent)}.",
+              f"- The filters alone: {', '.join(f'{percent:.1f}' for percent in result.filter_percent)}."]
+    if result.invented:
+        lines += ["", "## Returned, not sent", ""] + [f"- {each}" for each in result.invented[:20]]
+    return lines
+
+
+def main_vdl2(options: argparse.Namespace, out: TextIO, err: TextIO, started: datetime, first_load: str) -> int:
+    """VDL Mode 2's measure, its tables printed and written."""
+    def progress(line: str) -> None:
+        print(line, file=err, flush=True)
+
+    try:
+        result = measure_vdl2(options, progress)
+    except KeyboardInterrupt:
+        print("Interrupted: no table.", file=err)
+        return EXIT_INTERRUPTED
+    return write_tables("\n".join(vdl2_report(result, options, started, first_load)) + "\n", options, out, err)
+
+
 def positive(kind: type) -> Callable[[str], object]:
     def parse(text: str) -> object:
         value = kind(text)
@@ -4677,6 +4871,7 @@ OWN = {
     "navtex": {"runs": NAVTEX_RUNS, "seconds": NAVTEX_SECONDS, "noise_s": NOISE_S, "messages": NAVTEX_MESSAGES},
     "fax": {"runs": FAX_RUNS, "seconds": FAX_SECONDS, "noise_s": NOISE_S, "charts": FAX_CHARTS},
     "acars": {"runs": ACARS_RUNS, "seconds": ACARS_SECONDS, "noise_s": NOISE_S, "messages": ACARS_MESSAGES},
+    "vdl2": {"runs": VDL2_RUNS, "seconds": VDL2_SECONDS, "noise_s": NOISE_S, "messages": VDL2_MESSAGES},
 }
 
 
@@ -4717,6 +4912,8 @@ def build_parser() -> argparse.ArgumentParser:
                     " chart returned that was not sent, over the noise and a carrier alone too. ACARS's, on"
                     " fictitious aircraft's blocks: the processor time of five busy channels, the blocks found at"
                     " each C/N with no bit, one and two corrected, and any block returned that was not sent, over"
+                    " the noise alone too. VDL Mode 2's, on fictitious aircraft's messages: the processor time of six"
+                    " busy channels, the messages found at each C/N, and any message returned that was not sent, over"
                     " the noise alone too. No receiver, no network.")
     parser.add_argument("--plugin", choices=tuple(OWN), default="adsb",
                         help="the plugin whose decoding is measured (default adsb)")
@@ -4724,7 +4921,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help=f"runs, each with fresh state (default 5, SSTV {SSTV_RUNS}, ISM {ISM_RUNS},"
                              f" AIS {AIS_RUNS}, pagers {PAGERS_RUNS}, FLEX {FLEX_RUNS}, Meteor-M {METEOR_RUNS},"
                              f" FT8 {FT8_RUNS}, FT4 {FT4_RUNS}, LoRa {LORA_RUNS},"
-                             f" NAVTEX {NAVTEX_RUNS}, fax {FAX_RUNS}, ACARS {ACARS_RUNS})")
+                             f" NAVTEX {NAVTEX_RUNS}, fax {FAX_RUNS}, ACARS {ACARS_RUNS},"
+                             f" VDL Mode 2 {VDL2_RUNS})")
     parser.add_argument("--seconds", type=positive(float),
                         help="ADS-B, APRS, ISM, AIS, pagers and FLEX: seconds of signal timed at each rate in each"
                              f" run and each measure (default 10, AIS {AIS_SECONDS:g}, pagers {PAGERS_SECONDS:g},"
@@ -4734,7 +4932,8 @@ def build_parser() -> argparse.ArgumentParser:
                              f" (default {LORA_SECONDS:g}); NAVTEX: seconds of four busy channels timed in each run"
                              f" (default {NAVTEX_SECONDS:g}); fax: seconds of a chart timed in each run"
                              f" (default {FAX_SECONDS:g}); ACARS: seconds of five busy channels timed in each run"
-                             f" (default {ACARS_SECONDS:g})")
+                             f" (default {ACARS_SECONDS:g}); VDL Mode 2: seconds of six busy ones"
+                             f" (default {VDL2_SECONDS:g})")
     parser.add_argument("--warmup-s", type=positive(float),
                         help="ADS-B: seconds of signal decoded first in each run, not timed (default 1)")
     parser.add_argument("--rates", type=rate_list,
@@ -4765,7 +4964,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help=f"AIS: messages at each C/N on each channel in each run (default {AIS_MESSAGES});"
                              f" FLEX: at each C/N in each mode (default {FLEX_MESSAGES}); NAVTEX: at each SNR in each"
                              f" run (default {NAVTEX_MESSAGES}); ACARS: blocks at each C/N in each run"
-                             f" (default {ACARS_MESSAGES})")
+                             f" (default {ACARS_MESSAGES}); VDL Mode 2: messages at each C/N in each run"
+                             f" (default {VDL2_MESSAGES})")
     parser.add_argument("--pages", type=positive(int),
                         help=f"pagers: pages at each C/N at each rate in each run (default {PAGERS_PAGES})")
     parser.add_argument("--charts", type=positive(int),
@@ -4827,6 +5027,8 @@ def main(argv: Sequence[str] | None = None, out: TextIO = sys.stdout, err: TextI
         return main_fax(options, out, err, started, first_load)
     if options.plugin == "acars":
         return main_acars(options, out, err, started, first_load)
+    if options.plugin == "vdl2":
+        return main_vdl2(options, out, err, started, first_load)
     runs: list[Run] = []
     paced_runs: list[PacedRun] = []
     tallies = {rate: Tally() for rate in options.rates}

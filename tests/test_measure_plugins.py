@@ -1609,5 +1609,71 @@ class AcarsRunTest(unittest.TestCase):
                          (plugins.ACARS_RUNS, plugins.ACARS_SECONDS, plugins.ACARS_MESSAGES, plugins.NOISE_S))
 
 
+class Vdl2RulesTest(unittest.TestCase):
+    """VDL Mode 2's rules' arithmetic, on figures given, and its tally."""
+
+    @staticmethod
+    def verdicts(found=95, percent=10.0, invented=()):
+        result = plugins.Vdl2Measure(percent=[percent], invented=list(invented), noise_s=3600.0)
+        result.sent[plugins.VDL2_RULE_DB], result.found[plugins.VDL2_RULE_DB] = 100, found
+        return "\n".join(plugins.vdl2_verdicts(result))
+
+    def test_every_rule_passes(self):
+        text = self.verdicts()
+        self.assertNotIn("fails", text)
+        self.assertRegex(text, r"^1\. .*6 channels 10\.0% of one core \(rule 25%\): passes\.")
+        self.assertRegex(text, r"\n2\. At 16 dB in 25 kHz: 95\.0% of the messages \(rule 95%\): passes\.")
+        self.assertRegex(text, r"\n3\. .* \(rule 0\): passes\.$")
+
+    def test_each_rule_fails_on_its_limit(self):
+        self.assertIn("(rule 25%): fails", self.verdicts(percent=25.0))
+        self.assertIn("(rule 95%): fails", self.verdicts(found=94))
+        self.assertIn("(rule 0): fails", self.verdicts(invented=["a frame"]))
+
+    def test_a_message_returned_twice_or_not_sent_is_invented(self):
+        modulator, link = plugins.vdl2_modulator, plugins.vdl2_link
+        frame = modulator.Frame(data=modulator.Block(text="TEST").data())
+        sent = modulator.Transmission([frame], 42_000, 16.0)
+        scene = modulator.Scene(42_000.0, [sent], 1, sent.end(42_000.0))
+        start_s = 1.0 + sent.word_s
+
+        def returned(time_s, data=frame.data):
+            return link.Frame(time_s, 0.0, 0.0, link.Address(*frame.source), link.Address(*frame.destination), False,
+                              False, 0, data, 0, link.acars_of(data, time_s, 0.0))
+
+        result = plugins.Vdl2Measure()
+        plugins.vdl2_found(result, scene, [returned(start_s, modulator.Block(text="TASK").data()), returned(start_s),
+                                           returned(start_s), returned(0.0)])
+        self.assertEqual((result.found[16.0], len(result.invented)), (1, 3))
+
+
+class Vdl2RunTest(unittest.TestCase):
+    def test_a_short_measure_writes_its_tables(self):
+        # One C/N, one message: a run that never reads its figures.
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(plugins.vdl2_modulator, "alone", functools.partial(
+                    plugins.vdl2_modulator.alone, levels=(16.0,))):
+            output = Path(folder) / "table.md"
+            out, err = io.StringIO(), io.StringIO()
+            status = plugins.main(["--plugin", "vdl2", "--runs", "1", "--seconds", "0.5", "--messages", "1",
+                                   "--noise-s", "1", "--output", str(output)], out, err)
+            self.assertEqual(status, plugins.EXIT_DONE, err.getvalue())
+            text = output.read_text(encoding="utf-8")
+        self.assertEqual(text, out.getvalue())
+        for number in range(1, 4):
+            self.assertRegex(text, rf"\n{number}\. .*(passes|fails)")
+        self.assertEqual([row[0] for row in tables_of(text)[0][1:]],
+                         [f"{level:g}" for level in plugins.vdl2_modulator.LEVELS_DB])
+
+    def test_its_options(self):
+        for argv in (["--plugin", "vdl2", "--slots", "1"], ["--plugin", "vdl2", "--messages", "0"]):
+            with self.subTest(argv=argv), self.assertRaises(SystemExit):
+                with mock.patch("sys.stderr", io.StringIO()):
+                    plugins.parse_options(argv)
+        options = plugins.parse_options(["--plugin", "vdl2"])
+        self.assertEqual((options.runs, options.seconds, options.messages, options.noise_s),
+                         (plugins.VDL2_RUNS, plugins.VDL2_SECONDS, plugins.VDL2_MESSAGES, plugins.NOISE_S))
+
+
 if __name__ == "__main__":
     unittest.main()

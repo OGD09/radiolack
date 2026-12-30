@@ -1571,6 +1571,19 @@ the history under the tag `v0.1.0`.
   returned only whole, its structure, its parities and its check passing
   (`check`), or `CORRECTIONS` wrong bits at most put right (`corrected`),
   and samples lost told by `restart`;
+  `vdl2_link`, VDL Mode 2's decoding blocks from its spike (plugins.md,
+  VDL Mode 2's spike), which the plugin does not take yet, written for
+  Radiolack from ICAO's Annex 10, the facts that it leaves to a manual read
+  in dumpvdl2 and libacars, nothing copied: a D8PSK channel 19 kHz wide at
+  42 kS/s into the frames of its bursts (`Receiver`, `Frame`), the unique
+  word sought at every sample by the phase from each symbol to the next
+  (`_search`), then all its symbols together (`_together`), a burst read
+  once whole, its timing a straight line (`_late`) and its carrier's phase
+  from the symbols' eighth power (`_carrier`); its length with one wrong bit
+  put right (`length_of`), its rows by Reed-Solomon's code on `ccsds`'
+  field (`put_right`), its frames each by its check (`frames_of`), an
+  ACARS block in one as `acars_link`'s `Block` (`acars_of`), and samples
+  lost told by `restart`;
   `acars`, ACARS's plugin (plugins.md, Where ACARS stands), of the
   private family: a channel per box ticked that the band plan in use
   names, and the free one (`_channels`), or the receiver reserved, the
@@ -2449,6 +2462,15 @@ the history under the tag `v0.1.0`.
   and round (`Traffic`), which the fake rtl_tcp program's `acars` device
   serves around 131.725 MHz, and `tests/test_acars.py` tests the plugin
   (`tests/test_radioproc.py` runs it on the device, reserved).
+  `tests/vdl2_modulator.py` makes VDL Mode 2's bursts of fictitious
+  aircraft's ACARS messages, their addresses in the block that ICAO keeps for
+  temporary ones, importing NumPy alone, as the measure loads it from its
+  file, written from ICAO's Annex 10 apart from the decoder: the frames'
+  check and stuffing bit after bit, Reed-Solomon's octets by division, the
+  interleaving, the header and the scrambling, D8PSK through the whole raised
+  cosine at a carrier offset and with the clock off, at a C/N in 25 kHz over
+  white noise (`Transmission`, `Scene`), and the measure's scenes (`alone`,
+  `busy`, `quiet`); `tests/test_vdl2_link.py` tests the blocks against it.
   `tests/drm_modulator.py` is DRM's test
   transmitter, written apart from the decoder: robustness modes A to D
   at every occupancy that each takes (`Service.robustness`,
@@ -2640,8 +2662,13 @@ the history under the tag `v0.1.0`.
   their clocks up to 100 ppm off: the processor time of five busy channels
   from 2.4 MS/s, the blocks found at each C/N with no wrong bit put right,
   one and two at most, and any block returned that was not sent, over an
-  hour of noise alone too; needing no
-  receiver; `tests/test_measure_plugins.py` runs the fourteen briefly,
+  hour of noise alone too; with `--plugin vdl2`, VDL Mode 2's spike
+  (plugins.md, VDL Mode 2's spike), on the test modulator's messages at C/N
+  in 25 kHz from 10 to 20 dB, their carriers up to 1 kHz and their clocks up
+  to 50 ppm off: the processor time of six busy channels next to each other
+  from 2.4 MS/s, the messages found at each C/N, and any message returned
+  that was not sent, over an hour of noise alone too; needing no
+  receiver; `tests/test_measure_plugins.py` runs the fifteen briefly,
   never reading their figures. `watch_plugin.py` (plugins.md, pull request 6) prints a
   plugin's entities, such as ADS-B's aircraft, APRS's stations, the
   ISM sensors, AIS's stations, the pagers' addresses, FT8 and
@@ -2787,6 +2814,9 @@ the history under the tag `v0.1.0`.
   minutes with its defaults. ACARS's: `python3
   tools/measure_plugins.py --plugin acars [--runs N] [--messages M]
   [--seconds S] [--noise-s S] [--seed N] [--output FILE]`; about six
+  minutes with its defaults. VDL Mode 2's: `python3
+  tools/measure_plugins.py --plugin vdl2 [--runs N] [--messages M]
+  [--seconds S] [--noise-s S] [--seed N] [--output FILE]`; about twelve
   minutes with its defaults.
 - DRM's decoder on recordings: `python3 tools/measure_drm.py RECORDING ...
   [--frequency HZ] [--iterations 0,1,2] [--seconds S] [--output FILE]`,
