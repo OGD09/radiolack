@@ -38,8 +38,8 @@ from radiolack.server import _apply_command
 from radiolack.sources import Sources
 from radiolack.spectrum import FRAME_HEADER, FRAME_KIND_SPECTRUM
 from radiolack.store import SETTINGS_FILE, Store
-from tests import (afsk_modulator, ais_modulator, fake_rtl_tcp, flex_modulator, ft8_modulator, ism_modulator,
-                   pocsag_modulator, probe_plugins, satellite_sky, test_aivdm)
+from tests import (acars_modulator, afsk_modulator, ais_modulator, fake_rtl_tcp, flex_modulator, ft8_modulator,
+                   ism_modulator, pocsag_modulator, probe_plugins, satellite_sky, test_aivdm)
 from tests.test_adsb import beast_frames
 from tests.test_engine import ready_messages
 from tests.test_satellites_plugin import needs_sgp4
@@ -1165,8 +1165,8 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         await message_where(subscription, state("source", lambda message: (
             message["centre_hz"], message["sample_rate_hz"]) == (131_875_000, 1_024_000)))
         radio.configure_plugin({"results": ["acars"]}, subscription)
-        sent = {"", "TEST WEATHER REQUEST", "#DFBTEST REPORT PART ONE\nTEST REPORT PART TWO", "TEST WIND 270/45\nGATE 12",
-                "TEST STATION", "ZZAAZZBB12140268"}
+        sent = {"", "TEST WEATHER REQUEST", "#DFBTEST REPORT PART ONE\nTEST REPORT PART TWO",
+                "TEST WIND 270/45\nGATE 12", "TEST STATION", "ZZAAZZBB12140268", acars_modulator.POSITION}
         texts: set[str] = set()
         seen: dict[str, dict] = {}
 
@@ -1178,6 +1178,7 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         await message_where(subscription, heard, timeout=60)
         self.assertEqual(texts, sent)
         self.assertEqual(set(seen), {"QQ-TST", "QQ-ABC"})
+        self.assertEqual(seen["QQ-ABC"]["altitude_ft"], 37_000)
         radio.configure_plugin({"id": "acars", "run": False}, subscription)
         await message_where(subscription, state("source", lambda message: message["centre_hz"] == 145_000_000))
 

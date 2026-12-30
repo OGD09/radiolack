@@ -258,7 +258,11 @@ preferences apart from this computer's.
    `Messages`; `Journal` from an engine older than the field. A plugin
    whose `views` begin with `journal`, the pagers' `["journal",
    "table"]`, shows its journal and its table one at a time, its
-   journal first, a switch between them: Messages | Addresses. An
+   journal first, a switch between them: Messages | Addresses. With a
+   `map` too, ACARS's `["journal", "table", "map"]`, whose
+   `map_once_placed` is true, that switch goes under the map, or before
+   it on a phone; an interface older than that shows ACARS's map above its
+   table, its journal second: compatible. An
    interface older than the field shows both, one under the other, and
    calls the journal Journal: compatible. `keys` is true for a plugin
    that reads with the keys that the user types, LoRa's, whose settings

@@ -17,6 +17,7 @@ NODE = shutil.which("node")
 
 SCRIPT = """
 const t = await import(process.argv[1]);
+const { DEFAULT_UNITS } = await import(new URL('units.js', process.argv[1]));
 const channel = (frequencyHz) => ({ label: 'ACARS', frequencyHz, widthHz: 10000, rateHz: 12000, cost: 1 });
 const EUROPE = [131525000, 131725000, 131825000].map(channel);
 const HELD = { centreHz: 131875000, rateHz: 1024000 };
@@ -26,11 +27,17 @@ const entity = (fields, lastS = NOW) => ({ key: fields.registration, firstS: NOW
 const said = { registration: 'QQ-TST', name_key: 'QQ-TST', flight: 'XX0123', sender: 'aircraft',
   kind: 'Weather request', label: '5U', frequency_hz: 131725000, level_db: 20, complete: true,
   text: 'TEST WIND\\n  270/45', received_s: NOW - 60 };
+const PLACED = Date.UTC(2026, 11, 30, 10, 22, 7) / 1000;
+const placed = { latitude: 45.62003, longitude: -34.35, altitude_ft: 37000, position_s: PLACED, track_deg: 287,
+  speed_kt: 468, next_latitude: 46.5, next_longitude: -40, next_s: PLACED + 1740 };
+const metric = { ...DEFAULT_UNITS, altitude: 'm', speed: 'km_h' };
 const counted = { messages: 3, retransmissions: 0 };
 const heard = [{ ...said, ...counted }, { ...said, ...counted, name: 'The mail', retransmissions: 2 },
   { ...said, ...counted, sender: 'ground', kind: 'Label 5Z', label: '5Z', text: '', flight: undefined },
   { registration: 'QQ-ABC', name_key: 'QQ-ABC', messages: 0, retransmissions: 1 },
   { ...said, ...counted, departure: 'ZZAA', destination: 'ZZBB', on_time: '13:52', out_time: '12:02' },
+  { ...said, ...counted, ...placed, departure: 'ZZAA', destination: 'ZZBB' },
+  { ...said, ...counted, latitude: 45, longitude: -30, altitude_ft: 37000, emergency: true },
 ].map((fields) => entity(fields));
 const line = (fields, sequence = 1) => ({ sequence, timeS: NOW, fields: { ...said, ...fields } });
 const ground = { registration: undefined, name_key: undefined, flight: undefined, sender: 'ground' };
@@ -54,6 +61,13 @@ console.log(JSON.stringify({
     line({ ...ground, kind: 'Label 5Z', text: 'A' })].map((one) => t.acarsLine(one, { 'acars:QQ-ABC': 'Another' })),
   reports: ['out', 'off', 'on', 'in', 'constructor'].map((event) => t.acarsLine(line({ event, event_time: '12:14',
     departure: 'ZZAA', destination: 'ZZBB' }), {}).says),
+  positions: [placed, { ...placed, emergency: true, next_s: undefined },
+    { latitude: -45, longitude: 170, altitude_ft: -40 }]
+    .map((fields) => t.acarsLine(line({ ...fields, kind: 'Position report' }), {}).says),
+  metric: [t.acarsLine(line(placed), {}, metric).says,
+    t.acarsDetails(heard[5], metric).filter(({ name }) => ['Altitude', 'Speed'].includes(name))
+      .map(({ value }) => value)],
+  foot: [heard[2], heard[5]].map((one) => t.acarsFlight(one).map(({ name, long }) => [name, Boolean(long)])),
   named: t.acarsLine(line({}), { 'acars:QQ-TST': 'The mail' }).who,
 }));
 """
@@ -95,10 +109,10 @@ class AcarsTabTest(unittest.TestCase):
             [-60, "QQ-TST", None, 3, "Label 5Z"],
             # Known by the blocks of a message still under way alone.
             [0, "QQ-ABC", None, 0, ""],
-            [-60, "QQ-TST", "XX0123", 3, "Weather request: TEST WIND 270/45"]])
+            *[[-60, "QQ-TST", "XX0123", 3, "Weather request: TEST WIND 270/45"]] * 3])
 
     def test_an_aircraft_s_card(self):
-        plain, named, ground, under_way, flown = self.found["details"]
+        plain, named, ground, under_way, flown, placed, emergency = self.found["details"]
         self.assertEqual(plain, {"Registration": "QQ-TST", "Flight": "XX0123", "Messages": "3",
                                  "Latest": "10:39:00 UTC", "Sent by": "The aircraft", "Type": "Weather request (5U)",
                                  "Received on": "131.725 MHz", "Text": "TEST WIND\n  270/45"})
@@ -109,7 +123,21 @@ class AcarsTabTest(unittest.TestCase):
         self.assertEqual(list(flown.items())[2:7], [
             ("Messages", "3"), ("Route", "ZZAA to ZZBB"), ("Left the gate", "12:02"), ("Landed", "13:52"),
             ("Latest", "10:39:00 UTC")])
+        self.assertEqual(list(placed.items())[3:11], [
+            ("Route", "ZZAA to ZZBB"), ("Position", "45.6200, -34.3500"), ("Reported at", "10:22:07 UTC"),
+            ("Altitude", "37,000 ft"), ("Speed", "468 kt"), ("Track", "287°"),
+            ("Next point", "46.5000, -40.0000 at 10:51 UTC"), ("Latest", "10:39:00 UTC")])
+        self.assertEqual(list(emergency.items())[3:7], [
+            ("Report", "Emergency"), ("Position", "45.0000, -30.0000"), ("Altitude", "37,000 ft"),
+            ("Latest", "10:39:00 UTC")])
         self.assertEqual(self.found["long"], ["Text"])
+
+    def test_the_map_s_foot_says_where_the_aircraft_selected_is(self):
+        unplaced, placed = self.found["foot"]
+        self.assertEqual(unplaced, [["Flight", False]])
+        self.assertEqual([name for name, _ in placed], [
+            "Flight", "Route", "Position", "Reported at", "Altitude", "Speed", "Track", "Next point"])
+        self.assertEqual([name for name, long in placed if long], ["Next point"])
 
     def test_the_messages_come_in_the_order_that_they_were_sent(self):
         self.assertEqual(self.found["order"], [2, 1, 3])
@@ -131,6 +159,17 @@ class AcarsTabTest(unittest.TestCase):
         self.assertEqual(self.found["reports"], [
             f"{says} at 12:14 · ZZAA to ZZBB" for says in ("Left the gate", "Took off", "Landed", "Reached the gate")]
             + [""])
+
+    def test_a_position_report_says_where_the_aircraft_is_and_goes(self):
+        self.assertEqual(self.found["positions"], [
+            "45.6200, -34.3500 · 37,000 ft at 10:22:07 UTC · next 46.5000, -40.0000 at 10:51 UTC",
+            "Emergency · 45.6200, -34.3500 · 37,000 ft at 10:22:07 UTC · next 46.5000, -40.0000",
+            "-45.0000, 170.0000 · -40 ft"])
+
+    def test_altitudes_and_speeds_follow_the_units_chosen(self):
+        says, card = self.found["metric"]
+        self.assertIn(" · 11,278 m at ", says)
+        self.assertEqual(card, ["11,278 m", "867 km/h"])
 
 
 if __name__ == "__main__":

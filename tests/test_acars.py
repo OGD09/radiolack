@@ -271,7 +271,7 @@ class SamplesTest(unittest.TestCase):
             radio.give(samples.astype(np.complex64), CHANNEL_HZ + offset_hz)
         self.assertEqual(sorted(radio.texts()), sorted([
             "", "", "TEST WEATHER REQUEST", "#DFBTEST REPORT PART ONE\nTEST REPORT PART TWO",
-            "TEST WIND 270/45\nGATE 12", "TEST STATION", "ZZAAZZBB12140268"]))
+            "TEST WIND 270/45\nGATE 12", "TEST STATION", "ZZAAZZBB12140268", acars_modulator.POSITION]))
 
 
 class PositionsTest(unittest.TestCase):
@@ -519,7 +519,7 @@ class ChannelsTest(unittest.TestCase):
 class DeclarationTest(unittest.TestCase):
     def test_it_is_private_never_suggested_nor_transmitted(self):
         self.assertEqual((PLUGIN.family, PLUGIN.suggested, PLUGIN.transmit), ("private", {}, ()))
-        self.assertEqual((PLUGIN.views, PLUGIN.journal_name), (("journal", "table"), "Messages"))
+        self.assertEqual((PLUGIN.views, PLUGIN.journal_name), (("journal", "table", "map"), "Messages"))
 
     def test_another_rate_is_refused(self):
         with self.assertRaisesRegex(ValueError, "rather than 12000 Hz"):

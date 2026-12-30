@@ -660,7 +660,8 @@ the history under the tag `v0.1.0`.
   it then out of the problem reports (`Plugin.unreported`), whether its map shows only while
   an entity has a position (`Plugin.map_once_placed`), what its
   journal's view is called (`Plugin.journal_name`), views that begin
-  with the journal shown one at a time, without a map, an entity's lines
+  with the journal shown one at a time, the pagers' without a map, ACARS's
+  under its own, an entity's lines
   and areas for the map (`GEOMETRY_FIELD`), bounded for every plugin by
   `check_geometry`, 10 shapes of 64 points at most, a plugin that gives
   any other stopped (plugins.md, An entity's geometry), the inputs that a setting chooses
@@ -1581,7 +1582,9 @@ the history under the tag `v0.1.0`.
   lacks a block told after `JOINED_S`, incomplete, `MISSING` in its place;
   the out, off, on and in reports read under four labels alone
   (`REPORTS`, `Message.report`), an aircraft's row keeping its flight's
-  (`_Leg`);
+  (`_Leg`); the position reports by `acars_adsc` (`Message.position`),
+  whose latest one places its aircraft on the map with the line to its next
+  waypoints (`position_fields`, `_place`);
   the same block within `REPEATED_S` a retransmission, counted; the types
   in words that a public source names alone (`KINDS`, `SYSTEMS`); Only
   these aircraft (`registrations`, `still_shown`); an entity per
@@ -1589,6 +1592,11 @@ the history under the tag `v0.1.0`.
   saved journal (`journal_line`), and its local output, JSON
   (`json_line`), on port 8441 (`JSON_PORT`); it logs nothing; received
   only, no transmit function, not even greyed;
+  `acars_adsc`, ADS-C's position reports as ACARS carries them, ported
+  from libacars, MIT, at the commit that its docstring names, with the
+  notice that it and `packaging/copyright` keep (`read`, `Report`,
+  `Point`), one that does not read whole, its check included, left to its
+  text;
   `faxplugin`, the weather fax's plugin (plugins.md, Where the fax
   stands), of the open family: a station's channel, chosen among
   `web/fax-stations.json`'s (`stations`, `Station`, its signal's middle,
@@ -1767,7 +1775,7 @@ the history under the tag `v0.1.0`.
   settings, which opens the card that its owner gives, a sheet on one
   view, the foot that its owner fills, the kinds of map (`setKind`),
   whose views it keeps apart, the satellites' out to the whole world and
-  NAVTEX's fitted to its far stations, and
+  NAVTEX's and ACARS's fitted to their far stations and aircraft, and
   the ground track and circle that its owner gives (`setOrbit`), an
   image laid on the map over its background, warped triangle by
   triangle on a layer of its own, with its ground track, the view
@@ -1925,10 +1933,11 @@ the history under the tag `v0.1.0`.
   channels decoded and those outside the span (`acarsChannelsLine`,
   `plugins.js`' `decodedLine`, NAVTEX's too); its messages in the order
   that they were sent (`latestSent`), each with its aircraft, its type and
-  what a report of a flight's times says, its text in parts, what never
-  came apart (`acarsLine`); its table, a row per aircraft, the latest
-  first (`acarsRow`); and an aircraft's card, its flight's route and times
-  among it (`acarsDetails`)),
+  what a report of a flight's times or of its position says, its text in
+  parts, what never came apart (`acarsLine`); its table, a row per
+  aircraft, the latest first (`acarsRow`); an aircraft's card, its
+  flight's route and times and its position among it (`acarsDetails`); and
+  the map's foot (`acarsFlight`)),
   `faxtab.js` (plugins.md, The fax's tab: the line under the head, the
   station and what is heard (`stationLine`); a chart's info line
   (`chartInfo`); a chart drawn as corrected by hand, pixel for pixel as
@@ -2423,6 +2432,8 @@ the history under the tag `v0.1.0`.
   depth and a clock off, at a C/N in 25 kHz over white noise
   (`Transmission`, `Scene`), and the measure's scenes (`alone`, `busy`,
   `quiet`); `tests/test_acars_link.py` tests the blocks against it. It
+  writes ADS-C's reports too, positions far out at sea
+  (`position_report`), which `tests/test_acars_adsc.py` reads. It
   also sends a few fictitious aircraft's messages on three channels round
   and round (`Traffic`), which the fake rtl_tcp program's `acars` device
   serves around 131.725 MHz, and `tests/test_acars.py` tests the plugin

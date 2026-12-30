@@ -294,12 +294,17 @@ def vector_group(track_deg: float, speed_kt: float, climb_ft_min: int = 0, unkno
             + _signed(climb_ft_min, 16, 12) + "00")
 
 
+# QQ-ABC's, far out at sea, with its way.
+POSITION = position_report("QQ-ABC", [
+    position_group(45.62, -34.35, 37_000, 1327.5), vector_group(287, 468),
+    route_group((46.5, -40.0, 37_000), 1740, (47.0, -50.0, 38_000))])
 SENT = (
     (0, 0.2, Block(registration=".QQ-TST", label="Q0", block_id="1", text="S01AXX0123")),
     (100_000, 0.4, Block(registration=".QQ-ABC", label="H1", block_id="4", more=True,
                          text="D07AXX0456#DFBTEST REPORT PART ONE\r\n")),
     (-200_000, 0.6, Block(registration=".QQ-ABC", acknowledgement="7", label="C1", block_id="K",
                           text="TEST WIND 270/45\r\nGATE 12")),
+    (-200_000, 1.4, Block(registration=".QQ-ABC", label="B6", block_id="6", text="L01AXX0456" + POSITION)),
     (0, 1.6, Block(registration=".QQ-TST", label="5U", block_id="2", text="M02AXX0123TEST WEATHER REQUEST")),
     (100_000, 2.2, Block(registration=".QQ-ABC", label="H1", block_id="5", text="D07BXX0456TEST REPORT PART TWO")),
     (0, 3.0, Block(registration=".QQ-TST", label="5U", block_id="2", text="M02AXX0123TEST WEATHER REQUEST")),

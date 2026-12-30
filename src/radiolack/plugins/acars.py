@@ -660,6 +660,8 @@ PLUGIN = Plugin(
     rates=(RATE_HZ * (1 - RATE_TOLERANCE), RATE_HZ * (1 + RATE_TOLERANCE)),
     make=AcarsDecoder, settings=(*(setting for _, setting in BOXES), FREE, ONLY), channels=_channels,
     reserve_planned=_reservation, still_shown=still_shown, entity_s=AIRCRAFT_S,
+    track_s=AIRCRAFT_S,
     entity_names=("aircraft", "aircraft"), notes=((CHANNELS, IN_USE), (PRIVATE, LAW)), names=True,
-    views=("journal", "table"), journal_name="Messages", journal=NAME, no_channels=NO_CHANNELS,
+    views=("journal", "table", "map"), map_once_placed=True, journal_name="Messages", journal=NAME,
+    no_channels=NO_CHANNELS,
     outputs=(LocalOutput("json", "JSON", JSON_PORT, json_lines),))

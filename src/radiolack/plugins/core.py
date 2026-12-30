@@ -884,7 +884,9 @@ class Plugin:
     default, the pagers' Messages. A plugin whose views name its journal
     first, the pagers', shows its journal and its table one at a time, a
     switch between them, its journal first, as a map's plugin shows its
-    table or its journal under its map: Messages | Addresses.
+    table or its journal under its map: Messages | Addresses. With a map
+    too, ACARS's, its journal stays first under the map, which comes last
+    in a phone's switch.
     ``private_errors``, for a plugin of the open family that also hears
     private correspondence, LoRa's, logs and shows an error of its own by
     its type and code lines alone, as the private family's.
@@ -1024,8 +1026,6 @@ class Plugin:
                 and self.journal_name.strip() == self.journal_name and 0 < len(self.journal_name) <= 20) \
                 or (self.journal_name != "Journal" and "journal" not in self.views):
             raise ValueError(f"plugin {self.id}: its journal's name is a short text, for a journal among its views")
-        if self.views[:1] == ("journal",) and "map" in self.views:
-            raise ValueError(f"plugin {self.id}: a journal first goes without a map")
         if self.map_once_placed and "map" not in self.views:
             raise ValueError(f"plugin {self.id}: a map shown once placed is among its views")
         headings = [heading for heading, _ in self.notes]
