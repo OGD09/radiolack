@@ -1165,6 +1165,8 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         await message_where(subscription, state("source", lambda message: (
             message["centre_hz"], message["sample_rate_hz"]) == (131_875_000, 1_024_000)))
         radio.configure_plugin({"results": ["acars"]}, subscription)
+        sent = {"", "TEST WEATHER REQUEST", "#DFBTEST REPORT PART ONE\nTEST REPORT PART TWO", "TEST WIND 270/45\nGATE 12",
+                "TEST STATION", "ZZAAZZBB12140268"}
         texts: set[str] = set()
         seen: dict[str, dict] = {}
 
@@ -1172,10 +1174,9 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
             if isinstance(message, dict) and message.get("type") == "plugin_results" and message["id"] == "acars":
                 seen.update({entity["key"]: entity["fields"] for entity in message["entities"]})
                 texts.update(each["fields"]["text"] for each in message["messages"])
-            return len(texts) >= 5 and seen.get("QQ-TST", {}).get("retransmissions", 0) > 0
+            return texts >= sent and seen.get("QQ-TST", {}).get("retransmissions", 0) > 0
         await message_where(subscription, heard, timeout=60)
-        self.assertEqual(texts, {"", "TEST WEATHER REQUEST", "#DFBTEST REPORT PART ONE\nTEST REPORT PART TWO",
-                                 "TEST WIND 270/45\nGATE 12", "TEST STATION"})
+        self.assertEqual(texts, sent)
         self.assertEqual(set(seen), {"QQ-TST", "QQ-ABC"})
         radio.configure_plugin({"id": "acars", "run": False}, subscription)
         await message_where(subscription, state("source", lambda message: message["centre_hz"] == 145_000_000))
