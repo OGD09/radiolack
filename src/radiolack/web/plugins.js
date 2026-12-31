@@ -261,6 +261,8 @@ export function startChoices(entry, state, radios, shownTunes, plugins, label) {
 
 /** What the channels that a plugin of several decodes at once may cost together (core.MAX_DECODED). */
 export const MAX_DECODED = 6;
+/** The same as the lines under the heads say it. */
+const AT_MOST = 'six at once at most';
 
 /**
  * Samples as they come: a receiver's, or a recording's.
@@ -312,10 +314,10 @@ export function firstDecoded(within) {
 
 /**
  * The line under the head of a plugin of several channels while it runs or
- * waits, NAVTEX's and ACARS's: the frequencies decoded, then those that the
- * span leaves out, or, in amber, that it holds none; null while it is
- * stopped, reads a recording or has no frequency at all, which its state
- * says.
+ * waits, NAVTEX's and ACARS's: the frequencies decoded, those of the span
+ * left out, in amber, as it holds more than are decoded at once, then those
+ * outside it, or, in amber, that it holds none; null while it is stopped,
+ * reads a recording or has no frequency at all, which its state says.
  * @param {PluginState | undefined} state
  * @param {Capture | null} capture  the receiver shown's span
  * @param {(channels: PluginChannel[]) => string} listed  the frequencies as one says them, with their unit
@@ -325,10 +327,13 @@ export function firstDecoded(within) {
 export function decodedLine(state, capture, listed, none) {
   if (!state || (state.state !== 'running' && state.state !== 'waiting') || state.recording || !capture) return null;
   if (!state.channels?.length) return null;
-  const decoded = firstDecoded(channelsWithin(state.channels, capture));
+  const within = channelsWithin(state.channels, capture);
+  const decoded = firstDecoded(within);
   if (!decoded.length) return { text: none, warn: true };
-  const left = state.channels.filter((channel) => !decoded.includes(channel));
-  return { text: `${listed(decoded)} decoded${left.length ? ` · ${listed(left)} outside the span` : ''}`, warn: false };
+  const left = within.filter((channel) => !decoded.includes(channel));
+  const outside = state.channels.filter((channel) => !within.includes(channel));
+  return { text: [`${listed(decoded)} decoded`, left.length ? `${listed(left)} left out, ${AT_MOST}` : '',
+    outside.length ? `${listed(outside)} outside the span` : ''].filter(Boolean).join(' · '), warn: left.length > 0 };
 }
 
 /**

@@ -1,5 +1,5 @@
 """Tests for ACARS's plugin (radiolack/plugins/acars.py), on the test
-modulator's blocks of fictitious aircraft."""
+modulators' blocks of fictitious aircraft, over both of its links."""
 
 import json
 import math
@@ -8,20 +8,25 @@ import unittest
 import numpy as np
 
 from radiolack.bandplan import PLANS, load_plan
-from radiolack.plugins import acars, acars_link
-from radiolack.plugins.acars import MISSING, PLUGIN
+from radiolack.plugins import acars
+from radiolack.plugins.acars import CLASSIC, MISSING, PLUGIN, VDL2
 from radiolack.plugins.core import Block as Samples
-from radiolack.plugins.core import ChannelInput, Output, check_geometry
+from radiolack.plugins.core import Output, Waiting, check_geometry, first_decoded
 from radiolack.recordings import journal_line
-from tests import acars_modulator
+from tests import acars_modulator, vdl2_modulator
 from tests.acars_modulator import (Block, Scene, Transmission, cpdlc, level, position_group, position_report,
                                    route_group, vector_group, words)
 
-RATE_HZ = acars.RATE_HZ
-BLOCK = 1_200
+RECEIVER_HZ = 2_400_000.0
+RATE_HZ = CLASSIC.rate_hz
+BLOCK_S = 0.1
+BLOCK = round(BLOCK_S * RATE_HZ)
 START_S = 1_800_000_000.0
 CHANNEL_HZ = 131_725_000
+VDL2_CHANNEL_HZ = 136_925_000
+ADDRESS = 0xF01B44              # in the block that ICAO keeps for temporary ones
 EUROPE = ((131_525_000, "ACARS"), (131_725_000, "ACARS"), (131_825_000, "ACARS"))
+EUROPE_VDL2 = tuple((hz, "VDL Mode 2") for hz in range(136_675_000, 136_975_001, 25_000))
 
 
 def down(number, text="TEST", more=False, block_id="1", registration=".QQ-TST", label="H1", **fields):
@@ -40,7 +45,7 @@ class Radio:
     going on from one to the next."""
 
     def __init__(self, recorded=False, **settings):
-        self.decoder = PLUGIN.make(RATE_HZ, {**PLUGIN.defaults(), **settings})
+        self.decoder = PLUGIN.make(RECEIVER_HZ, {**PLUGIN.defaults(), **settings})
         self.recorded = recorded
         self.time_s = START_S
         self.lost_s = 0.0
@@ -58,7 +63,7 @@ class Radio:
     def set(self, **settings):
         """New settings, as the core changes the decoder."""
         self.note(self.decoder.finish())
-        decoder = PLUGIN.make(RATE_HZ, {**PLUGIN.defaults(), **settings})
+        decoder = PLUGIN.make(RECEIVER_HZ, {**PLUGIN.defaults(), **settings})
         decoder.carry(self.decoder)
         self.decoder = decoder
 
@@ -67,25 +72,42 @@ class Radio:
         self.lost_s += seconds
         self.note(self.decoder.idle(self.time_s, None))
 
-    def give(self, samples, frequency_hz=CHANNEL_HZ):
-        channel = ChannelInput(float(frequency_hz), acars_link.CHANNEL_WIDTH_HZ, RATE_HZ)
-        for start in range(0, len(samples), BLOCK):
-            part = samples[start:start + BLOCK]
-            self.time_s += len(part) / RATE_HZ
+    def give(self, samples, frequency_hz=CHANNEL_HZ, link=CLASSIC):
+        channel, size = link.channel(frequency_hz), round(BLOCK_S * link.rate_hz)
+        for start in range(0, len(samples), size):
+            part = samples[start:start + size]
+            self.time_s += len(part) / link.rate_hz
             self.note(self.decoder.process(Samples(
-                part, RATE_HZ, frequency_hz, self.time_s, channel=channel, recorded=self.recorded,
+                part, link.rate_hz, frequency_hz, self.time_s, channel=channel, recorded=self.recorded,
                 lost_s=0.0 if self.recorded else self.lost_s)))
             self.lost_s = 0.0
 
     def hear(self, *blocks, frequency_hz=CHANNEL_HZ):
-        """Blocks one after another on a channel, 0.1 s apart."""
+        """Blocks one after another on a classic channel, 0.1 s apart."""
         for each in blocks:
             sent = Transmission(each, 600, 25.0, 200.0, 20.0)
             count = math.ceil((sent.end(RATE_HZ) + 2_400) / BLOCK) * BLOCK
             self.give(Scene(RATE_HZ, [sent], 5, count).block(0, count), frequency_hz)
 
+    def hear_vdl2(self, *sent, frequency_hz=VDL2_CHANNEL_HZ):
+        """Blocks of the aircraft at ``ADDRESS``, or whole frames, one after
+        another on a VDL Mode 2 channel, a burst each."""
+        for each in sent:
+            self.give(burst(each), frequency_hz, VDL2)
+
     def texts(self):
         return [each["text"] for each in self.messages]
+
+
+def burst(sent):
+    """A VDL Mode 2 channel's samples, the burst of a block or of a frame
+    among them."""
+    if isinstance(sent, Block):
+        sent = vdl2_modulator.carried(vdl2_modulator.Block(**vars(sent)), ADDRESS)
+    sent = vdl2_modulator.Transmission([sent], 2_100, 25.0, 200.0, 20.0)
+    size = round(BLOCK_S * VDL2.rate_hz)
+    count = math.ceil((sent.end(VDL2.rate_hz) + 2 * size) / size) * size
+    return vdl2_modulator.Scene(VDL2.rate_hz, [sent], 5, count).block(0, count)
 
 
 class MessagesTest(unittest.TestCase):
@@ -98,8 +120,8 @@ class MessagesTest(unittest.TestCase):
         self.assertAlmostEqual(level_db, 25 + 10 * math.log10(25_000), delta=1.0)
         self.assertAlmostEqual(fields.pop("received_s"), START_S + 0.13, delta=0.2)
         shown = {"sender": "aircraft", "kind": "Aircraft systems, flight data unit", "label": "H1",
-                 "frequency_hz": CHANNEL_HZ, "complete": True, "text": "#DFBTEST\nREPORT<SOH>", "flight": "XX0123",
-                 "registration": "QQ-TST", "name_key": "QQ-TST"}
+                 "frequency_hz": CHANNEL_HZ, "link": "ACARS", "complete": True, "text": "#DFBTEST\nREPORT<SOH>",
+                 "flight": "XX0123", "registration": "QQ-TST", "name_key": "QQ-TST"}
         self.assertEqual(fields, {"says": "QQ-TST, XX0123, from the aircraft, Aircraft systems, flight data unit: "
                                           "#DFBTEST<CR><LF>REPORT<SOH>", **shown})
         entity = dict(radio.entities["QQ-TST"])
@@ -157,6 +179,77 @@ class MessagesTest(unittest.TestCase):
         radio.wait(acars.ANSWERED_S + 1)
         radio.hear(answer)
         self.assertEqual(len(radio.messages), 2)
+
+
+class LinksTest(unittest.TestCase):
+    """VDL Mode 2's messages beside classic ACARS's."""
+
+    def test_a_vdl_mode_2_message_gives_its_link_and_its_aircraft_s_address(self):
+        radio = Radio()
+        radio.hear_vdl2(down("M01A", label="5U"), up("K", "GATE 12"))
+        self.assertEqual([each["says"] for each in radio.messages],
+                         ["QQ-TST, XX0123, from the aircraft, Weather request: TEST",
+                          "QQ-TST, from the ground, Cabin printer: GATE 12"])
+        entity = radio.entities["QQ-TST"]
+        for each in (*radio.messages, entity):      # whichever end is the aircraft's
+            self.assertEqual((each["frequency_hz"], each["link"], each["icao_address"]),
+                             (VDL2_CHANNEL_HZ, "VDL Mode 2", "F01B44"))
+        self.assertAlmostEqual(radio.messages[0]["received_s"], START_S + 0.05, delta=0.1)
+        self.assertAlmostEqual(entity["level_db"], 25 + 10 * math.log10(25_000), delta=1.0)
+        # A classic message gives no address, which its aircraft keeps.
+        radio.hear(down("M02A", block_id="2"))
+        self.assertEqual((radio.messages[-1]["link"], radio.messages[-1].get("icao_address")), ("ACARS", None))
+        entity = radio.entities["QQ-TST"]
+        self.assertEqual((entity["messages"], entity["link"], entity["icao_address"]), (3, "ACARS", "F01B44"))
+
+    def test_a_message_goes_on_and_comes_again_over_the_other_link(self):
+        radio = Radio()
+        radio.hear_vdl2(down("D07A", "ONE ", True, "4"))
+        radio.hear(down("D07B", "END", block_id="5"))
+        radio.hear_vdl2(down("D07B", "END", block_id="5"))
+        self.assertEqual(radio.texts(), ["ONE END"])
+        self.assertEqual(radio.entities["QQ-TST"]["retransmissions"], 1)
+
+    def test_a_message_told_late_gives_its_aircraft_s_flight_and_address_alone(self):
+        radio = Radio()
+        radio.hear_vdl2(down("D07A", "ONE ", True, "4"))
+        radio.hear(up("K", "GATE 12"))
+        radio.wait(acars.JOINED_S["aircraft"] + 1)
+        self.assertEqual(radio.texts(), ["GATE 12", f"ONE {MISSING}"])
+        entity = radio.entities["QQ-TST"]
+        self.assertEqual((entity["text"], entity["link"], entity["flight"], entity["icao_address"]),
+                         ("GATE 12", "ACARS", "XX0123", "F01B44"))
+
+    def test_the_frames_without_an_acars_block_are_left_out(self):
+        radio = Radio()
+        radio.hear_vdl2(vdl2_modulator.Frame(control=0x01), vdl2_modulator.Frame(control=0xAF, data=b"\x82TEST"),
+                        down("M01A"))
+        self.assertEqual((radio.texts(), list(radio.entities)), (["TEST"], ["QQ-TST"]))
+
+    def test_a_loss_and_a_recording_s_hole_end_the_burst_under_way(self):
+        size = round(BLOCK_S * VDL2.rate_hz)
+        samples = burst(down("M01A", "TEST " * 40))
+        for recorded in (False, True):
+            radio = Radio(recorded=recorded)
+            radio.give(samples[:size], VDL2_CHANNEL_HZ, VDL2)
+            radio.time_s += BLOCK_S
+            radio.lost_s = BLOCK_S
+            radio.give(samples[2 * size:], VDL2_CHANNEL_HZ, VDL2)
+            with self.subTest(recorded=recorded):
+                self.assertEqual(radio.messages, [])
+                began_s = radio.time_s
+                radio.hear_vdl2(down("M02A"))
+                self.assertEqual(radio.texts(), ["TEST"])
+                # Timed by the clock, the samples lost included.
+                self.assertAlmostEqual(radio.messages[0]["received_s"], began_s + 0.05, delta=0.1)
+
+    def test_a_channel_off_its_link_s_rate_waits(self):
+        decoder = PLUGIN.make(2_345_678.0, PLUGIN.defaults())
+        for link, frequency_hz, needed in ((CLASSIC, CHANNEL_HZ, "12 kS/s"), (VDL2, VDL2_CHANNEL_HZ, "42 kS/s")):
+            with self.subTest(link=link.name), self.assertRaisesRegex(
+                    Waiting, f"^its channel needs {needed}: choose another sample rate than 2.34568 MS/s$"):
+                decoder.process(Samples(np.zeros(100, np.complex64), link.rate_hz * 1.001, frequency_hz, START_S,
+                                        channel=link.channel(frequency_hz)))
 
 
 class JoinTest(unittest.TestCase):
@@ -571,64 +664,107 @@ class OutputsTest(unittest.TestCase):
         self.assertRegex(frame.pop("time"), r"^2027-01-15T08:00:00\.\d{3}Z$")
         frame.pop("level_db")
         self.assertEqual(frame, {
-            "frequency_hz": CHANNEL_HZ, "sender": "aircraft", "registration": "QQ-TST", "flight": "XX0123",
-            "number": "M01A", "label": "5U", "sublabel": None, "type": "Weather request", "acknowledgement": None,
-            "blocks": 1, "complete": True, "text": "TEST\r\nONE",
+            "frequency_hz": CHANNEL_HZ, "link": "ACARS", "sender": "aircraft", "registration": "QQ-TST",
+            "icao_address": None, "flight": "XX0123", "number": "M01A", "label": "5U", "sublabel": None,
+            "type": "Weather request", "acknowledgement": None, "blocks": 1, "complete": True, "text": "TEST\r\nONE",
             "event": None, "event_time": None, "departure": None, "destination": None, "position": None,
             "cpdlc": None})
         self.assertEqual((broadcast["registration"], broadcast["flight"], broadcast["number"]), (None, None, None))
         self.assertEqual(acars.json_lines(["{}", "[]"]), b"{}\n[]\n")
+        radio.hear_vdl2(up("K", "GATE 12"))
+        self.assertEqual(radio.journal[-1][1],
+                         "136.925 MHz, VDL Mode 2, QQ-TST, from the ground, Cabin printer: GATE 12")
+        frame = json.loads(radio.frames[-1])
+        self.assertEqual((frame["frequency_hz"], frame["link"], frame["icao_address"]),
+                         (VDL2_CHANNEL_HZ, "VDL Mode 2", "F01B44"))
+
+
+def chosen(changes, planned):
+    """What its settings choose among a plan's frequencies: the frequencies
+    of each link, in the order that they are decoded."""
+    channels = PLUGIN.channels_for({**PLUGIN.defaults(), **changes}, planned)
+    return {link: [round(each.frequency_hz) for each in channels if each.label == link] for link in acars.LINKS}
 
 
 class ChannelsTest(unittest.TestCase):
-    def test_every_plan_s_channels_have_a_box(self):
-        boxes = {hz for hz, _ in acars.BOXES}
+    def test_every_plan_s_channels_have_a_box_under_their_link(self):
+        ticked = {setting.key: True for _, _, setting in acars.BOXES}
         named = set()
         for plan in PLANS:
             planned = load_plan(plan).decoder_frequencies("acars")
             with self.subTest(plan=plan):
-                channels = PLUGIN.channels_for(PLUGIN.defaults(), planned)
-                self.assertEqual([each.frequency_hz for each in channels], [hz for hz, _ in planned])
-                self.assertGreaterEqual(len(channels), 3)
-                named |= {hz for hz, _ in planned}
-        self.assertEqual(named, boxes)
+                self.assertEqual({(hz, link) for link, each in chosen(ticked, planned).items() for hz in each},
+                                 set(planned))
+                offered = PLUGIN.offered(PLUGIN.defaults(), planned)
+                self.assertEqual(offered, {setting.key: () for link, hz, setting in acars.BOXES
+                                           if (hz, link.name) not in planned})
+                named |= set(planned)
+        self.assertEqual(named, {(hz, link.name) for link, hz, _ in acars.BOXES})
 
     def test_its_settings_choose_its_channels(self):
-        for changes, expected in (({}, [131_525_000, 131_725_000, 131_825_000]),
-                                  ({"f131525": False}, [131_725_000, 131_825_000]),
-                                  ({"free_hz": 131_125_000}, [131_525_000, 131_725_000, 131_825_000, 131_125_000]),
-                                  ({"free_hz": 131_525_000}, [131_525_000, 131_725_000, 131_825_000])):
+        classic, vdl2 = [131_525_000, 131_725_000, 131_825_000], list(range(136_975_000, 136_849_999, -25_000))
+        for changes, expected, expected_vdl2 in (
+                ({}, classic, vdl2),                                # the first six of VDL Mode 2's, from the top
+                ({"f131525": False, "f136975": False}, classic[1:], vdl2[1:]),
+                ({"f136675": True, "f136825": True}, classic, [*vdl2, 136_825_000, 136_675_000]),
+                ({"free_hz": 131_125_000}, [131_125_000, *classic], [131_125_000, *vdl2]),     # both ways, first
+                ({"free_hz": 131_725_000}, [131_725_000, 131_525_000, 131_825_000], [131_725_000, *vdl2]),
+                ({"free_hz": 136_850_000}, [136_850_000, *classic], [136_850_000, *vdl2[:-1]])):
             with self.subTest(changes=changes):
-                channels = PLUGIN.channels_for({**PLUGIN.defaults(), **changes}, EUROPE)
-                self.assertEqual([each.frequency_hz for each in channels], expected)
-        self.assertEqual([each.label for each in PLUGIN.channels_for({**PLUGIN.defaults(), "free_hz": 130_025_000},
-                                                                     ())], ["130.025 MHz"])
+                self.assertEqual(chosen(changes, EUROPE + EUROPE_VDL2),
+                                 {"ACARS": expected, "VDL Mode 2": expected_vdl2})
+        self.assertEqual(chosen({"free_hz": 130_025_000}, ()), {"ACARS": [130_025_000], "VDL Mode 2": [130_025_000]})
 
     def test_a_reserved_receiver_holds_the_most_channels(self):
         asia = tuple((hz, "ACARS") for hz in (128_800_000, 131_450_000, 131_550_000, 131_725_000, 131_850_000))
+        six = tuple(range(136_850_000, 136_975_001, 25_000))
+        every = {setting.key: True for _, _, setting in acars.BOXES}
         for changes, planned, centre_hz, held in (
-                ({}, EUROPE, 131_875_000, (131_525_000, 131_725_000, 131_825_000)),
+                ({}, EUROPE + EUROPE_VDL2, 131_875_000, (131_525_000, 131_725_000, 131_825_000)),
                 ({}, asia, 131_900_000, (131_450_000, 131_550_000, 131_725_000, 131_850_000)),
                 ({"free_hz": 131_475_000}, EUROPE, 131_875_000, (131_475_000, 131_525_000, 131_725_000, 131_825_000)),
-                ({"free_hz": 129_125_000}, (), 129_175_000, (129_125_000,))):
+                ({"free_hz": 129_125_000}, (), 129_175_000, (129_125_000,)),
+                ({"band": "136"}, EUROPE + EUROPE_VDL2, 137_025_000, six),
+                ({"band": "136", **every}, EUROPE + EUROPE_VDL2, 137_025_000, six),    # the others left out
+                # Heard both ways, the frequency typed takes the place of two.
+                ({"band": "136", "free_hz": 136_700_000}, EUROPE_VDL2, 137_025_000, (136_700_000, *six[2:])),
+                ({"band": "136", "free_hz": 129_125_000}, EUROPE_VDL2, 137_025_000, six),
+                ({"band": "136", "free_hz": 129_125_000}, EUROPE, 129_175_000, (129_125_000,))):
             with self.subTest(changes=changes, planned=planned):
-                reservation = PLUGIN.reservation({**PLUGIN.defaults(), **changes}, planned)
+                settings = {**PLUGIN.defaults(), **changes}
+                reservation = PLUGIN.reservation(settings, planned)
                 self.assertEqual((reservation.centre_hz, reservation.channels_hz), (centre_hz, held))
                 for each in held:
-                    self.assertTrue(5_000 < centre_hz - each <= 0.45 * reservation.rates_hz[0] - 5_000)
-        self.assertEqual(PLUGIN.reservation(PLUGIN.defaults(), EUROPE).label, "131.525, 131.725 and 131.825 MHz")
-        with self.assertRaisesRegex(ValueError, "ACARS cannot reserve the receiver: no channel to decode"):
-            PLUGIN.reservation(PLUGIN.defaults(), ())
+                    self.assertTrue(9_500 < centre_hz - each <= 0.45 * reservation.rates_hz[0] - 9_500)
+                self.assertEqual(reservation.min_bandwidth_hz, 2 * (centre_hz - held[0] + 9_500))
+                decoded = first_decoded(each for each in PLUGIN.channels_for(settings, planned)
+                                        if each.frequency_hz in held)
+                self.assertEqual({each.frequency_hz for each in decoded}, set(held))
+
+    def test_a_reservation_s_label_names_its_channels(self):
+        americas = tuple((hz, "VDL Mode 2") for hz in (136_850_000, 136_900_000, 136_925_000, 136_950_000, 136_975_000))
+        for band, planned, label in (("131", EUROPE, "131.525, 131.725 and 131.825 MHz"),
+                                     ("136", EUROPE_VDL2, "136.850 to 136.975 MHz"),
+                                     ("136", americas, "136.850 and 136.900 to 136.975 MHz"),
+                                     ("136", EUROPE_VDL2[-2:], "136.950 and 136.975 MHz"),
+                                     ("136", EUROPE_VDL2[-1:], "136.975 MHz")):
+            with self.subTest(band=band, label=label):
+                self.assertEqual(PLUGIN.reservation({**PLUGIN.defaults(), "band": band}, planned).label, label)
+
+    def test_a_reservation_without_a_channel_says_why(self):
+        for changes, planned, why in (
+                ({}, (), "no channel to decode: tick one of the band plan's"),
+                ({"band": "136"}, EUROPE, "no channel to decode at 136 MHz, VDL Mode 2: choose another Band"),
+                ({}, EUROPE_VDL2, "no channel to decode at 131 MHz, ACARS: choose another Band")):
+            with self.subTest(why=why), self.assertRaisesRegex(
+                    ValueError, f"^ACARS cannot reserve the receiver: {why}"):
+                PLUGIN.reservation({**PLUGIN.defaults(), **changes}, planned)
 
 
 class DeclarationTest(unittest.TestCase):
     def test_it_is_private_never_suggested_nor_transmitted(self):
         self.assertEqual((PLUGIN.family, PLUGIN.suggested, PLUGIN.transmit), ("private", {}, ()))
         self.assertEqual((PLUGIN.views, PLUGIN.journal_name), (("journal", "table", "map"), "Messages"))
-
-    def test_another_rate_is_refused(self):
-        with self.assertRaisesRegex(ValueError, "rather than 12000 Hz"):
-            PLUGIN.make(24_000.0, PLUGIN.defaults())
 
 
 if __name__ == "__main__":

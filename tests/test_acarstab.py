@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import unittest
 
-from radiolack.plugins import acars
+from radiolack.plugins import acars, core
 from radiolack.server import WEB_DIR
 
 NODE = shutil.which("node")
@@ -19,8 +19,11 @@ SCRIPT = """
 const t = await import(process.argv[1]);
 const { DEFAULT_UNITS } = await import(new URL('units.js', process.argv[1]));
 const channel = (frequencyHz) => ({ label: 'ACARS', frequencyHz, widthHz: 10000, rateHz: 12000, cost: 1 });
+const vdl2 = (frequencyHz) => ({ label: 'VDL Mode 2', frequencyHz, widthHz: 19000, rateHz: 42000, cost: 1 });
 const EUROPE = [131525000, 131725000, 131825000].map(channel);
+const BOTH = [...EUROPE, ...[0, 1, 2, 3, 4, 5].map((place) => vdl2(136975000 - 25000 * place))];
 const HELD = { centreHz: 131875000, rateHz: 1024000 };
+const HELD_136 = { centreHz: 137025000, rateHz: 1024000 };
 const state = (fields) => ({ id: 'acars', state: 'running', recording: null, channels: EUROPE, ...fields });
 const NOW = Date.UTC(2026, 11, 30, 10, 40) / 1000;
 const entity = (fields, lastS = NOW) => ({ key: fields.registration, firstS: NOW - 900, lastS, news: 1, fields });
@@ -51,6 +54,13 @@ console.log(JSON.stringify({
   lines: [t.acarsChannelsLine(state({}), HELD),
     t.acarsChannelsLine(state({ channels: [channel(128800000), ...EUROPE] }), HELD),
     t.acarsChannelsLine(state({ state: 'waiting' }), { centreHz: 145e6, rateHz: 2.4e6 })],
+  links: [[BOTH, HELD], [BOTH, HELD_136], [BOTH, { centreHz: 145e6, rateHz: 2.4e6 }],
+    // Two next to each other, a seventh ticked, one more frequency heard both ways, and everything at 8 MS/s.
+    [[vdl2(136975000), vdl2(136950000), vdl2(136900000)], HELD_136], [[...BOTH, vdl2(136725000)], HELD_136],
+    [[channel(136650000), vdl2(136650000), ...BOTH], HELD_136],
+    [[channel(136650000), vdl2(136650000), ...BOTH], { centreHz: 145e6, rateHz: 2.4e6 }],
+    [BOTH, { centreHz: 134.2e6, rateHz: 8e6 }]]
+    .map(([channels, capture]) => t.acarsChannelsLine(state({ channels }), capture)),
   silent: [t.acarsChannelsLine(undefined, HELD), t.acarsChannelsLine(state({ state: 'off' }), HELD),
     t.acarsChannelsLine(state({ channels: [] }), HELD), t.acarsChannelsLine(state({}), null),
     t.acarsChannelsLine(state({ recording: { name: 'r' } }), HELD)],
@@ -64,6 +74,9 @@ console.log(JSON.stringify({
   wide: heard.map((one) => t.acarsDetails(one).filter(({ wide }) => wide)
     .map(({ name, value }) => [name, value])),
   long: t.acarsDetails(heard[0]).filter(({ long }) => long).map(({ name }) => name),
+  linked: [{ link: 'ACARS' }, { link: 'VDL Mode 2', icao_address: 'F01B44', frequency_hz: 136925000 }]
+    .map((fields) => t.acarsDetails(entity({ ...said, ...counted, ...fields }))
+      .filter(({ name }) => ['Registration', 'ICAO address', 'Flight', 'Received on'].includes(name))),
   order: t.latestSent([line({ received_s: NOW - 660 }, 3), line({}, 2), line({ received_s: NOW - 90 }, 1)])
     .map(({ sequence }) => sequence),
   messages: [line({}), line({ sender: 'ground', flight: undefined, text: '' }),
@@ -97,6 +110,8 @@ class AcarsTabTest(unittest.TestCase):
         text = (WEB_DIR / "acarstab.js").read_text()
         self.assertEqual(self.found["id"], acars.ID)
         self.assertIn(f"const MISSING = '{acars.MISSING}'", text)
+        self.assertIn(f"const VDL2 = '{acars.VDL2.name}'", text)
+        self.assertIn(f"const STEP_HZ = {acars.VDL2_STEP_HZ:_};", text)
         self.assertIn(f"const STATION_KIND = '{acars.KINDS['SQ']}'", text)
         reports = re.search(r"const REPORTS = \{(.*)\}", text).group(1)
         self.assertEqual(tuple(re.findall(r"(\w+): '", reports)), acars.EVENTS)
@@ -106,6 +121,21 @@ class AcarsTabTest(unittest.TestCase):
             {"text": "131.525, 131.725 and 131.825 MHz decoded", "warn": False},
             {"text": "131.525, 131.725 and 131.825 MHz decoded · 128.800 MHz outside the span", "warn": False},
             {"text": "None of its channels within the span: tune near one, such as 131.525 MHz.", "warn": True}])
+
+    def test_the_line_names_vdl_mode_2_s_channels_by_their_ends_and_those_left_out_in_amber(self):
+        classic, top = "131.525, 131.725 and 131.825 MHz", "136.850 to 136.975 MHz"
+        self.assertEqual([(line["text"], line["warn"]) for line in self.found["links"]], [
+            (f"{classic} decoded · {top} outside the span", False),
+            (f"{top} decoded · {classic} outside the span", False),
+            ("None of its channels within the span: tune near one, such as 131.525 or 136.975 MHz.", True),
+            ("136.900, 136.950 and 136.975 MHz decoded", False),
+            (f"{top} decoded · 136.725 MHz left out, six at once at most · {classic} outside the span", True),
+            ("136.650 and 136.900 to 136.975 MHz decoded · 136.850 and 136.875 MHz left out, six at once at most · "
+             f"{classic} outside the span", True),
+            ("None of its channels within the span: tune near one, such as 136.650 MHz.", True),
+            ("131.525, 131.725, 131.825 and 136.925 to 136.975 MHz decoded · 136.850 to 136.900 MHz left out, six at "
+             "once at most", True)])
+        self.assertEqual(core.MAX_DECODED, 6)       # the six that the line, and the settings' note, say
 
     def test_no_line_while_stopped_without_a_channel_or_a_receiver_or_on_a_recording(self):
         self.assertEqual(self.found["silent"], [None] * 5)
@@ -150,6 +180,14 @@ class AcarsTabTest(unittest.TestCase):
             *[[]] * 7,
             [["Says", "CLIMB TO AND MAINTAIN FL370\nREPORT LEVEL FL370"], ["Answers", "REQUEST CLIMB TO FL370"]],
             [["Says", "MAYDAY MAYDAY MAYDAY\nDESCENDING TO FL100"]]])
+
+    def test_a_card_says_vdl_mode_2_and_the_address_that_it_gives(self):
+        classic, digital = self.found["linked"]
+        self.assertEqual(classic, [{"name": "Registration", "value": "QQ-TST"}, {"name": "Flight", "value": "XX0123"},
+                                   {"name": "Received on", "value": "131.725 MHz"}])
+        self.assertEqual(digital, [{"name": "Registration", "value": "QQ-TST"},
+                                   {"name": "ICAO address", "value": "F01B44"}, {"name": "Flight", "value": "XX0123"},
+                                   {"name": "Received on", "value": "136.925 MHz, VDL Mode 2", "wide": True}])
 
     def test_what_controllers_and_pilots_say_a_call_for_help_apart(self):
         self.assertEqual(self.found["exchanges"], [

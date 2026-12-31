@@ -204,6 +204,7 @@ radio program, only on receiver drivers.
 | 2026-12-30 | ACARS's out, off, on and in times, approved on a second mock-up as it was drawn ([`plugins.md`](plugins.md), ACARS's tab): said in words above a message's text, and in the aircraft's card with its route. Read under four labels alone, QP, QQ, QR and QS, which two open decoders lay out alike, as no public document gives their layout; the others stay text, and a time shows as sent, without UTC. ACARS's own icon in Decode, a message with an aircraft in it. |
 | 2026-12-30 | ACARS's position reports and map, approved on a third mock-up as it was drawn ([`plugins.md`](plugins.md), ACARS's tab): the reports that aircraft send to control centres (ADS-C), ported from libacars (MIT), said in words above a message's text and in the aircraft's card, "Emergency" first when one signals it. The map shows once a position came, above Messages \| Aircraft, and last on a phone, Messages \| Aircraft \| Map, the messages staying first. The controllers' messages follow in a pull request of their own. Set aside: the map first on a phone. |
 | 2026-12-30 | ACARS's controllers' and pilots' messages (CPDLC), approved on a fourth mock-up as it was drawn ([`plugins.md`](plugins.md), ACARS's tab): in words above a message's text, a phrase a line, with the message that each answers when it came, a pilot's call for help in amber, and in the aircraft's row and card. The phrases are those that ICAO publishes; their coding is ported from libacars (MIT). A message that does not read whole shows as received, never in part. |
+| 2026-12-31 | VDL Mode 2 in ACARS, approved on a fifth mock-up as it was drawn ([`plugins.md`](plugins.md), ACARS's channels and ACARS's tab): a box per channel, those of the band plan in use alone; six decoded at once, those that the user ticks, the first six from 136.975 MHz down at first, the tab naming in amber those left out beyond; one more frequency decoded over both links; a reserved receiver set to one link, as its setting Band chooses, the two lying 5 MHz apart; the aircraft's ICAO address in its card. Set aside: every channel at once, the limit of six raised. |
 
 ## Scope
 
@@ -796,7 +797,8 @@ receivers hear into data.
    its flights' times, its position reports with their map and what
    controllers and pilots say; VDL Mode 2's spike's three rules passed on
    2026-12-30 too ([`plugins.md`](plugins.md), VDL Mode 2's spike's
-   result), and its place in the plugin comes next. The map's online tiles, brought forward, are done (0.33.0, and the satellite background in 0.37.1).
+   result), and it joined the plugin on 2026-12-31, no aircraft received
+   over it yet either. The map's online tiles, brought forward, are done (0.33.0, and the satellite background in 0.37.1).
 
 Done when, for ADS-B's step: started with `--decode adsb` next to the
 receivers, Radiolack shows the aircraft within reach in a table and on

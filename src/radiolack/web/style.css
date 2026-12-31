@@ -1108,6 +1108,9 @@ ol.journal .frame { display: block; margin-top: 1px; color: var(--muted); font: 
 /* Settings that share a group, the ISM sensors' protocols by family: under their heading, as a part's. */
 #pane-settings .setting-group { margin: 14px 0 4px; padding: 0; border: 0; min-width: 0; }
 #pane-settings .setting-group legend { padding: 0; margin-bottom: 2px; font-size: 11px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); }
+/* ACARS's channels, a box each. */
+#pane-settings .box-columns { columns: 2; column-gap: 12px; }
+#pane-settings .box-columns .check { break-inside: avoid; margin: 0; padding: 4px 0; font-variant-numeric: tabular-nums; }
 #pane-settings .output-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; }
 #pane-settings .output-row input[type="text"] { width: 7em; font-variant-numeric: tabular-nums; }
 #pane-settings .output-status { margin: 2px 0 0; }

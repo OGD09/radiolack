@@ -23,7 +23,7 @@ LISTED_RATES_HZ = (62_500.0, 96_000.0, 125_000.0, 192_000.0, 250_000.0, 256_000.
                    768_000.0, 912_000.0, 1e6, 2e6, 2.5e6, 3e6, 4e6, 5e6, 6e6, 7e6, 8e6)
 OFFERED_RATES_HZ = sorted({*rtltcp.MENU_RATES_HZ, *soapy.COMMON_RATES_HZ, *LISTED_RATES_HZ})
 PLAN = ((14_074_000, "FT8"), (433_775_000, "LoRa APRS"), (868_100_000, "LoRaWAN"), (869_525_000, "Meshtastic"),
-        (518_000, "NAVTEX"), (131_725_000, "ACARS"))
+        (518_000, "NAVTEX"), (131_725_000, "ACARS"), (136_975_000, "VDL Mode 2"))
 SAMPLES = 32_768                # more than any channel's filter remembers
 
 
@@ -128,8 +128,9 @@ class ChannelRatesTest(unittest.TestCase):
         for taken in channels_taken():
             if not taken.plugin.reserves:
                 continue
-            # FT8 reserves its receiver for WSPR's band hopping alone.
-            settings = {**taken.settings, **({"hopping": True} if "hopping" in taken.settings else {})}
+            # FT8 reserves its receiver for WSPR's band hopping alone, ACARS on the band of one link.
+            settings = {**taken.settings, **({"hopping": True} if "hopping" in taken.settings else {}),
+                        **({"band": "136"} if taken.channel.label == "VDL Mode 2" else {})}
             reservation = taken.plugin.reservation(settings, taken.plan)
             for rate_hz in reservation.rates_hz:
                 with self.subTest(plugin=taken.plugin.id, channel_rate_hz=taken.channel.rate_hz, rate_hz=rate_hz):

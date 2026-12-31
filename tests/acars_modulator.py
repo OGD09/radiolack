@@ -252,9 +252,8 @@ def quiet(rate_hz: float, seconds: float, seed: int) -> Scene:
 
 ACARS_HZ = 131_725_000          # Traffic's middle channel
 TRAFFIC_S = 6.0                 # its messages come back this often
-# Each block's channel, in hertz from ACARS_HZ, its start and itself: a link test, a message in two blocks, on two
-# channels, one sent again, one from the ground, its answer, a ground station's own broadcast, a take-off, and a pilot's
-# call for help.
+
+
 def position_report(registration: str, groups: Sequence[str], ground: str = "ZZZZCAA", kind: str = "ADS") -> str:
     """The text of an ADS-C message, as ``acars_adsc`` reads it, or of
     another ``kind`` in the same envelope: a ground address that no centre
@@ -337,6 +336,9 @@ def fix(name: str) -> str:
 POSITION = position_report("QQ-ABC", [
     position_group(45.62, -34.35, 37_000, 1327.5), vector_group(287, 468),
     route_group((46.5, -40.0, 37_000), 1740, (47.0, -50.0, 38_000))])
+# Each block's channel, in hertz from ACARS_HZ, its start and itself: a link test, a message in two blocks, on two
+# channels, one sent again, one from the ground, its answer, a ground station's own broadcast, a take-off, and a pilot's
+# call for help.
 SENT = (
     (0, 0.2, Block(registration=".QQ-TST", label="Q0", block_id="1", text="S01AXX0123")),
     (100_000, 0.4, Block(registration=".QQ-ABC", label="H1", block_id="4", more=True,

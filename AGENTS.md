@@ -688,7 +688,8 @@ the history under the tag `v0.1.0`.
   with its slots' start, labelled (`Reservation.label`), or, for one whose
   reservation follows the band plan's frequencies, LoRa's
   (`Plugin.reserve_planned`), the channels that it is to hold and the
-  options that they leave to its choices (`Plugin.offered`), loads them and runs
+  options that they leave to its choices, or the boxes that they leave
+  without a use, ACARS's (`Plugin.offered`), loads them and runs
   one in a thread of its own, behind a queue of a second that drops the
   oldest, its losses logged at most once a minute, each block saying how
   much of its input its decoder missed before it, whatever lost it
@@ -1572,7 +1573,7 @@ the history under the tag `v0.1.0`.
   (`check`), or `CORRECTIONS` wrong bits at most put right (`corrected`),
   and samples lost told by `restart`;
   `vdl2_link`, VDL Mode 2's decoding blocks from its spike (plugins.md,
-  VDL Mode 2's spike), which the plugin does not take yet, written for
+  VDL Mode 2's spike), apart from the plugin too, written for
   Radiolack from ICAO's Annex 10, the facts that it leaves to a manual read
   in dumpvdl2 and libacars, nothing copied: a D8PSK channel 19 kHz wide at
   42 kS/s into the frames of its bursts (`Receiver`, `Frame`), the unique
@@ -1585,9 +1586,12 @@ the history under the tag `v0.1.0`.
   ACARS block in one as `acars_link`'s `Block` (`acars_of`), and samples
   lost told by `restart`;
   `acars`, ACARS's plugin (plugins.md, Where ACARS stands), of the
-  private family: a channel per box ticked that the band plan in use
-  names, and the free one (`_channels`), or the receiver reserved, the
-  most of them held from 50 kHz above (`_reservation`), each channel's
+  private family, over two links, classic ACARS and VDL Mode 2 (`Link`,
+  `LINKS`): a channel per box ticked that the band plan in use names
+  (`BOXES`, `_offered`), each at its link's rate, the first six of VDL
+  Mode 2's ticked, and the free one over both links, first (`_channels`),
+  or the receiver reserved, the most of one link's, as Band chooses, held
+  from 50 kHz above (`_reservation`), each channel's
   receiver against the clock (`_Listening`), a recording's holes told by
   its blocks' times and its end by `finish`; a message's blocks joined
   (`_Joining`, `_join`), an aircraft's by the letter of their number, the
@@ -1603,7 +1607,8 @@ the history under the tag `v0.1.0`.
   the same block within `REPEATED_S` a retransmission, counted; the types
   in words that a public source names alone (`KINDS`, `SYSTEMS`); Only
   these aircraft (`registrations`, `still_shown`); an entity per
-  registration, kept an hour, and a message each (`Message.says`); its
+  registration, kept an hour, with the ICAO address that VDL Mode 2's
+  frames give it (`_icao_address`), and a message each (`Message.says`); its
   saved journal (`journal_line`), and its local output, JSON
   (`json_line`), on port 8441 (`JSON_PORT`); it logs nothing; received
   only, no transmit function, not even greyed;
@@ -1951,14 +1956,16 @@ the history under the tag `v0.1.0`.
   (`navtexDetails`, `lostParts`); and each journal line's frequency,
   identity and station (`navtexHead`)),
   `acarstab.js` (plugins.md, ACARS's tab: the line under the head, the
-  channels decoded and those outside the span (`acarsChannelsLine`,
-  `plugins.js`' `decodedLine`, NAVTEX's too); its messages in the order
+  channels decoded, those left out beyond six at once and those outside
+  the span (`acarsChannelsLine`, `plugins.js`' `decodedLine`, NAVTEX's
+  too); its messages in the order
   that they were sent (`latestSent`), each with its aircraft, its type and
   what a report of a flight's times or of its position says, or a
   controller or a pilot, a phrase each, its text in
   parts, what never came apart (`acarsLine`); its table, a row per
   aircraft, the latest first (`acarsRow`); an aircraft's card, its
-  flight's route and times and its position among it (`acarsDetails`); and
+  flight's route and times, its position, its ICAO address and the link of
+  its channel among it (`acarsDetails`); and
   the map's foot (`acarsFlight`)),
   `faxtab.js` (plugins.md, The fax's tab: the line under the head, the
   station and what is heard (`stationLine`); a chart's info line
@@ -2471,6 +2478,10 @@ the history under the tag `v0.1.0`.
   cosine at a carrier offset and with the clock off, at a C/N in 25 kHz over
   white noise (`Transmission`, `Scene`), and the measure's scenes (`alone`,
   `busy`, `quiet`); `tests/test_vdl2_link.py` tests the blocks against it.
+  It also sends `tests/acars_modulator.py`'s messages (`carried`) on three
+  channels round and round (`Traffic`), which the fake rtl_tcp program's
+  `acars-vdl2` device serves around 136.925 MHz, and which
+  `tests/test_radioproc.py` decodes on it, reserved.
   `tests/drm_modulator.py` is DRM's test
   transmitter, written apart from the decoder: robustness modes A to D
   at every occupancy that each takes (`Service.robustness`,

@@ -22,6 +22,10 @@ import { DEFAULT_UNITS } from './units.js';
 
 /** ACARS's plugin's id. */
 export const ACARS_ID = 'acars';
+/** The link that a card names, the other being classic ACARS (acars.VDL2). */
+const VDL2 = 'VDL Mode 2';
+/** How far apart VDL Mode 2's channels lie, in hertz (acars.VDL2_STEP_HZ). */
+const STEP_HZ = 25_000;
 /** What stands in a text for a block that never came (acars.MISSING). */
 const MISSING = '[part missing]';
 /** The type of a ground station's own broadcast (acars.KINDS), which its sender's name says already. */
@@ -49,11 +53,23 @@ export const acarsColumns = (oneView) => (oneView ? ONE_VIEW_COLUMNS : COLUMNS);
 export const mhzText = (hz) => (hz / 1e6).toFixed(3);
 
 /**
- * Channels as one says them: "131.525 and 131.725 MHz".
+ * Channels as one says them, each frequency once, the lowest first, more
+ * than two that follow each other by their ends: "131.525 and 136.850 to
+ * 136.975 MHz" (acars._listed).
  * @param {PluginChannel[]} channels
  * @returns {string}
  */
-const listed = (channels) => `${listText(channels.map((channel) => mhzText(channel.frequencyHz)))} MHz`;
+function listed(channels) {
+  /** @type {number[][]} */
+  const runs = [];
+  for (const hz of [...new Set(channels.map((channel) => channel.frequencyHz))].sort((one, other) => one - other)) {
+    const run = runs[runs.length - 1];
+    if (run && hz - run[run.length - 1] === STEP_HZ) run.push(hz);
+    else runs.push([hz]);
+  }
+  return `${listText(runs.flatMap((run) => (run.length > 2
+    ? [`${mhzText(run[0])} to ${mhzText(run[run.length - 1])}`] : run.map(mhzText))))} MHz`;
+}
 
 /**
  * The line under the head, its channels (plugins.js, `decodedLine`).
@@ -62,9 +78,14 @@ const listed = (channels) => `${listText(channels.map((channel) => mhzText(chann
  * @returns {{text: string, warn: boolean} | null}
  */
 export function acarsChannelsLine(state, capture) {
-  const first = mhzText(state?.channels?.[0]?.frequencyHz ?? 0);
+  // The first of each link's, megahertz apart.
+  /** @type {Map<string | null, string>} */
+  const firsts = new Map();
+  for (const { label, frequencyHz } of state?.channels ?? []) {
+    if (!firsts.has(label)) firsts.set(label, mhzText(frequencyHz));
+  }
   return decodedLine(state, capture, listed,
-    `None of its channels within the span: tune near one, such as ${first} MHz.`);
+    `None of its channels within the span: tune near one, such as ${[...new Set(firsts.values())].join(' or ')} MHz.`);
 }
 
 /**
@@ -251,9 +272,10 @@ export const acarsFlight = ({ fields }, units = DEFAULT_UNITS) =>
     .map((detail) => (detail.name === 'Next point' ? { ...detail, long: true } : detail));
 
 /**
- * An aircraft's card: what is counted of it, what its reports told of its
- * flight and its position, and its latest message whole, once one came,
- * what a controller or a pilot says in it across the card.
+ * An aircraft's card: its ICAO address, which VDL Mode 2 alone gives, what
+ * is counted of it, what its reports told of its flight and its position,
+ * and its latest message whole, once one came, what a controller or a pilot
+ * says in it across the card.
  * @param {PluginEntity} entity
  * @param {Units} [units]
  * @returns {{name: string, value: string, long?: boolean, wide?: boolean}[]}
@@ -263,6 +285,7 @@ export function acarsDetails(entity, units = DEFAULT_UNITS) {
   const again = Number(fields.retransmissions);
   const details = [
     { name: 'Registration', value: String(fields.registration) },
+    ...(fields.icao_address ? [{ name: 'ICAO address', value: String(fields.icao_address) }] : []),
     { name: 'Flight', value: String(fields.flight || '—') },
     { name: 'Messages', value: `${fields.messages}${again ? `, ${again} sent again` : ''}` },
     ...told(fields, units),
@@ -270,11 +293,13 @@ export function acarsDetails(entity, units = DEFAULT_UNITS) {
   if (fields.kind === undefined) return details;
   const says = phrasesOf(fields).join('\n'), answers = String(fields.answers ?? '');
   const kind = String(fields.kind), label = `Label ${fields.label}`;
+  const channel = `${mhzText(Number(fields.frequency_hz))} MHz`;
   return [...details,
     { name: 'Latest', value: utcText(receivedS(entity, entity.lastS)) },
     { name: 'Sent by', value: fields.sender === 'ground' ? 'The ground' : 'The aircraft' },
     { name: 'Type', value: kind === label ? kind : `${kind} (${fields.label})` },
-    { name: 'Received on', value: `${mhzText(Number(fields.frequency_hz))} MHz` },
+    fields.link === VDL2 ? { name: 'Received on', value: `${channel}, ${VDL2}`, wide: true }
+      : { name: 'Received on', value: channel },
     ...(says ? [{ name: 'Says', value: says, wide: true }] : []),
     ...(answers ? [{ name: 'Answers', value: answers, wide: true }] : []),
     { name: 'Text', value: String(fields.text || 'Without a text'), long: true },

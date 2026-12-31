@@ -5627,7 +5627,8 @@ class BrowserTest(unittest.TestCase):
                 entry.get_by_role("switch", name="Run ACARS").click()
                 entry.locator('button[data-action="start"][data-how="run"]').click()
                 line, body, card = page.locator("#pane-slots"), page.locator("#pane-body"), page.locator("#plugin-card")
-                expect(line).to_have_text("131.525, 131.725 and 131.825 MHz decoded")
+                expect(line).to_have_text(
+                    "131.525, 131.725 and 131.825 MHz decoded · 136.850 to 136.975 MHz outside the span")
                 expect(body.locator(".map-switch button")).to_have_text(["Messages", "Aircraft"])
                 expect(body.locator(".map-switch button").first).to_have_attribute("aria-pressed", "true")
                 messages = body.locator("ol.journal li.acars")
@@ -5718,6 +5719,68 @@ class BrowserTest(unittest.TestCase):
                 views.last.click()
                 expect(body.locator("canvas").first).to_be_visible()
                 expect(body.locator("table")).to_be_hidden()
+
+    @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
+    def test_acars_decodes_vdl_mode_2_on_the_channels_ticked_six_at_once(self):
+        # Its second link (plugins.md, ACARS's tab): the six channels ticked at first, a seventh left out in amber until
+        # another gives it its place; the settings' boxes, those of the band plan in use alone, in two columns, on a
+        # phone too; an aircraft's card, with its ICAO address and the link.
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
+        classic = "131.525, 131.725 and 131.825 MHz outside the span"
+        for browser in BROWSERS:
+            url = self.serve(RtlSdrSource("acars-vdl2", program=FAKE_RTL_TCP, centre_hz=137_025_000,
+                                          sample_rate_hz=1_024_000))
+            with self.subTest(browser=browser), self.interfaces(browser, url, 1) as [page]:
+                page.keyboard.press("5")
+                entry = page.locator('#decode-list li[data-plugin="acars"]')
+                entry.get_by_role("switch", name="Run ACARS").click()
+                expect(entry).to_contain_text("Reserved and set to its channels at 131.525, 131.725 and 131.825 MHz.")
+                entry.locator('button[data-action="start"][data-how="run"]').click()
+                line, body, panel = (page.locator(each) for each in ("#pane-slots", "#pane-body", "#pane-settings"))
+                warned = line.locator(".slot-hop.warn")
+                expect(line).to_have_text(f"136.850 to 136.975 MHz decoded · {classic}")
+                expect(warned).to_have_count(0)
+                wind = body.locator("ol.journal li.acars").filter(has_text="GATE 12").first
+                expect(wind.locator("p")).to_have_text("To QQ-ABC Cabin printer", timeout=CALLSIGN_WAIT_MS)
+                page.get_by_role("button", name="ACARS's settings").click()
+                expect(panel.locator("legend")).to_have_text([
+                    "ACARS channels", "VDL Mode 2 channels", "Another channel", "Reserved receiver",
+                    "Private correspondence"])
+                known, digital = panel.locator("fieldset").nth(0), panel.locator("fieldset").nth(1)
+                expect(known.locator("label")).to_have_text(["131.525 MHz", "131.725 MHz", "131.825 MHz"])
+                self.assertEqual(known.locator("input").evaluate_all("all => all.map((box) => box.checked)"), [True] * 3)
+                expect(digital.locator("label")).to_have_text(
+                    [f"136.{kilohertz} MHz" for kilohertz in range(975, 674, -25)])
+                self.assertEqual(digital.locator("input").evaluate_all("all => all.map((box) => box.checked)"),
+                                 [True] * 6 + [False] * 7)
+                expect(digital.locator(".note")).to_have_text("Six are decoded at once at most, from the top.")
+                expect(panel.locator("fieldset").nth(2)).to_contain_text("Decoded as ACARS and as VDL Mode 2.")
+                digital.get_by_role("checkbox", name="136.725 MHz").check()
+                expect(line).to_have_text(
+                    f"136.850 to 136.975 MHz decoded · 136.725 MHz left out, six at once at most · {classic}")
+                expect(warned).to_have_count(1)
+                digital.get_by_role("checkbox", name="136.975 MHz").uncheck()
+                expect(line).to_have_text(f"136.725 and 136.850 to 136.950 MHz decoded · {classic}")
+                expect(warned).to_have_count(0)
+                band = panel.get_by_label("Band", exact=True)
+                expect(band.locator("option")).to_have_text(["131 MHz, ACARS", "136 MHz, VDL Mode 2"])
+                expect(band).to_have_value("131")
+                columns = """all => new Set(all.map((label) => label.getBoundingClientRect().left)).size"""
+                self.assertEqual(digital.locator("label").evaluate_all(columns), 2)
+                page.keyboard.press("Escape")
+                expect(panel).to_be_hidden()
+                body.get_by_role("button", name="Aircraft", exact=True).first.click()
+                body.locator('tr[data-key="QQ-ABC"] .pick').click()
+                card = page.locator("#plugin-card")
+                expect(card).to_contain_text("RegistrationQQ-ABCICAO addressF01B44Flight")
+                on = card.locator("div.wide").first
+                expect(on).to_have_text(re.compile(r"^Received on136\.(875|925) MHz, VDL Mode 2$"))
+                page.keyboard.press("Escape")
+                expect(card).to_be_hidden()
+                page.set_viewport_size({"width": 390, "height": 700})
+                page.get_by_role("button", name="ACARS's settings").click()
+                self.assertEqual(digital.locator("label").evaluate_all(columns), 2)
+                self.assertTrue(panel.evaluate("node => node.scrollWidth <= node.clientWidth"))
 
     @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
     def test_meshtastic_shows_encrypted_until_its_default_channel_is_ticked(self):

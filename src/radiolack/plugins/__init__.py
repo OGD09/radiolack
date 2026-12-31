@@ -14,8 +14,9 @@ which ``pagers`` reads; ``ft8``, ``ft4`` and ``wspr`` decode FT8's,
 FT4's and WSPR's messages, which ``ft8plugin`` reads; ``lora_phy`` and
 ``lora_coding`` find LoRa's frames, which ``lora`` reads; ``navtex`` finds
 NAVTEX's messages, which ``navtexplugin`` reads; ``fax`` finds the weather
-faxes' charts, which ``faxplugin`` gives; ``acars_link`` finds ACARS's
-blocks, whose messages ``acars`` joins.
+faxes' charts, which ``faxplugin`` gives; ``acars_link`` finds classic
+ACARS's blocks, and ``vdl2_link`` those that VDL Mode 2 carries, whose
+messages ``acars`` joins.
 
 ``PLUGINS`` names the plugins that the engine offers, each a module whose
 ``PLUGIN`` declares it (``core.load_plugins``): ADS-B (``adsb``), the
