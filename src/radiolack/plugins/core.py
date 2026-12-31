@@ -846,9 +846,12 @@ class Plugin:
     a "channels" plugin whose reservation follows the band plan's
     frequencies too, LoRa's, is given them as ``channels`` is, and
     ``offered`` then says, by a choice's key, the options that they leave
-    to it, LoRa's bands of the plan in use; ``hops``, for one whose reservation
-    follows the clock, gives it for the settings at a time with the next
-    one, ``reserve`` giving it at ``time.time()``. ``entity_s`` and ``messages`` bound its results.
+    to it, LoRa's bands of the plan in use, or, by a box's key, none for
+    one that they leave without a use, an ACARS channel's that the plan
+    does not name, which the settings then hide; ``hops``, for one whose
+    reservation follows the clock, gives it for the settings at a time with
+    the next one, ``reserve`` giving it at ``time.time()``. ``entity_s`` and
+    ``messages`` bound its results.
     ``entity_names`` says what its entities are called, one and several,
     "station" and "stations", for the interface's words; ``track_s``, how
     long the map's tracks of its entities last. ``journal`` names the

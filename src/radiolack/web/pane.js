@@ -3712,6 +3712,8 @@ export class PluginsPane {
     /** @type {HTMLElement} */
     let into = form;
     for (const setting of entry.settings) {
+      // A box that the band plan in use leaves without a use, as an ACARS channel that it does not name.
+      if (setting.type === 'bool' && state.reservation?.offered[setting.key]?.length === 0) continue;
       if (setting.group && (into === form || into.dataset.group !== setting.group)) {
         into = el('fieldset', 'setting-group');
         into.dataset.group = setting.group;
@@ -3736,7 +3738,11 @@ export class PluginsPane {
         box.checked = value === true;
         box.dataset.setting = setting.key;
         label.append(box, ` ${setting.name}`);
-        into.append(label);
+        if (entry.id === ACARS_ID) {
+          // Its channels' boxes, up to thirteen under a heading, in two columns.
+          const columns = into.querySelector('.box-columns') ?? into.appendChild(el('div', 'box-columns'));
+          columns.append(label);
+        } else into.append(label);
         continue;
       }
       const field = el('div', 'field');

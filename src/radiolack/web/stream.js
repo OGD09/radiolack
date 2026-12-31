@@ -312,7 +312,8 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * (plugins.md, Where LoRa stands) tuned the receiver it holds, or would
  * tune one: its label, "433 MHz", and the channels that it is to hold, or
  * `why` its settings and the plan give it none; and, by a choice's key,
- * the options that they leave to it.
+ * the options that they leave to it, or, by a box's key, none for one that
+ * they leave without a use, which the settings hide.
  * @typedef {object} PluginReservation
  * @property {string | null} label
  * @property {number[]} frequenciesHz

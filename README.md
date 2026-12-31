@@ -999,10 +999,10 @@ busy channels, the messages found with no wrong bit put right, one and two
 at most, and any message returned that was not sent, over an hour of noise
 alone too; `--messages` sets how many each run sends at each C/N; about
 six minutes. With `--plugin vdl2`, the decoding of VDL Mode 2, ACARS's
-faster carrier, which the plugin does not use yet, on fictitious aircraft's
-messages at C/N in 25 kHz from 10 to 20 dB, their carriers and clocks off:
-the processor time of six busy channels, the messages found, and any
-message returned that was not sent, over an hour of noise alone too;
+faster link, on fictitious aircraft's messages at C/N in 25 kHz from 10 to
+20 dB, their carriers and clocks off: the processor time of six busy
+channels, the messages found, and any message returned that was not sent,
+over an hour of noise alone too;
 `--messages` sets how many each run sends at each C/N; about twelve
 minutes. None of them needs a receiver.
 
@@ -3476,24 +3476,35 @@ settings, and `python3 tools/watch_plugin.py 8080 fax` prints the charts
 received.
 
 **ACARS**, the thirteenth plugin, decodes the short messages that aircraft
-and their airlines exchange by radio, around 131 MHz
-([docs/design/plugins.md](docs/design/plugins.md), ACARS). They are
-private correspondence: Decode lists it under that heading with the line
-on the law, and never suggests it. It listens to the channels that the
-band plan in use names, those within the span, all at once, the VFO left
-free:
+and their airlines exchange by radio
+([docs/design/plugins.md](docs/design/plugins.md), ACARS). They travel over
+two links, classic ACARS, around 131 MHz, and VDL Mode 2, faster, just
+under 137 MHz, and Radiolack shows both together. They are private
+correspondence: Decode lists it under that heading with the line on the
+law, and never suggests it. It listens to the channels that the band plan
+in use names, those within the span, the VFO left free:
 
-| Region | Channels |
-| --- | --- |
-| Europe, France | 131.525, 131.725 and 131.825 MHz |
-| Americas | 131.450, 131.550, 131.725 and 131.825 MHz |
-| Asia-Pacific | 128.800, 131.450, 131.550, 131.725 and 131.850 MHz |
+| Region | ACARS | VDL Mode 2 |
+| --- | --- | --- |
+| Europe, France | 131.525, 131.725 and 131.825 MHz | 136.675 to 136.975 MHz, every 25 kHz |
+| Americas | 131.450, 131.550, 131.725 and 131.825 MHz | 136.850 MHz, and 136.900 to 136.975 MHz, every 25 kHz |
+| Asia-Pacific | 128.800, 131.450, 131.550, 131.725 and 131.850 MHz | 136.900 to 136.975 MHz, every 25 kHz |
 
-Its settings have a box for each channel, and **Another frequency** for
-one more: only channels that an official document names are in the band
-plans, and others are in use. In **Decode**, its switch offers the span as
-it is or the receiver reserved for it, which then holds the region's
-channels together, but 128.800 MHz.
+Its settings have a box for each of them, and **Another channel** for one
+more frequency, decoded over both links: only channels that an official
+document names are in the band plans, and others are in use. Radiolack
+decodes six channels at once at most: the frequency typed first, which
+counts for two, then in the settings' order. So no more than six of VDL
+Mode 2's are ticked at first, from 136.975 MHz down, the channel that the
+whole world shares. Beyond six, the tab names in amber those left out.
+
+The two links lie 5 MHz apart, more than an RTL-SDR hears at once. In
+**Decode**, its switch offers the span as it is or the receiver reserved
+for it, which then holds together the channels of one link, as **Band**
+chooses in its settings: 131 MHz at first, without 128.800 MHz, or
+136 MHz. A receiver more than about 10 ppm off may hear nothing of
+classic ACARS: set its [frequency correction](#frequency-correction)
+first.
 
 Each message shows its aircraft's registration, its flight, who sent it,
 its type in words and its text as it came. A type that no public document
@@ -3509,8 +3520,10 @@ Its tab says under its name which channels it decodes, then shows
 **Messages**, the latest first, "To" before the aircraft for the ground's,
 one without a text dimmed on one line, or **Aircraft**, a row each with its
 flight, its messages counted and its latest one. A press on a row opens
-the aircraft's card, with that message whole and a **Name** to give it,
-which the messages then show. An aircraft leaves the list after an hour
+the aircraft's card, with that message whole, the channel that it came on
+and a **Name** to give it, which the messages then show. After a message
+over VDL Mode 2, the card also gives the aircraft's **ICAO address**, by
+which ADS-B's list names it too. An aircraft leaves the list after an hour
 without a message.
 
 Some aircraft report when they left the gate, took off, landed and reached
@@ -3545,14 +3558,16 @@ they are decoded, the ground stations' own broadcasts too.
 as `2026-12-28_14-30-00Z_acars.txt`, a line each. **JSON**, in its
 settings' Local outputs, off at first, gives them to a program on this
 computer, on 127.0.0.1's port 8441, an object a line (`nc 127.0.0.1
-8441`), a report's event, time and route, its position, or what a
-controller or a pilot says, in it. Nothing is kept unless you save it.
+8441`), with its link, the aircraft's ICAO address where VDL Mode 2 gives
+it, and a report's event, time and route, its position, or what a
+controller or a pilot says. Nothing is kept unless you save it.
 
 Its decoder has been tested on synthetic signals alone: no real aircraft
-has been received with it yet. It decodes classic ACARS, not VDL Mode 2
-yet. It is received only. `--decode acars` starts it at start, on the span
-as it is, and `python3 tools/watch_plugin.py 8080 acars` prints the
-aircraft.
+has been received with it yet. VDL Mode 2 also carries other exchanges,
+such as those of the link itself and of the ATN, the network that some
+controllers write over: they are not shown. It is received only.
+`--decode acars` starts it at start, on the span as it is, and `python3
+tools/watch_plugin.py 8080 acars` prints the aircraft.
 
 **The schedule** receives satellites automatically, whether or not an
 interface is open or any decoder runs, as long as Radiolack runs

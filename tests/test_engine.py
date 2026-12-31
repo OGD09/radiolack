@@ -86,19 +86,25 @@ FAX = {"id": "fax", "state": "off", "why": None,
                     "save_all": False},
        "lost_s": 0.0, "frequency_hz": None, "input": "channel", "channel": None, "channels": None, "from_plan": [],
        "journal": None, "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None}
-# ACARS's at first, on the European plan's three channels.
+# ACARS's at first, on the European plan's three channels and the first six of its thirteen of VDL Mode 2, the others'
+# boxes unticked, and those that this plan does not name left out of its settings.
 ACARS = {"id": "acars", "state": "off", "why": None,
-         "settings": {**{setting.key: True for _, setting in acars.BOXES}, "free_hz": 0, "only": ""},
+         "settings": {**{setting.key: setting.default for _, _, setting in acars.BOXES}, "free_hz": 0, "band": "131",
+                      "only": ""},
          "lost_s": 0.0, "frequency_hz": None, "input": "channels", "channel": None,
-         "channels": [{"frequency_hz": frequency_hz, "width_hz": 10_000.0, "rate_hz": 12_000.0, "label": label,
+         "channels": [{"frequency_hz": frequency_hz, "width_hz": width_hz, "rate_hz": rate_hz, "label": label,
                        "cost": 1.0}
-                      for frequency_hz, label in ((131_525_000.0, "131.525 MHz"), (131_725_000.0, "131.725 MHz"),
-                                                  (131_825_000.0, "131.825 MHz"))],
+                      for label, width_hz, rate_hz, frequencies_hz in (
+                          ("ACARS", 10_000.0, 12_000.0, (131_525_000.0, 131_725_000.0, 131_825_000.0)),
+                          ("VDL Mode 2", 19_000.0, 42_000.0, (136_975_000.0, 136_950_000.0, 136_925_000.0,
+                                                              136_900_000.0, 136_875_000.0, 136_850_000.0)))
+                      for frequency_hz in frequencies_hz],
          "from_plan": [], "journal": None, "journal_stopped": None, "outputs": [
              {"name": "json", "on": False, "port": 8441, "listening": None, "clients": 0, "why": None}], "refused": 0,
          "image_problem": None,
          "reservation": {"label": "131.525, 131.725 and 131.825 MHz",
-                         "frequencies_hz": [131_525_000.0, 131_725_000.0, 131_825_000.0], "why": None, "offered": {}}}
+                         "frequencies_hz": [131_525_000.0, 131_725_000.0, 131_825_000.0], "why": None,
+                         "offered": {"f128800": [], "f131450": [], "f131550": [], "f131850": []}}}
 # NAVTEX's state at first: its three frequencies, which every plan names, 518 and 490 kHz held by a reserved receiver.
 NAVTEX = {"id": "navtex", "state": "off", "why": None,
           "settings": {"f518": True, "f490": True, "f4209": True, "free_hz": 0},

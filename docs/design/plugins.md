@@ -9379,9 +9379,11 @@ Pull request 3, the tab ([The fax's tab](#the-faxs-tab)), in
 Designed with the owner on 2026-12-28, one question at a time, after the
 weather fax: the messages that aircraft and their airlines exchange by
 radio, received only, the second plugin of private correspondence
-([Private correspondence](#private-correspondence)). Its engine is built
-([Where ACARS stands](#where-acars-stands-2026-12-30)). The order is
-NAVTEX's: a spike, the engine, a mock-up of the tab, then its code.
+([Private correspondence](#private-correspondence)). It is built, over
+classic ACARS and VDL Mode 2
+([Where ACARS stands](#where-acars-stands-2026-12-31)). The order was
+NAVTEX's: a spike, the engine, a mock-up of the tab, then its code; then
+the same for each step after it.
 
 ### ACARS's decisions (2026-12-28)
 
@@ -9476,21 +9478,29 @@ band plans ([`band-plan.md`](band-plan.md)) with `decoder: "acars"`:
 | Asia-Pacific | 128.800, 131.450, 131.550, 131.725, 131.850 MHz | ICAO's Asia-Pacific office, Seminar on Frequency Use, SP/05, September 2024 |
 
 - **What these documents do not say**: the FCC names the frequencies on
-  which data links are tested, not every one in service. The Asia-Pacific
+  which data links are tested, not every one in service, nor the link of
+  each: those of 136 MHz are taken as VDL Mode 2's. The Asia-Pacific
   paper lists its frequencies as registered for a data link, and says that
   those under 136 MHz may in fact carry ACARS; 128.800 MHz is China's
   alone. Secondary sources give more channels in the United States,
   129.125, 130.025, 130.450 and 131.125 MHz among them: the free channel
-  serves for those.
+  serves for those, decoded over both links.
 - **VDL Mode 2**: 136.700 to 136.975 MHz every 25 kHz in Europe (EUR Doc
-  011, 2.2), 136.675 MHz until the end of 2027; 136.850 and 136.900 to
-  136.975 MHz in 47 CFR 87.287; 136.900 to 136.975 MHz in Asia-Pacific.
+  011, 2.2), 136.675 MHz until the end of 2027, when it leaves the plans;
+  136.850 and 136.900 to 136.975 MHz in 47 CFR 87.287; 136.900 to
+  136.975 MHz in Asia-Pacific.
 - **What a receiver reaches**: the two groups lie some 5 MHz apart, so
   that an RTL-SDR hears one at a time. The classic channels of a region
   fit within 1.024 MS/s, but for 128.800 MHz.
 - **The core's `channels` input**, as FT8's and NAVTEX's: a box per
-  channel, all ticked, and the free one; the tab says which are decoded
-  and which lie outside the span. It waits while none lies within it.
+  channel, the classic ones all ticked, and the free one; the tab says
+  which are decoded and which lie outside the span. It waits while none
+  lies within it.
+- **Six of VDL Mode 2's at once** (the owner, 2026-12-31): Europe has
+  thirteen, and Radiolack decodes six channels together. The user ticks
+  those they want, the first six from 136.975 MHz down at first, and the
+  tab names those left out beyond. Set aside: all of them at once, the
+  limit of six raised, for about 47% of one core by the spike's measure.
 - **Never suggested**, as every plugin of the private family, whatever
   the band plan says.
 
@@ -9563,8 +9573,10 @@ view, file and output.
   and flights, made-up texts, the check computed bit after bit, the
   tones, AM at several depths, a carrier offset, a clock a little off and
   white noise.
-- **End to end**: a device of the fake rtl_tcp program, `acars`; the
-  journal and the output read back; nothing received in the log.
+- **End to end**: two devices of the fake rtl_tcp program, `acars` and
+  `acars-vdl2`; the journal and the output read back; nothing received in
+  the log.
+- **VDL Mode 2's own modulator** (`tests/vdl2_modulator.py`), likewise.
 
 ### ACARS's spike
 
@@ -9687,6 +9699,21 @@ was the same day:
 - **Aircraft**: those words in the Message column, rather than the text.
 - **The card**: Says and Answers, across it, before the text.
 
+VDL Mode 2's channels, on a fifth mock-up approved as it was on
+2026-12-31:
+
+- **The settings**: a box per channel in two columns, the classic ones,
+  then VDL Mode 2's from the top, those of the band plan in use alone;
+  **Another channel**, decoded over both links; and **Band**, the link
+  that a reserved receiver is set to, 131 MHz or 136 MHz.
+- **The line under the head**: channels that follow each other by their
+  ends, "136.850 to 136.975 MHz decoded"; in amber once more than six lie
+  within the span, "136.725 MHz left out, six at once at most".
+- **An aircraft's card**: its ICAO address, and the link after its
+  channel, "136.925 MHz, VDL Mode 2".
+- **Messages** and **Aircraft** stay as they were: the link is in the card
+  alone.
+
 ### VDL Mode 2's spike
 
 On the test modulator's fictitious messages, needing no receiver
@@ -9753,10 +9780,10 @@ them come from other decoders' sources, not from ICAO's manual, for the
 decoder and the test transmitter alike: a mistake there would show only on
 real aircraft. Fading, reflections, two bursts at once and a receiver's own
 faults are not in the measure. More than six VDL Mode 2 channels exist in
-Europe, and Radiolack decodes six at once: which ones is for the plugin's
-pull request.
+Europe, and Radiolack decodes six at once: which ones is the user's choice
+([ACARS's channels](#acarss-channels)).
 
-### Where ACARS stands (2026-12-30)
+### Where ACARS stands (2026-12-31)
 
 Everything below was tested on synthetic signals of fictitious aircraft:
 no real one has been received with it yet.
@@ -9766,8 +9793,8 @@ no real one has been received with it yet.
 - **Pull request 3, the plugin's engine**: `acars`, on the spike's
   blocks.
   - **Its channels**: a box for each of the seven that the band plans
-    name, those of the plan in use alone being decoded, which its
-    settings say, and the free one.
+    name, those of the plan in use alone being decoded and, since pull
+    request 9, shown, and the free one.
   - **Reserved**, the receiver is tuned 50 kHz above the highest channel
     held, at 1.024 MS/s first: 131.875 MHz for Europe's three,
     131.900 MHz for Asia-Pacific's four around 131 MHz. 128.800 MHz is
@@ -9849,6 +9876,31 @@ no real one has been received with it yet.
   - **Its values** are never converted: they are what was said.
   - **The saved journal** gives the words before the text, and the JSON
     output `cpdlc`, null for any other message.
+- **Pull request 8, VDL Mode 2's spike** (`vdl2_link`), whose result is
+  above.
+- **Pull request 9, VDL Mode 2 in the plugin** (`Link`): each channel comes
+  at its link's rate, 12 or 42 kS/s, to a receiver of its own; what follows
+  a block is the same whatever its link.
+  - **The order of the six**: the free channel first, over both links,
+    which counts for two; then the classic boxes; then VDL Mode 2's from
+    the top. A receiver of 2.4 MHz holds one link's alone. At 8 MS/s
+    around 134.2 MHz both lie within the span: Europe's three classic
+    channels then leave room for three of VDL Mode 2's, more once some are
+    unticked.
+  - **Reserved**, Band chooses the link, the two too far apart for a small
+    receiver: 137.025 MHz for Europe's 136.850 to 136.975 MHz. It holds
+    the channels that are decoded, six at most.
+  - **What is left out**: a frame without an ACARS block, the link's own
+    exchanges and the ATN's, is neither shown nor counted.
+  - **The ICAO address** is the one that the frame gives the aircraft,
+    whichever side sends. It ties a registration to ADS-B's aircraft;
+    nothing uses it so yet.
+  - **The JSON output** gives `link` and `icao_address`, null over classic
+    ACARS; the saved journal names VDL Mode 2 after the frequency.
+  - **A receiver off frequency**: in a check outside the repository, at
+    20 dB, all the test modulator's messages came with their carrier 4 kHz
+    off over VDL Mode 2, 29 ppm, and none 2 kHz off, 15 ppm, over classic
+    ACARS, whose carrier is sought within 1.5 kHz.
 
 ### ACARS's pull requests
 
@@ -9869,7 +9921,8 @@ no real one has been received with it yet.
    decoding blocks, `tests/vdl2_modulator.py` and the measure
    ([VDL Mode 2's spike's result](#vdl-mode-2s-spikes-result-2026-12-30)).
    Nothing of dumpvdl2 needed porting.
-9. VDL Mode 2 in the plugin, its channels and its reservation.
+9. VDL Mode 2 in the plugin, its channels, its reservation and its tab, on
+   a fifth mock-up approved first.
 
 `acarsdec` is under GPL-2.0-only as a whole: nothing of it is ported, and
 the classic decoder is written for Radiolack.
