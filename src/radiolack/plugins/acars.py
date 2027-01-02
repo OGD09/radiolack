@@ -40,6 +40,10 @@ An aircraft's position reports to air traffic control, ADS-C's, are read by
 ``acars_adsc`` (``Message.position``): its entity takes the latest one's
 place, with its way to its next two waypoints (``_place``).
 
+An aircraft's entity keeps what its reports told long after them: its
+``report``, one of ``EVENTS`` or ``POSITION``, says that its latest message
+is itself that report, and leaves with the next message.
+
 The messages that controllers and pilots exchange, CPDLC's, are read by
 ``acars_cpdlc`` (``Message.exchange``), and one that answers another names it
 where it came (``AcarsDecoder._exchanged``).
@@ -107,6 +111,7 @@ SYSTEMS = {"DF": "flight data unit", "CF": "central fault display", "M1": "fligh
 # the minute (module docstring); what follows, the fuel, stays in the text alone.
 REPORTS = {"QP": "out", "QQ": "off", "QR": "on", "QS": "in"}
 EVENTS = ("out", "off", "on", "in")     # in a flight's order
+POSITION = "position"                   # an aircraft's ``report`` while its latest message gives its position
 POSITION_LABELS = ("B6", "H1")          # those that carry an aircraft's position reports
 EXCHANGE_LABELS = ("AA", "BA", "H1")    # those that carry what controllers and pilots say
 _REPORT = re.compile(r"([A-Z]{4})([A-Z]{4})([01][0-9]|2[0-3])([0-5][0-9])")
@@ -580,8 +585,8 @@ class AcarsDecoder:
         self._legs: dict[str, _Leg] = {}        # the flight that each aircraft's reports tell, among those heard
         # When each aircraft's latest position report came, and its fields.
         self._placed: dict[str, tuple[float, dict[str, Any]]] = {}
-        # What controllers and pilots said, by aircraft, then by control centre, sender and number, and each aircraft's
-        # latest message's fields of it.
+        # What controllers and pilots said, by aircraft, then by control centre, sender and number, and the fields that
+        # say what each aircraft's latest message says or reports.
         self._said: dict[str, dict[tuple[str, str, int | None], str]] = {}
         self._saying: dict[str, dict[str, Any]] = {}
         self._recorded = False
@@ -719,17 +724,18 @@ class AcarsDecoder:
         exchange = message.exchange
         if exchange is not None:
             fields.update(self._exchanged(message, exchange))
+        report, position = message.report, message.position
         if message.registration and fields["received_s"] == self._heard[message.registration][3]:   # its latest
             saying = {name: fields[name] for name in SAYING if name in fields}
+            if report is not None or position is not None:
+                saying["report"] = POSITION if report is None else report.event
             self._show(message.registration, self._saying.get(message.registration, {}), saying, output)
             self._saying[message.registration] = saying
-        report = message.report
         if report is not None:
             fields.update({"event": report.event, "event_time": report.time, "departure": report.departure,
                            "destination": report.destination})
             if message.registration:
                 self._follow(message, report, output)
-        position = message.position
         if position is not None:
             fields.update(position_fields(message, position))
             self._place(message, position, output)

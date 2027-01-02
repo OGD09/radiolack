@@ -5,10 +5,10 @@
  * those outside the span; its messages in the order that they were sent,
  * each with its aircraft, its type, what a report of a flight's times or of
  * its position says, what a controller or a pilot says and its text line for
- * line (`acarsLine`); its table, a row per aircraft (`acarsRow`); an
- * aircraft's card, with its flight's times and its latest position
- * (`acarsDetails`); and what the map's foot
- * says of the one selected (`acarsFlight`). pane.js draws them.
+ * line (`acarsLine`); its table, a row per aircraft, a report that its latest
+ * message is in the same words (`acarsRow`); an aircraft's card, with its
+ * flight's times and its latest position (`acarsDetails`); and what the map's
+ * foot says of the one selected (`acarsFlight`). pane.js draws them.
  */
 
 import { NAME_KEY_FIELD, cellText, decodedLine, listText } from './plugins.js';
@@ -33,6 +33,9 @@ const STATION_KIND = 'Ground station';
 
 /** What each report of a flight's times says, in a flight's order (acars.EVENTS). */
 const REPORTS = { out: 'Left the gate', off: 'Took off', on: 'Landed', in: 'Reached the gate' };
+
+/** What an aircraft's `report` says of a latest message that gives its position (acars.POSITION). */
+const POSITION = 'position';
 
 /** The table's columns, and those that one view keeps, Seen before the message in both. */
 const COLUMNS = ['aircraft', 'flight', 'messages', 'message'];
@@ -177,19 +180,42 @@ function nextText(fields) {
 }
 
 /**
- * What a position report says: "45.6200, -34.3500 · 37,000 ft at 11:52:07
- * UTC · next 46.5000, -40.0000 at 12:21 UTC", "Emergency" first for an
- * emergency's.
+ * Where a position report puts the aircraft: "45.6200, -34.3500 · 37,000 ft
+ * at 11:52:07 UTC", "Emergency" first for an emergency's.
+ * @param {Record<string, unknown>} fields  a message's, or an aircraft's
+ * @param {Units} units
+ * @returns {string}
+ */
+function hereSays(fields, units) {
+  if (typeof fields.latitude !== 'number') return '';
+  const at = typeof fields.position_s === 'number' ? ` at ${utcText(fields.position_s)}` : '';
+  return [fields.emergency === true ? 'Emergency' : '', placeText(fields.latitude, fields.longitude),
+    cellText('altitude_ft', fields.altitude_ft, units) + at].filter(Boolean).join(' · ');
+}
+
+/**
+ * What a position report says: where the aircraft is, then "next 46.5000,
+ * -40.0000 at 12:21 UTC".
  * @param {Record<string, unknown>} fields  a message's
  * @param {Units} units
  * @returns {string}
  */
 function positionSays(fields, units) {
-  if (typeof fields.latitude !== 'number') return '';
-  const at = typeof fields.position_s === 'number' ? ` at ${utcText(fields.position_s)}` : '';
   const next = nextText(fields);
-  return [fields.emergency === true ? 'Emergency' : '', placeText(fields.latitude, fields.longitude),
-    cellText('altitude_ft', fields.altitude_ft, units) + at, next && `next ${next}`].filter(Boolean).join(' · ');
+  return [hereSays(fields, units), next && `next ${next}`].filter(Boolean).join(' · ');
+}
+
+/**
+ * What an aircraft's latest message reports, "" for any other message: its
+ * fields keep what its reports told before it.
+ * @param {Record<string, unknown>} fields  an entity's
+ * @param {Units} units
+ * @returns {string}
+ */
+function latestReport(fields, units) {
+  const { report } = fields;
+  return report === POSITION ? hereSays(fields, units)
+    : reportSays({ ...fields, event: report, event_time: fields[`${report}_time`] });
 }
 
 /**
@@ -222,14 +248,16 @@ export function acarsLine(message, names, units = DEFAULT_UNITS) {
 
 /**
  * An aircraft as the table shows it: its name, or its registration, and its
- * latest message on one line, its type first, then what a controller or a
- * pilot says in it, or its text.
+ * latest message on one line, its type first, then what it reports, what a
+ * controller or a pilot says in it, or its text.
  * @param {PluginEntity} entity
+ * @param {Units} [units]
  * @returns {PluginEntity}
  */
-export function acarsRow(entity) {
+export function acarsRow(entity, units = DEFAULT_UNITS) {
   const { fields } = entity;
-  const text = (phrasesOf(fields).join(' / ') || String(fields.text ?? '')).split(/\s+/).join(' ').trim();
+  const text = (latestReport(fields, units) || phrasesOf(fields).join(' / ') || String(fields.text ?? ''))
+    .split(/\s+/).join(' ').trim();
   return { ...entity, lastS: receivedS(entity, entity.lastS), fields: { aircraft: fields.name || fields.registration,
     flight: fields.flight, messages: fields.messages, message: [fields.kind, text].filter(Boolean).join(': ') } };
 }

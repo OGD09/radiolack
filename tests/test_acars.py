@@ -424,6 +424,30 @@ class PositionsTest(unittest.TestCase):
         radio.hear(down("M03A", "TEST", block_id="3"))
         self.assertAlmostEqual(radio.entities["QQ-TST"]["latitude"], 46, places=3)
 
+    def test_the_row_names_a_report_while_it_is_its_aircraft_s_latest_message(self):
+        radio = Radio()
+        here = [position_group(45, -30, 37_000, 0)]
+        self.assertNotIn("report", self.position(radio, 1, here))               # its message says it by its fields
+        self.assertEqual(radio.entities["QQ-TST"]["report"], acars.POSITION)
+        radio.hear(down("M02A", "ZZAAZZBB1214", label="QQ", block_id="2"))
+        self.assertEqual(radio.entities["QQ-TST"]["report"], "off")
+        radio.set(only="QQ-TST")
+        radio.hear(down("M03A", "TEST", block_id="3"))
+        entity = radio.entities["QQ-TST"]
+        self.assertNotIn("report", entity)
+        self.assertEqual((entity["text"], entity["latitude"], entity["off_time"]), ("TEST", 45.0, "12:14"))
+
+    def test_a_report_told_late_is_not_named_on_the_row(self):
+        radio = Radio()
+        text = position_report("QQ-TST", [position_group(45, -30, 37_000, 0)])
+        radio.hear(down("L01A", text[:20], more=True, label="B6"))
+        radio.hear(down("M02A", "TEST", block_id="2"))
+        radio.hear(down("L01B", text[20:], block_id="3", label="B6"))
+        self.assertEqual(radio.messages[-1]["latitude"], 45.0)
+        entity = radio.entities["QQ-TST"]
+        self.assertEqual((entity["text"], entity["latitude"]), ("TEST", 45.0))  # placed, its latest message another
+        self.assertNotIn("report", entity)
+
     def test_a_flight_management_computer_s_message_carries_one_too(self):
         for number, before in enumerate(("#M1B", "#M1B/B6 ", "")):
             with self.subTest(before=before):

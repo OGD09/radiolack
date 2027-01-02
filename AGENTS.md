@@ -1603,7 +1603,8 @@ the history under the tag `v0.1.0`.
   whose latest one places its aircraft on the map with the line to its next
   waypoints (`position_fields`, `_place`); what controllers and pilots say
   by `acars_cpdlc` (`Message.exchange`), with the message that one answers
-  (`AcarsDecoder._exchanged`, `SAYING`);
+  (`AcarsDecoder._exchanged`, `SAYING`); an aircraft's `report` while its
+  latest message is one (`EVENTS`, `POSITION`);
   the same block within `REPEATED_S` a retransmission, counted; the types
   in words that a public source names alone (`KINDS`, `SYSTEMS`); Only
   these aircraft (`registrations`, `still_shown`); an entity per
@@ -1963,7 +1964,8 @@ the history under the tag `v0.1.0`.
   what a report of a flight's times or of its position says, or a
   controller or a pilot, a phrase each, its text in
   parts, what never came apart (`acarsLine`); its table, a row per
-  aircraft, the latest first (`acarsRow`); an aircraft's card, its
+  aircraft, the latest first, what its latest message reports in words
+  (`acarsRow`, `latestReport`); an aircraft's card, its
   flight's route and times, its position, its ICAO address and the link of
   its channel among it (`acarsDetails`); and
   the map's foot (`acarsFlight`)),

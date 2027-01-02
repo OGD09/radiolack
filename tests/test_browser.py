@@ -5680,6 +5680,7 @@ class BrowserTest(unittest.TestCase):
                 expect(body.locator("tr.group")).to_have_count(0)
                 abc = body.locator('tr[data-key="QQ-ABC"]')
                 expect(abc).to_contain_text("QQ-ABCXX0456")
+                expect(body.locator("tbody")).not_to_contain_text(re.compile("ADS|ZZAAZZBB"))   # the reports in words
                 pick = abc.locator(".pick")
                 expect(pick).to_have_attribute("aria-label", "QQ-ABC: select it on the map, its details and name")
                 pick.click()

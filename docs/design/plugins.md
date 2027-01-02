@@ -9699,6 +9699,18 @@ was the same day:
 - **Aircraft**: those words in the Message column, rather than the text.
 - **The card**: Says and Answers, across it, before the text.
 
+The reports in the Message column, said yes to by the owner on 2027-01-02,
+on lines written out as they would show:
+
+- **Aircraft**: while an aircraft's latest message is a report, its words
+  rather than its text, "Position report: 45.6200, -34.3500 · 37,000 ft at
+  11:52:07 UTC", "Emergency" first for an emergency's, or "Off: Took off at
+  12:14 · ZZAA to ZZBB". The next waypoint stays in **Messages** and in the
+  card, and the text in the card.
+- An aircraft's entity keeps what its reports told after they came: its
+  `report` field says that the latest message is itself one, and the next
+  message, which shows its own text, clears it.
+
 VDL Mode 2's channels, on a fifth mock-up approved as it was on
 2026-12-31:
 

@@ -2508,7 +2508,8 @@ export class PluginsPane {
         ? { keys: loraColumns(this.#full, oneView), cell: loraCell,
           row: (/** @type {import('./stream.js').PluginEntity} */ entity) => loraRow(entity, this.#units) }
         : navtex ? { keys: navtexColumns(oneView), cell: navtexCell, row: navtexRow }
-          : acars ? { keys: acarsColumns(oneView), cell: cellText, row: acarsRow } : null;
+          : acars ? { keys: acarsColumns(oneView), cell: cellText,
+            row: (/** @type {import('./stream.js').PluginEntity} */ entity) => acarsRow(entity, this.#units) } : null;
       /** @type {string[][]} */
       const oneRows = [];
       /** @type {Map<string, string>} */
