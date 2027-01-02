@@ -3983,7 +3983,10 @@ class BrowserTest(unittest.TestCase):
                     tab = page.locator("#pane-body .images-tab")
                     expect(tab.locator(".images-label.live")).to_have_text("Live", timeout=SSTV_WAIT_MS)
                     expect(tab.locator(".images-live")).to_be_visible()
-                    expect(tab.locator(".images-info")).to_contain_text("Receiving Robot B&W 8, by its VIS")
+                    # An interface that starts SSTV during an image finds that one by its sync pulses, and
+                    # the next one by its VIS.
+                    expect(tab.locator(".images-info")).to_contain_text("Receiving Robot B&W 8, by its VIS",
+                                                                        timeout=SSTV_WAIT_MS)
                     expect(tab.locator(".images-tune")).to_be_visible()
                     expect(tab.get_by_role("button", name="Show the image being received, Robot B&W 8")).to_be_visible()
                     expect(tab.get_by_role("button", name=re.compile(r"^Gallery \(\d+\)$"))).to_have_attribute("aria-pressed", "true")
@@ -4017,10 +4020,12 @@ class BrowserTest(unittest.TestCase):
                 self.assertEqual([path.name for path in folder.iterdir()], [name])
                 # The journal at the foot, a line per image.
                 tab.get_by_role("button", name="Journal").click()
-                expect(tab.locator(".images-journal")).to_contain_text("Robot B&W 8, by its VIS, complete")
+                expect(tab.locator(".images-journal")).to_contain_text("Robot B&W 8, by its VIS, complete",
+                                                                       timeout=SSTV_WAIT_MS)
                 expect(tab.locator(".images-gallery")).to_be_hidden()
-                tab.locator(".images-tools").get_by_role("button", name="Live").click()
-                expect(tab.locator(".images-label.live")).to_have_text("Live")
+                # Live is there while an image is being received alone.
+                tab.locator(".images-tools").get_by_role("button", name="Live").click(timeout=SSTV_WAIT_MS)
+                expect(tab.locator(".images-label.live")).to_have_text("Live", timeout=SSTV_WAIT_MS)
                 first.get_by_role("button", name="Stop SSTV").click()
                 for page in (first, second):
                     expect(page.locator("#pane")).to_be_hidden()
