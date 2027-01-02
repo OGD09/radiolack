@@ -47,6 +47,8 @@ const heard = [{ ...said, ...counted }, { ...said, ...counted, name: 'The mail',
   { ...said, ...counted, latitude: 45, longitude: -30, altitude_ft: 37000, emergency: true },
   { ...said, ...counted, ...climb, answers: 'REQUEST CLIMB TO FL370' }, { ...said, ...counted, ...mayday },
 ].map((fields) => entity(fields));
+const report = { ...said, ...counted, ...placed, kind: 'Position report', text: '/ZZZZCAA.ADS.QQ-TST07',
+  departure: 'ZZAA', destination: 'ZZBB', out_time: '12:02', off_time: '12:14', report: 'position' };
 const line = (fields, sequence = 1) => ({ sequence, timeS: NOW, fields: { ...said, ...fields } });
 const ground = { registration: undefined, name_key: undefined, flight: undefined, sender: 'ground' };
 console.log(JSON.stringify({
@@ -67,6 +69,10 @@ console.log(JSON.stringify({
   columns: [t.acarsColumns(false), t.acarsColumns(true)],
   rows: heard.map((one) => t.acarsRow(one)).map(({ lastS, fields }) => [lastS - NOW, ...t.acarsColumns(false)
     .map((key) => fields[key] ?? null)]),
+  reported: [[{}], [{ emergency: true, position_s: undefined }], [{}, metric], [{ kind: 'Off', report: 'off' }],
+    // The next message, which reports nothing, on a row that keeps what the reports told.
+    [{ kind: 'Cabin printer', text: 'TEST WIND', report: undefined }]]
+    .map(([fields, units]) => t.acarsRow(entity({ ...report, ...fields }), units).fields.message),
   details: heard.map((one) => Object.fromEntries(t.acarsDetails(one).map(({ name, value }) => [name, value]))),
   exchanges: [line({ ...climb, answers: 'REQUEST CLIMB TO FL370' }), line(mayday), line({})]
     .map((one) => t.acarsLine(one, {})).map(({ says, phrases, answers, parts }) =>
@@ -115,6 +121,7 @@ class AcarsTabTest(unittest.TestCase):
         self.assertIn(f"const STATION_KIND = '{acars.KINDS['SQ']}'", text)
         reports = re.search(r"const REPORTS = \{(.*)\}", text).group(1)
         self.assertEqual(tuple(re.findall(r"(\w+): '", reports)), acars.EVENTS)
+        self.assertIn(f"const POSITION = '{acars.POSITION}'", text)
 
     def test_the_line_names_the_channels_decoded_and_those_outside_the_span(self):
         self.assertEqual(self.found["lines"], [
@@ -153,6 +160,14 @@ class AcarsTabTest(unittest.TestCase):
             [-60, "QQ-TST", "XX0123", 3,
              "Controllers' message: CLIMB TO AND MAINTAIN FL370 / REPORT LEVEL FL370"],
             [-60, "QQ-TST", "XX0123", 3, "Pilots' message: MAYDAY MAYDAY MAYDAY / DESCENDING TO FL100"]])
+
+    def test_a_row_says_in_words_what_its_latest_message_reports_and_no_report_before_it(self):
+        self.assertEqual(self.found["reported"], [
+            "Position report: 45.6200, -34.3500 · 37,000 ft at 10:22:07 UTC",
+            "Position report: Emergency · 45.6200, -34.3500 · 37,000 ft",
+            "Position report: 45.6200, -34.3500 · 11,278 m at 10:22:07 UTC",
+            "Off: Took off at 12:14 · ZZAA to ZZBB",
+            "Cabin printer: TEST WIND"])
 
     def test_an_aircraft_s_card(self):
         plain, named, ground, under_way, flown, placed, emergency, climb, _ = self.found["details"]

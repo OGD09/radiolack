@@ -3519,7 +3519,8 @@ aircraft: a ground station only when one is near.
 Its tab says under its name which channels it decodes, then shows
 **Messages**, the latest first, "To" before the aircraft for the ground's,
 one without a text dimmed on one line, or **Aircraft**, a row each with its
-flight, its messages counted and its latest one. A press on a row opens
+flight, its messages counted and its latest one, in words where
+**Messages** has words for it. A press on a row opens
 the aircraft's card, with that message whole, the channel that it came on
 and a **Name** to give it, which the messages then show. After a message
 over VDL Mode 2, the card also gives the aircraft's **ICAO address**, by
